@@ -33,7 +33,7 @@ Tokens live in `src/styles/globals.css`. Use the variables and never hard-code h
 
 - Use the three supplied files in `public/icons/` exactly as provided. Never recolor them or put a tile or background behind them.
 - Place the logo directly on the orange bar. The arrows sit inside the black body, so they stay visible.
-- The navbar logo switches between the three files at irregular 4–20 s intervals, with brief neon-style stutters (`src/components/Logo.astro`). It stays fixed on `aR-logo-yellow-orange` when the visitor has turned on reduced motion.
+- The navbar logo loops through the three files in shuffled order at irregular 4–20 s intervals (`src/components/Logo.astro`). The same file never shows twice in a row. It stays fixed on `aR-logo-yellow-orange` when the visitor has turned on reduced motion, and the loop pauses while the tab is hidden.
 - Favicon: `aR-logo-yellow-orange.svg`.
 
 ## Typography

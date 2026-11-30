@@ -1,7 +1,7 @@
 ---
 // The three supplied logo files, used exactly as provided and stacked.
-// A script swaps which one is visible at irregular intervals, with
-// neon-sign style stutters between them. Only the active one is shown.
+// A script walks them in a shuffled loop at irregular intervals.
+// Only the active one is shown.
 const variants = ["yellow-orange", "orange", "yellow"];
 ---
 <span class="logo" aria-label="aR logo" role="img">
@@ -36,46 +36,62 @@ const variants = ["yellow-orange", "orange", "yellow"];
 
 <script>
     const imgs = [...document.querySelectorAll<HTMLImageElement>(".logo img")];
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-    if (imgs.length > 1 && !reduce) {
+    if (imgs.length > 1) {
         const rand = (a: number, b: number) => a + Math.random() * (b - a);
-        const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+        // Mostly 4–12s, sometimes a longer 12–20s gap. Same window as the design system.
+        const gap = () => (Math.random() < 0.8 ? rand(4000, 12000) : rand(12000, 20000));
+
+        let order: number[] = [];
+        let cursor = 0;
         let current = 0;
+        let timer = 0;
+
         const show = (i: number) => imgs.forEach((el, j) => el.classList.toggle("active", i === j));
-        const otherThan = (i: number) => {
-            const options = imgs.map((_, j) => j).filter((j) => j !== i);
-            return options[Math.floor(Math.random() * options.length)];
+
+        // Fisher–Yates cycle. Rotate if the new cycle would repeat the logo on screen.
+        const refill = () => {
+            order = imgs.map((_, i) => i);
+            for (let i = order.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                const swap = order[i];
+                order[i] = order[j];
+                order[j] = swap;
+            }
+            if (order[0] === current) {
+                const first = order.shift();
+                if (first !== undefined) order.push(first);
+            }
+            cursor = 0;
         };
 
-        (async () => {
-            while (true) {
-                // Long, irregular rests: usually 4–12 s, sometimes up to ~20 s.
-                await sleep(Math.random() < 0.8 ? rand(4000, 12000) : rand(12000, 20000));
-                if (document.hidden) continue;
-
-                // Usually lands on a new icon; sometimes stutters and recovers.
-                const next = Math.random() < 0.7 ? otherThan(current) : current;
-
-                // Stutter: 2–6 quick, uneven swaps to random other icons.
-                const flips = Math.floor(rand(2, 7));
-                for (let k = 0; k < flips; k++) {
-                    show(otherThan(current));
-                    await sleep(rand(30, 110));
-                    show(current);
-                    await sleep(rand(40, 220));
+        const arm = () => {
+            window.clearTimeout(timer);
+            if (motion.matches) {
+                if (current !== 0) {
+                    current = 0;
+                    show(0);
+                    order = [];
                 }
+                return;
+            }
+            if (document.hidden) return;
+            timer = window.setTimeout(tick, gap());
+        };
+
+        const tick = () => {
+            if (cursor >= order.length) refill();
+            const next = order[cursor++];
+            if (next !== undefined) {
                 current = next;
                 show(current);
-
-                // Occasional aftershock a moment later.
-                if (Math.random() < 0.3) {
-                    await sleep(rand(250, 900));
-                    show(otherThan(current));
-                    await sleep(rand(40, 120));
-                    show(current);
-                }
             }
-        })();
+            arm();
+        };
+
+        document.addEventListener("visibilitychange", arm);
+        motion.addEventListener("change", arm);
+        arm();
     }
 </script>
