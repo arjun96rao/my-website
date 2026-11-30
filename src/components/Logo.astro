@@ -1,7 +1,7 @@
 ---
 // The three supplied logo files, used exactly as provided and stacked.
-// A script walks them in a shuffled loop at irregular intervals.
-// Only the active one is shown.
+// Once per page load a script compiles a 100-step neon-flicker sequence into
+// Web Animations, so no JS runs after start-up. Only the lit one is opaque.
 const variants = ["yellow-orange", "orange", "yellow"];
 ---
 <span class="logo" aria-label="aR logo" role="img">
@@ -29,69 +29,68 @@ const variants = ["yellow-orange", "orange", "yellow"];
         inset: 0;
         width: 100%;
         height: 100%;
-        visibility: hidden;
+        opacity: 0;
     }
-    img.active { visibility: visible; }
+    /* Static / reduced-motion frame. Running animations override it. */
+    img.active { opacity: 1; }
 </style>
 
 <script>
-    const imgs = [...document.querySelectorAll<HTMLImageElement>(".logo img")];
+    const STEPS = 100;
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const canAnimate = typeof Element.prototype.animate === "function";
 
-    if (imgs.length > 1) {
-        const rand = (a: number, b: number) => a + Math.random() * (b - a);
-        // Mostly 4–12s, sometimes a longer 12–20s gap. Same window as the design system.
-        const gap = () => (Math.random() < 0.8 ? rand(4000, 12000) : rand(12000, 20000));
+    // Random index in [0, count) that is not in `avoid`.
+    const pick = (count: number, avoid: number[]) => {
+        const options = [...Array(count).keys()].filter((i) => !avoid.includes(i));
+        return options[Math.floor(Math.random() * options.length)];
+    };
 
-        let order: number[] = [];
-        let cursor = 0;
-        let current = 0;
-        let timer = 0;
+    // Neon-flicker hold: 20–700 ms, heavily skewed toward quick 20–250 ms bursts.
+    const hold = () => Math.round(20 + Math.random() ** 2.5 * 680);
 
-        const show = (i: number) => imgs.forEach((el, j) => el.classList.toggle("active", i === j));
+    document.querySelectorAll<HTMLElement>(".logo").forEach((logo) => {
+        const imgs = [...logo.querySelectorAll("img")];
+        if (!canAnimate || imgs.length < 3) return;
 
-        // Fisher–Yates cycle. Rotate if the new cycle would repeat the logo on screen.
-        const refill = () => {
-            order = imgs.map((_, i) => i);
-            for (let i = order.length - 1; i > 0; i--) {
-                const j = Math.floor(Math.random() * (i + 1));
-                const swap = order[i];
-                order[i] = order[j];
-                order[j] = swap;
-            }
-            if (order[0] === current) {
-                const first = order.shift();
-                if (first !== undefined) order.push(first);
-            }
-            cursor = 0;
+        // Build the session sequence: which image is lit at each step and when it starts.
+        // Never the same image twice in a row, including across the loop seam.
+        const seq: number[] = [];
+        const starts: number[] = [];
+        let totalMs = 0;
+        let lit = imgs.findIndex((img) => img.classList.contains("active"));
+        for (let i = 0; i < STEPS; i++) {
+            lit = pick(imgs.length, i === STEPS - 1 ? [lit, seq[0]] : [lit]);
+            seq.push(lit);
+            starts.push(totalMs);
+            totalMs += hold();
+        }
+
+        // One discrete opacity track per image. Exactly one image is at 1 at any instant.
+        const keyframes = imgs.map((_, j) => [
+            ...seq.map((v, i) => ({
+                offset: starts[i] / totalMs,
+                opacity: v === j ? 1 : 0,
+                easing: "steps(1, end)",
+            })),
+            { offset: 1, opacity: seq[STEPS - 1] === j ? 1 : 0 },
+        ]);
+
+        let running: Animation[] = [];
+        const sync = () => {
+            running.forEach((a) => a.cancel());
+            running = [];
+            if (motion.matches) return; // CSS .active (yellow-orange) stays fixed.
+
+            running = imgs.map((img, j) =>
+                img.animate(keyframes[j], { duration: totalMs, iterations: Infinity }),
+            );
+            // Pin all tracks to one start time so they never drift apart.
+            const start = document.timeline.currentTime;
+            if (start !== null) running.forEach((a) => (a.startTime = start));
         };
 
-        const arm = () => {
-            window.clearTimeout(timer);
-            if (motion.matches) {
-                if (current !== 0) {
-                    current = 0;
-                    show(0);
-                    order = [];
-                }
-                return;
-            }
-            if (document.hidden) return;
-            timer = window.setTimeout(tick, gap());
-        };
-
-        const tick = () => {
-            if (cursor >= order.length) refill();
-            const next = order[cursor++];
-            if (next !== undefined) {
-                current = next;
-                show(current);
-            }
-            arm();
-        };
-
-        document.addEventListener("visibilitychange", arm);
-        motion.addEventListener("change", arm);
-        arm();
-    }
+        motion.addEventListener("change", sync);
+        sync();
+    });
 </script>

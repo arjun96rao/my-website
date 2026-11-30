@@ -33,7 +33,11 @@ Tokens live in `src/styles/globals.css`. Use the variables and never hard-code h
 
 - Use the three supplied files in `public/icons/` exactly as provided. Never recolor them or put a tile or background behind them.
 - Place the logo directly on the orange bar. The arrows sit inside the black body, so they stay visible.
-- The navbar logo loops through the three files in shuffled order at irregular 4–20 s intervals (`src/components/Logo.astro`). The same file never shows twice in a row. It stays fixed on `aR-logo-yellow-orange` when the visitor has turned on reduced motion, and the loop pauses while the tab is hidden.
+- The navbar logo neon-flickers between the three files (`src/components/Logo.astro`). Once per page load, a script generates a random 100-step sequence and compiles it into Web Animations API opacity tracks (`element.animate`, `steps(1, end)`), one per stacked image. After that the browser loops the sequence and no JavaScript runs.
+  - **Timing:** each step holds for 20–700 ms. Holds are heavily skewed toward quick 20–250 ms bursts, with an occasional longer hold of up to 700 ms (`20 + random^2.5 × 680`).
+  - **Order:** each step switches to one of the two *other* files, so the same file never shows twice in a row. The last step also differs from the first, so the loop seam never repeats either. Exactly one file is visible at any moment.
+  - **Reduced motion:** when the visitor turns on reduced motion (checked live), the animations are cancelled and the logo stays fixed on `aR-logo-yellow-orange`. The same static frame shows if the browser has no Web Animations support.
+  - Each `<Logo />` instance animates on its own, so several on one page never interfere.
 - Favicon: `aR-logo-yellow-orange.svg`.
 
 ## Typography
