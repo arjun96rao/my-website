@@ -1,0 +1,28 @@
+---
+import '../styles/globals.css'
+import Navbar from "../components/Navbar.astro";
+---
+
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width"/>
+    <meta name="description" content="Arjun Rao — personal website."/>
+    <meta name="theme-color" content="#F26A1B"/>
+    <link rel="icon" type="image/svg+xml" href="/icons/aR-logo-yellow-orange.svg"/>
+    <title>Arjun Rao</title>
+</head>
+<body>
+<Navbar/>
+<main>
+    <slot/>
+</main>
+</body>
+</html>
+
+<style>
+    main {
+        padding-top: var(--bar-h);
+    }
+</style>

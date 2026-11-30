@@ -1,0 +1,17 @@
+{
+  "name": "my-website",
+  "type": "module",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Arjun Rao's personal website.",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@fontsource-variable/space-grotesk": "^5.3.0",
+    "@fontsource/michroma": "^5.3.0",
+    "astro": "^5.18.2"
+  }
+}

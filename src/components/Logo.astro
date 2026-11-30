@@ -1,0 +1,81 @@
+---
+// The three supplied logo files, used exactly as provided and stacked.
+// A script swaps which one is visible at irregular intervals, with
+// neon-sign style stutters between them. Only the active one is shown.
+const variants = ["yellow-orange", "orange", "yellow"];
+---
+<span class="logo" aria-label="aR logo" role="img">
+    {variants.map((v, i) => (
+        <img
+            src={`/icons/aR-logo-${v}.svg`}
+            alt=""
+            width="44"
+            height="48"
+            class:list={{active: i === 0}}
+        />
+    ))}
+</span>
+
+<style>
+    .logo {
+        position: relative;
+        display: inline-block;
+        width: 44px;
+        height: 48px;
+        flex: none;
+    }
+    img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        visibility: hidden;
+    }
+    img.active { visibility: visible; }
+</style>
+
+<script>
+    const imgs = [...document.querySelectorAll<HTMLImageElement>(".logo img")];
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (imgs.length > 1 && !reduce) {
+        const rand = (a: number, b: number) => a + Math.random() * (b - a);
+        const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+        let current = 0;
+        const show = (i: number) => imgs.forEach((el, j) => el.classList.toggle("active", i === j));
+        const otherThan = (i: number) => {
+            const options = imgs.map((_, j) => j).filter((j) => j !== i);
+            return options[Math.floor(Math.random() * options.length)];
+        };
+
+        (async () => {
+            while (true) {
+                // Long, irregular rests: usually 4–12 s, sometimes up to ~20 s.
+                await sleep(Math.random() < 0.8 ? rand(4000, 12000) : rand(12000, 20000));
+                if (document.hidden) continue;
+
+                // Usually lands on a new icon; sometimes stutters and recovers.
+                const next = Math.random() < 0.7 ? otherThan(current) : current;
+
+                // Stutter: 2–6 quick, uneven swaps to random other icons.
+                const flips = Math.floor(rand(2, 7));
+                for (let k = 0; k < flips; k++) {
+                    show(otherThan(current));
+                    await sleep(rand(30, 110));
+                    show(current);
+                    await sleep(rand(40, 220));
+                }
+                current = next;
+                show(current);
+
+                // Occasional aftershock a moment later.
+                if (Math.random() < 0.3) {
+                    await sleep(rand(250, 900));
+                    show(otherThan(current));
+                    await sleep(rand(40, 120));
+                    show(current);
+                }
+            }
+        })();
+    }
+</script>

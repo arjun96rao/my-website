@@ -1,0 +1,50 @@
+/* Design tokens — see DESIGN.md for usage rules and contrast ratios. */
+@import "@fontsource/michroma/latin-400.css";
+@import "@fontsource-variable/space-grotesk/wght.css";
+
+:root {
+    /* Brand */
+    --orange: #F26A1B;        /* title bar, primary accent (matches logo) */
+    --orange-bright: #FF8A3D; /* accent text/links on navy */
+    --yellow: #F6C21A;        /* logo yellow — rare highlight only */
+
+    /* Neutrals */
+    --navy: #0B1B33;          /* page background, text on orange */
+    --graphite: #1C2B40;      /* surfaces: cards, chips, panels */
+    --line: #2C3E57;          /* borders, dividers */
+    --text: #E8EEF6;          /* primary text on navy */
+    --muted: #93A3B8;         /* secondary text on navy */
+
+    /* Type */
+    --font-display: "Michroma", system-ui, sans-serif;
+    --font-body: "Space Grotesk Variable", system-ui, sans-serif;
+
+    --radius: 10px;
+    --bar-h: 72px;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { color-scheme: dark; }
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--navy);
+    color: var(--text);
+    font-family: var(--font-body);
+    font-weight: 400;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+}
+
+h1, h2 {
+    font-family: var(--font-display);
+    font-weight: 400;
+    margin: 0;
+}
+
+:focus-visible {
+    outline: 2px solid var(--orange-bright);
+    outline-offset: 2px;
+}
