@@ -1,0 +1,70 @@
+---
+import Logo from "./Logo.astro";
+
+// No pages exist yet, so every item renders disabled.
+const menu = ["Home", "Projects", "Blog"];
+---
+
+<nav>
+    <div class="inner">
+        <div class="brand">
+            <Logo/>
+            <span class="name">Arjun Rao</span>
+        </div>
+        <ul>
+            {menu.map((label) => (
+                <li aria-disabled="true" title="Coming soon">{label}</li>
+            ))}
+        </ul>
+    </div>
+</nav>
+
+<style>
+    nav {
+        position: fixed;
+        inset: 0 0 auto 0;
+        z-index: 20;
+        height: var(--bar-h);
+        background: var(--orange);
+        color: var(--navy);
+    }
+    .inner {
+        max-width: 1200px;
+        height: 100%;
+        margin: 0 auto;
+        padding: 0 1.25rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+    }
+    .brand {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+    }
+    .name {
+        font-family: var(--font-display);
+        font-size: clamp(1.1rem, 2.5vw, 1.5rem);
+        white-space: nowrap;
+    }
+    ul {
+        display: flex;
+        gap: clamp(1rem, 3vw, 2rem);
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        font-weight: 600;
+        font-size: 0.875rem;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+    }
+    li {
+        opacity: 0.45;
+        cursor: not-allowed;
+        user-select: none;
+    }
+    @media (max-width: 520px) {
+        ul { display: none; }
+    }
+</style>
