@@ -1,6 +1,6 @@
 # my-website
 
-Arjun Rao's personal website, built with [Astro](https://astro.build).
+Arjun Rao's portfolio website.
 
 ```bash
 npm install
