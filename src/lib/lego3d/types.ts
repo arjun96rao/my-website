@@ -173,6 +173,16 @@ export interface LegoRendererBackend {
   readonly resize: (width: number, height: number, dpr: number) => void;
   readonly render: (st: PhysicsState, bottomInsetPx: number) => void;
   readonly pick: (localX: number, localY: number, st: PhysicsState) => number;
+  readonly hitsPieceAtOffset: (
+    localX: number,
+    localY: number,
+    st: PhysicsState,
+    pieceIndex: number,
+    offX: number,
+    offY: number,
+    offZ: number,
+    tapBottomInsetPx: number,
+  ) => boolean;
   readonly projectPieceCenter: (pieceIndex: number, st: PhysicsState) => { x: number; y: number } | null;
   readonly repaintLabels: () => void;
   readonly getMetrics: () => { drawCalls: number; triangles: number; lineSegments: number };

@@ -513,11 +513,11 @@ export async function createWebglBackend(
     const sy = Math.sin(st.yaw);
     const underBlend = smoothstep(0.02, -0.42, st.pitch);
 
-    // Tighten mobile portrait framing (~60-65% stage fill) and bring negative-pitch underside views close
+    // Tighten mobile portrait framing (~60-65% stage fill) while keeping 12x10 baseplate corners inside frame from below
     const portraitBlend = smoothstep(0.95, 0.60, aspect);
     const baseHorizR = 6.65 - portraitBlend * 0.69;
-    const horizR = baseHorizR * (1 - underBlend * 0.16);
-    const pitchTail = sp >= 0 ? sp * 4.10 : Math.abs(sp) * 1.30;
+    const horizR = baseHorizR + underBlend * 0.65;
+    const pitchTail = sp >= 0 ? sp * 4.10 : Math.abs(sp) * 5.20;
     const vertHalf = Math.max(5.58, (model.midY + 1.15) * cp + pitchTail);
 
     const freeH = Math.max(0.45, (vh - bottomInsetPx) / Math.max(1, vh));
@@ -714,6 +714,85 @@ export async function createWebglBackend(
     return bestIdx;
   }
 
+  function hitsPieceAtOffset(
+    localX: number,
+    localY: number,
+    st: PhysicsState,
+    pieceIndex: number,
+    offX: number,
+    offY: number,
+    offZ: number,
+    tapBottomInsetPx: number,
+  ): boolean {
+    if (vw <= 0 || vh <= 0) return false;
+    const p = model.pieces[pieceIndex];
+    if (!p || !st.pieceVisible[pieceIndex]) return false;
+    const prevInset = lastViewOffset * 2;
+    const needRestore = Math.abs(tapBottomInsetPx - prevInset) > 0.5;
+    if (needRestore) updateCamera(st, tapBottomInsetPx);
+    camera.updateMatrixWorld();
+    const ox = camera.position.x;
+    const oy = camera.position.y;
+    const oz = camera.position.z;
+    rayDir
+      .set((localX / vw) * 2 - 1, -(localY / vh) * 2 + 1, 0.5)
+      .unproject(camera)
+      .sub(camera.position)
+      .normalize();
+    if (needRestore) {
+      updateCamera(st, prevInset);
+      camera.updateMatrixWorld();
+    }
+    const dx = rayDir.x;
+    const dy = rayDir.y;
+    const dz = rayDir.z;
+
+    const cx = p.restX + offX;
+    const y0 = p.restY + offY;
+    const cz = p.restZ + offZ;
+    const hx = p.lx * 0.5;
+    const hz = p.lz * 0.5;
+    const y1 = y0 + p.height + (p.kind === "brick" ? STUD_HEIGHT * 0.85 : STUD_HEIGHT * 0.4);
+
+    let t0 = 0;
+    let t1 = Number.POSITIVE_INFINITY;
+
+    if (Math.abs(dx) < 1e-8) {
+      if (ox < cx - hx || ox > cx + hx) return false;
+    } else {
+      let ta = (cx - hx - ox) / dx;
+      let tb = (cx + hx - ox) / dx;
+      if (ta > tb) { const tmp = ta; ta = tb; tb = tmp; }
+      if (ta > t0) t0 = ta;
+      if (tb < t1) t1 = tb;
+      if (t0 > t1) return false;
+    }
+
+    if (Math.abs(dy) < 1e-8) {
+      if (oy < y0 || oy > y1) return false;
+    } else {
+      let ta = (y0 - oy) / dy;
+      let tb = (y1 - oy) / dy;
+      if (ta > tb) { const tmp = ta; ta = tb; tb = tmp; }
+      if (ta > t0) t0 = ta;
+      if (tb < t1) t1 = tb;
+      if (t0 > t1) return false;
+    }
+
+    if (Math.abs(dz) < 1e-8) {
+      if (oz < cz - hz || oz > cz + hz) return false;
+    } else {
+      let ta = (cz - hz - oz) / dz;
+      let tb = (cz + hz - oz) / dz;
+      if (ta > tb) { const tmp = ta; ta = tb; tb = tmp; }
+      if (ta > t0) t0 = ta;
+      if (tb < t1) t1 = tb;
+      if (t0 > t1) return false;
+    }
+
+    return t0 <= t1;
+  }
+
   function projectPieceCenter(pieceIndex: number, st: PhysicsState): { x: number; y: number } | null {
     const p = model.pieces[pieceIndex];
     if (!p || !st.pieceVisible[pieceIndex]) return null;
@@ -751,6 +830,7 @@ export async function createWebglBackend(
     resize,
     render,
     pick,
+    hitsPieceAtOffset,
     projectPieceCenter,
     repaintLabels: labelBatch.repaint,
     getMetrics: () => ({ drawCalls: lastCalls, triangles: lastTris, lineSegments: lastLines }),

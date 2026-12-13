@@ -344,6 +344,48 @@ export function createCanvas2dBackend(model: SculptureModel): LegoRendererBacken
     return -1;
   }
 
+  function hitsPieceAtOffset(
+    localX: number,
+    localY: number,
+    st: PhysicsState,
+    pieceIndex: number,
+    offX: number,
+    offY: number,
+    offZ: number,
+    _tapBottomInsetPx: number,
+  ): boolean {
+    const p = model.pieces[pieceIndex];
+    if (!p || !st.pieceVisible[pieceIndex]) return false;
+    const cx = p.restX + offX;
+    const y0 = p.restY + offY;
+    const cz = p.restZ + offZ;
+    const y1 = y0 + p.height + (p.kind === "brick" ? STUD_HEIGHT * 0.85 : STUD_HEIGHT * 0.4);
+    const hx = p.lx * 0.5;
+    const hz = p.lz * 0.5;
+    const pts = [
+      project(cx - hx, y0, cz - hz, st),
+      project(cx + hx, y0, cz - hz, st),
+      project(cx + hx, y0, cz + hz, st),
+      project(cx - hx, y0, cz + hz, st),
+      project(cx - hx, y1, cz - hz, st),
+      project(cx + hx, y1, cz - hz, st),
+      project(cx + hx, y1, cz + hz, st),
+      project(cx - hx, y1, cz + hz, st),
+    ];
+    const quads = [
+      [pts[3], pts[2], pts[6], pts[7]],
+      [pts[1], pts[0], pts[4], pts[5]],
+      [pts[2], pts[1], pts[5], pts[6]],
+      [pts[0], pts[3], pts[7], pts[4]],
+      [pts[4], pts[5], pts[6], pts[7]],
+      [pts[0], pts[3], pts[2], pts[1]],
+    ];
+    for (const q of quads) {
+      if (pointInQuad(localX, localY, q)) return true;
+    }
+    return false;
+  }
+
   function projectPieceCenter(pieceIndex: number, st: PhysicsState): { x: number; y: number } | null {
     const p = model.pieces[pieceIndex];
     if (!p || !st.pieceVisible[pieceIndex]) return null;
@@ -363,6 +405,7 @@ export function createCanvas2dBackend(model: SculptureModel): LegoRendererBacken
     resize,
     render,
     pick,
+    hitsPieceAtOffset,
     projectPieceCenter,
     repaintLabels: () => {},
     getMetrics: () => ({ drawCalls: 1, triangles: 0, lineSegments: 0 }),

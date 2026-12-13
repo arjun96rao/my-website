@@ -211,6 +211,8 @@ export function mountLegoHero(
   let lastTapTime = 0;
   let lastTapPieceIdx = -1;
   let lastTapPos: [number, number] = [0, 0];
+  let lastTapOffset: [number, number, number] = [0, 0, 0];
+  let lastTapBottomInset = 0;
 
   function localCoords(clientX: number, clientY: number): [number, number] {
     const r = container.getBoundingClientRect();
@@ -384,24 +386,43 @@ export function mountLegoHero(
     const hit = backend.pick(lx, ly, st);
     const now = performance.now();
 
-    if (
-      hit >= 0 &&
-      hit === lastTapPieceIdx &&
+    const withinDoubleTapWindow =
+      lastTapPieceIdx >= 0 &&
       now - lastTapTime <= DOUBLE_TAP_MS &&
-      Math.hypot(lx - lastTapPos[0], ly - lastTapPos[1]) <= 26
-    ) {
-      const p = model.pieces[hit];
+      Math.hypot(lx - lastTapPos[0], ly - lastTapPos[1]) <= 26;
+
+    const isSamePieceDoubleTap =
+      withinDoubleTapWindow &&
+      ((hit >= 0 && hit === lastTapPieceIdx) ||
+        (lastTapPieceIdx === st.selectedPieceIdx &&
+          backend.hitsPieceAtOffset(
+            lx,
+            ly,
+            st,
+            lastTapPieceIdx,
+            lastTapOffset[0],
+            lastTapOffset[1],
+            lastTapOffset[2],
+            lastTapBottomInset,
+          )));
+
+    if (isSamePieceDoubleTap) {
+      const targetIdx = lastTapPieceIdx;
+      const p = model.pieces[targetIdx];
       lastTapPieceIdx = -1;
       lastTapTime = 0;
-      selectPiece(hit, true);
+      selectPiece(targetIdx, true);
       options.onEraNavigate?.(p.eraId, toInspectPayload(p));
       return;
     }
 
     if (hit >= 0) {
+      const b3 = hit * 3;
       lastTapPieceIdx = hit;
       lastTapTime = now;
       lastTapPos = [lx, ly];
+      lastTapOffset = [st.pieceOffset[b3], st.pieceOffset[b3 + 1], st.pieceOffset[b3 + 2]];
+      lastTapBottomInset = computeBottomInset();
       st.hoveredPieceIdx = -1;
       selectPiece(hit, true);
     } else {

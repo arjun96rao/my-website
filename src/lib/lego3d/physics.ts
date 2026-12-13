@@ -391,7 +391,6 @@ export function stepPhysics(st: PhysicsState, model: SculptureModel, dt: number,
           : -1;
   const ghostPinned = st.focusedEraIdx >= 0 || st.selectedPieceIdx >= 0;
   const ghostHover = !ghostPinned && st.hoveredPieceIdx >= 0;
-  const ghostNonActive = ghostPinned || ghostHover;
 
   for (let i = 0; i < n; i++) {
     const p = model.pieces[i];
