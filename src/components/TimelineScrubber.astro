@@ -351,19 +351,19 @@ const baseLogoSvg = readFileSync(
 
     const eraStems = Array.from(rail.querySelectorAll<HTMLElement>("[data-era-stem]"));
     const momentStems = Array.from(rail.querySelectorAll<HTMLElement>("[data-moment-index]"));
-    const bricks = slot ? Array.from(slot.querySelectorAll<SVGGElement>("[data-brick-index]")) : [];
 
     let norm = 1.0;
     let activeEra = TIMELINE_ERAS.length - 1;
     let dragging = false;
     let pointerId: number | null = null;
 
-    function syncBricks(eraIdx: number) {
+    type ChangeSource = "scrubber" | "adapter" | "init";
+
+    function syncSlotAttr(eraIdx: number) {
       if (slot) slot.dataset.activeIndex = String(eraIdx);
-      bricks.forEach((b, i) => b.classList.toggle("is-active", i === eraIdx));
     }
 
-    function applyNorm(nextNorm: number) {
+    function applyNorm(nextNorm: number, source: ChangeSource = "adapter", forceEmit = false) {
       norm = clamp(nextNorm, 0, 1);
       const yr = normToYear(norm);
       const displayYr = Math.min(2026, Math.max(1996, Math.floor(yr + 0.05)));
@@ -385,7 +385,8 @@ const baseLogoSvg = readFileSync(
       }
       momentStems.forEach((el, i) => el.classList.toggle("is-near", i === nearIdx));
 
-      if (eraIdx !== activeEra) {
+      const changed = eraIdx !== activeEra;
+      if (changed) {
         activeEra = eraIdx;
         const spanL = yearToNorm(era.start) * 100;
         const spanR = yearToNorm(era.end) * 100;
@@ -394,18 +395,23 @@ const baseLogoSvg = readFileSync(
 
         eraStems.forEach((el, i) => el.classList.toggle("is-active", i === eraIdx));
         momentStems.forEach((el) => el.classList.toggle("in-era", el.dataset.eraId === era.id));
-        syncBricks(eraIdx);
-        window.dispatchEvent(new CustomEvent("home:era-change", { detail: { index: eraIdx, era, norm } }));
+        syncSlotAttr(eraIdx);
+      }
+
+      if ((changed || forceEmit) && source !== "init") {
+        window.dispatchEvent(
+          new CustomEvent("home:era-change", { detail: { index: eraIdx, era, norm, source } }),
+        );
       }
 
       thumb.setAttribute("aria-valuenow", String(displayYr));
       thumb.setAttribute("aria-valuetext", `${displayYr} — ${era.title}`);
     }
 
-    function selectEra(idx: number) {
+    function selectEra(idx: number, source: ChangeSource = "adapter") {
       const safe = clamp(Math.floor(idx), 0, TIMELINE_ERAS.length - 1);
       const era = TIMELINE_ERAS[safe];
-      applyNorm(era.current ? 1.0 : yearToNorm(era.start));
+      applyNorm(era.current ? 1.0 : yearToNorm(era.start), source, source === "scrubber");
     }
 
     function normFromClientX(clientX: number) {
@@ -424,7 +430,7 @@ const baseLogoSvg = readFileSync(
         pointerId = e.pointerId;
         rail.classList.add("is-dragging");
         try { rail.setPointerCapture(e.pointerId); } catch {}
-        applyNorm(normFromClientX(e.clientX));
+        applyNorm(normFromClientX(e.clientX), "scrubber", true);
       },
       { signal },
     );
@@ -433,7 +439,7 @@ const baseLogoSvg = readFileSync(
       "pointermove",
       (e) => {
         if (!dragging || (pointerId !== null && e.pointerId !== pointerId)) return;
-        applyNorm(normFromClientX(e.clientX));
+        applyNorm(normFromClientX(e.clientX), "scrubber");
       },
       { signal },
     );
@@ -444,7 +450,7 @@ const baseLogoSvg = readFileSync(
       rail.classList.remove("is-dragging");
       try { rail.releasePointerCapture(e.pointerId); } catch {}
       pointerId = null;
-      applyNorm(norm);
+      applyNorm(norm, "scrubber");
     };
 
     window.addEventListener("pointerup", endDrag, { signal });
@@ -455,29 +461,25 @@ const baseLogoSvg = readFileSync(
       (e) => {
         if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
           e.preventDefault();
-          selectEra(activeEra - 1);
+          selectEra(activeEra - 1, "scrubber");
         } else if (e.key === "ArrowRight" || e.key === "ArrowUp") {
           e.preventDefault();
-          selectEra(activeEra + 1);
+          selectEra(activeEra + 1, "scrubber");
         } else if (e.key === "Home") {
           e.preventDefault();
-          selectEra(0);
+          selectEra(0, "scrubber");
         } else if (e.key === "End") {
           e.preventDefault();
-          selectEra(TIMELINE_ERAS.length - 1);
+          selectEra(TIMELINE_ERAS.length - 1, "scrubber");
         }
       },
       { signal },
     );
 
-    bricks.forEach((brick, idx) => {
-      brick.addEventListener("click", () => selectEra(idx), { signal });
-    });
-
-    // Clean typed drop-in contract for the upcoming 3D LEGO model thread
+    // Clean typed drop-in contract for the 3D LEGO hero sculpture
     window.HOME_HERO_ADAPTER = {
-      selectEra,
-      setTimelineNorm: applyNorm,
+      selectEra: (idx: number) => selectEra(idx, "adapter"),
+      setTimelineNorm: (t: number) => applyNorm(t, "adapter"),
       getActiveEra: () => TIMELINE_ERAS[activeEra],
       destroy: () => {
         controller.abort();
@@ -485,7 +487,7 @@ const baseLogoSvg = readFileSync(
       },
     };
 
-    applyNorm(1.0);
+    applyNorm(1.0, "init");
   }
 
   mountScrubber();

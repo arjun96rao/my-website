@@ -1,0 +1,379 @@
+---
+import { TIMELINE_ERAS } from "../data/timeline";
+
+const defaultIndex = TIMELINE_ERAS.length - 1;
+---
+
+<div
+  id="heroLegoSlot"
+  class="lego-slot"
+  data-active-index={defaultIndex}
+  tabindex="0"
+  role="application"
+  aria-label="Interactive 3D LEGO sculpture of Arjun Rao's six life eras. Drag to orbit 360 degrees, scroll or pinch to zoom, tap a brick to inspect, or double-tap to open the timeline."
+>
+  <button
+    id="legoResetView"
+    class="lego-reset"
+    type="button"
+    data-lego-ui
+    aria-label="Reset 3D camera view"
+    hidden
+  >
+    Reset view
+  </button>
+
+  <aside
+    id="legoInspectPill"
+    class="inspect-pill"
+    data-lego-ui
+    aria-live="polite"
+    hidden
+  >
+    <div class="pill-head">
+      <div class="pill-titles">
+        <span id="legoPillEra" class="pill-era">AMBYTECH</span>
+        <strong id="legoPillTitle" class="pill-title">POV Optics Kit</strong>
+      </div>
+      <div class="pill-actions">
+        <a id="legoPillLink" class="pill-link" href="/timeline/#ambytech">
+          Timeline <span aria-hidden="true">&#8599;</span>
+        </a>
+        <button
+          id="legoPillClose"
+          class="pill-close"
+          type="button"
+          aria-label="Close brick details"
+        >
+          &times;
+        </button>
+      </div>
+    </div>
+    <p id="legoPillHook" class="pill-hook"></p>
+  </aside>
+</div>
+
+<style>
+  .lego-slot {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    outline: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .lego-slot:focus-visible {
+    box-shadow: inset 0 0 0 1.5px var(--orange-bright);
+    border-radius: var(--radius);
+  }
+
+  .lego-reset {
+    position: absolute;
+    top: 0.4rem;
+    right: 0.4rem;
+    z-index: 4;
+    padding: 0.3rem 0.65rem;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: color-mix(in srgb, var(--graphite) 84%, transparent);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    color: var(--muted);
+    font-family: var(--font-body);
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: color 160ms ease, border-color 160ms ease;
+  }
+
+  .lego-reset:hover {
+    color: var(--text);
+    border-color: var(--orange-bright);
+  }
+
+  .inspect-pill {
+    position: absolute;
+    left: 0.5rem;
+    bottom: 0.45rem;
+    z-index: 4;
+    width: min(388px, calc(100% - 1rem));
+    padding: 0.62rem 0.82rem 0.66rem;
+    border-radius: var(--radius);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--pill-accent, var(--orange));
+    background: color-mix(in srgb, var(--graphite) 90%, var(--navy));
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    color: var(--text);
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .inspect-pill[data-gold="true"] {
+    --pill-accent: var(--yellow);
+  }
+
+  .pill-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+  }
+
+  .pill-titles {
+    min-width: 0;
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+  }
+
+  .pill-era {
+    font-family: var(--font-display);
+    font-size: 0.62rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--orange-bright);
+    white-space: nowrap;
+  }
+
+  .inspect-pill[data-gold="true"] .pill-era {
+    color: var(--yellow);
+  }
+
+  .pill-title {
+    font-family: var(--font-body);
+    font-size: 0.94rem;
+    font-weight: 700;
+    line-height: 1.25;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pill-actions {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .pill-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.22rem;
+    padding: 0.24rem 0.56rem;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    background: color-mix(in srgb, var(--navy) 65%, transparent);
+    color: var(--orange-bright);
+    font-family: var(--font-body);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: border-color 160ms ease, color 160ms ease;
+  }
+
+  .inspect-pill[data-gold="true"] .pill-link {
+    color: var(--yellow);
+  }
+
+  .pill-link:hover {
+    border-color: var(--orange-bright);
+    color: var(--text);
+  }
+
+  .pill-close {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 1.05rem;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .pill-close:hover {
+    color: var(--text);
+    background: color-mix(in srgb, var(--line) 45%, transparent);
+  }
+
+  .pill-hook {
+    margin: 0.3rem 0 0;
+    font-family: var(--font-body);
+    font-size: 0.79rem;
+    line-height: 1.42;
+    color: var(--muted);
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+
+  @media (max-width: 720px) {
+    .inspect-pill {
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(460px, calc(100% - 0.5rem));
+      padding: 0.52rem 0.68rem 0.56rem;
+      bottom: 0.2rem;
+    }
+    .pill-title {
+      font-size: 0.86rem;
+    }
+    .pill-hook {
+      font-size: 0.75rem;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .lego-reset,
+    .pill-link {
+      transition: none;
+    }
+  }
+</style>
+
+<script>
+  import { NAVIGATE_START, PAGE_SWAP, normalizePath } from "../lib/navigation";
+  import { mountLegoHero } from "../lib/lego3d";
+  import type { BrickInspectPayload, LegoHeroController } from "../lib/lego3d/types";
+
+  declare global {
+    interface Window {
+      HOME_LEGO_HERO?: LegoHeroController;
+    }
+  }
+
+  let activeController: LegoHeroController | null = null;
+  let activeSlot: HTMLElement | null = null;
+  let activeEvents: AbortController | null = null;
+
+  function teardownHero(): void {
+    activeEvents?.abort();
+    activeEvents = null;
+    activeController?.destroy();
+    activeController = null;
+    activeSlot = null;
+    delete window.HOME_LEGO_HERO;
+  }
+
+  function mountIfPresent(): void {
+    const slot = document.getElementById("heroLegoSlot");
+    if (!slot) {
+      teardownHero();
+      return;
+    }
+    if (activeController && activeSlot === slot) return;
+
+    teardownHero();
+
+    const pill = document.getElementById("legoInspectPill");
+    const pillEra = document.getElementById("legoPillEra");
+    const pillTitle = document.getElementById("legoPillTitle");
+    const pillHook = document.getElementById("legoPillHook");
+    const pillLink = document.getElementById("legoPillLink") as HTMLAnchorElement | null;
+    const pillClose = document.getElementById("legoPillClose");
+    const resetBtn = document.getElementById("legoResetView") as HTMLButtonElement | null;
+
+    const ac = new AbortController();
+    const { signal } = ac;
+    activeEvents = ac;
+    activeSlot = slot;
+
+    function updatePill(payload: BrickInspectPayload | null): void {
+      if (!pill || !pillEra || !pillTitle || !pillHook || !pillLink) return;
+      if (!payload) {
+        pill.hidden = true;
+        return;
+      }
+      pillEra.textContent = payload.eraSubtitle;
+      pillTitle.textContent = payload.title;
+      pillHook.textContent = payload.hook;
+      pillLink.href = `/timeline/#${payload.eraId}`;
+      pill.dataset.gold = payload.eraIndex === 5 ? "true" : "false";
+      pill.hidden = false;
+    }
+
+    const controller = mountLegoHero(slot, {
+      onInspectChange: updatePill,
+      onEraSelect: (eraIndex) => {
+        window.HOME_HERO_ADAPTER?.selectEra(eraIndex);
+      },
+      onEraNavigate: (eraId) => {
+        if (!pillLink) return;
+        pillLink.href = `/timeline/#${eraId}`;
+        // Click real routable <a> so src/scripts/router.ts swaps <main> without touching the persistent navbar
+        pillLink.click();
+      },
+      onViewDirtyChange: (isDirty) => {
+        if (resetBtn) resetBtn.hidden = !isDirty;
+      },
+    });
+
+    activeController = controller;
+    window.HOME_LEGO_HERO = controller;
+
+    pillClose?.addEventListener(
+      "click",
+      () => {
+        controller.clearSelection();
+      },
+      { signal },
+    );
+
+    resetBtn?.addEventListener(
+      "click",
+      () => {
+        controller.resetView();
+      },
+      { signal },
+    );
+
+    window.addEventListener(
+      "home:era-change",
+      (ev: Event) => {
+        const detail = (ev as CustomEvent<{ index?: number; source?: string }>).detail;
+        if (!detail || typeof detail.index !== "number") return;
+        if (detail.source === "adapter") return;
+        controller.focusEraFromScrubber(detail.index);
+      },
+      { signal },
+    );
+  }
+
+  mountIfPresent();
+
+  document.addEventListener(NAVIGATE_START, (ev: Event) => {
+    const urlStr = (ev as CustomEvent<{ url?: string }>).detail?.url;
+    if (!urlStr) return;
+    try {
+      const targetPath = normalizePath(new URL(urlStr, window.location.href).pathname);
+      const currentPath = normalizePath(window.location.pathname);
+      if (targetPath !== currentPath) {
+        teardownHero();
+      }
+    } catch {
+      teardownHero();
+    }
+  });
+
+  document.addEventListener(PAGE_SWAP, mountIfPresent);
+</script>
