@@ -77,7 +77,7 @@ const runNewScripts = (main: HTMLElement, doc: Document) => {
     for (const s of main.querySelectorAll("script")) {
         if (!isRunnable(s)) continue;
         const key = scriptKey(s);
-        if (executedScripts.has(key)) continue;
+        if (!s.hasAttribute("data-rerun") && executedScripts.has(key)) continue;
         executedScripts.add(key);
         s.replaceWith(activate(s));
     }
@@ -86,7 +86,7 @@ const runNewScripts = (main: HTMLElement, doc: Document) => {
     for (const s of doc.querySelectorAll("script")) {
         if (!isRunnable(s)) continue;
         const key = scriptKey(s);
-        if (executedScripts.has(key)) continue;
+        if (!s.hasAttribute("data-rerun") && executedScripts.has(key)) continue;
         executedScripts.add(key);
         document.body.append(activate(s));
     }
@@ -141,6 +141,12 @@ const headKey = (el: Element) => el.outerHTML;
 const isStylesheet = (el: Element): el is HTMLLinkElement =>
     el instanceof HTMLLinkElement && el.relList.contains("stylesheet");
 
+/**
+ * Only remove `<head>` elements that originated from the site's own HTML (initial
+ * load or prior swaps), leaving browser-extension or third-party injected nodes intact.
+ */
+const ownedHeadNodes = new WeakSet<Element>();
+
 const whenLoaded = (link: HTMLLinkElement) =>
     new Promise<void>((resolve) => {
         const done = () => resolve();
@@ -161,7 +167,7 @@ const prepareHead = async (doc: Document) => {
     const nextKeys = new Set(next.map(headKey));
 
     const added = next.filter((el) => !currentKeys.has(headKey(el)));
-    const stale = current.filter((el) => !nextKeys.has(headKey(el)));
+    const stale = current.filter((el) => ownedHeadNodes.has(el) && !nextKeys.has(headKey(el)));
 
     const styles = added.filter((el) => isStylesheet(el) || el.localName === "style");
     const others = added.filter((el) => !styles.includes(el));
@@ -169,13 +175,18 @@ const prepareHead = async (doc: Document) => {
     const pending: Promise<void>[] = [];
     for (const el of styles) {
         const node = document.adoptNode(el);
+        ownedHeadNodes.add(node);
         if (isStylesheet(node)) pending.push(whenLoaded(node));
         document.head.append(node);
     }
     if (pending.length) await Promise.all(pending);
 
     return () => {
-        for (const el of others) document.head.append(document.adoptNode(el));
+        for (const el of others) {
+            const node = document.adoptNode(el);
+            ownedHeadNodes.add(node);
+            document.head.append(node);
+        }
         for (const el of stale) el.remove();
     };
 };
@@ -253,7 +264,11 @@ const navigate = async (url: URL, mode: Mode, historyState: unknown = null) => {
     const oldMain = document.querySelector("main")!;
     const newMain = document.adoptNode(doc.querySelector("main")!);
     const focused = document.activeElement;
-    const focusInContent = !focused || focused === document.body || oldMain.contains(focused);
+    const focusInContent =
+        !focused ||
+        focused === document.body ||
+        oldMain.contains(focused) ||
+        (focused instanceof Element && Boolean(focused.closest("[data-mobile-menu]")));
 
     // Everything below runs in one task, so the browser paints old → new in a single frame.
     if (mode === "push") {
@@ -275,28 +290,56 @@ const navigate = async (url: URL, mode: Mode, historyState: unknown = null) => {
 
     if (focusInContent) newMain.focus({ preventScroll: true });
     announce();
+    scheduleWarmNavLinks();
 };
 
 // ---------------------------------------------------------------------------
 // Wiring.
 
+const isRoutableAnchor = (el: HTMLAnchorElement): boolean => {
+    if ((el.target && el.target !== "_self") || el.hasAttribute("download") || el.hasAttribute(NATIVE_ATTR)) {
+        return false;
+    }
+    const url = new URL(el.href);
+    if (url.origin !== location.origin) return false;
+    // Files such as /resume.pdf or /icons/*.svg are not pages.
+    const last = url.pathname.split("/").pop() ?? "";
+    if (last.includes(".") && !last.endsWith(".html")) return false;
+    return true;
+};
+
 /** The same-site page link an event came from, or null if the browser should handle it. */
 const routableLink = (event: Event): HTMLAnchorElement | null => {
     const el = event.target instanceof Element ? event.target.closest("a[href]") : null;
     if (!(el instanceof HTMLAnchorElement)) return null;
-    if ((el.target && el.target !== "_self") || el.hasAttribute("download") || el.hasAttribute(NATIVE_ATTR)) {
-        return null;
+    return isRoutableAnchor(el) ? el : null;
+};
+
+const isSaveData = () =>
+    Boolean((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData);
+
+/** Warm visible navbar links during idle time using the non-abortable prefetch map. */
+const warmNavLinks = () => {
+    if (isSaveData()) return;
+    document.querySelectorAll<HTMLAnchorElement>("[data-nav-root] a[href]").forEach((link) => {
+        if (isRoutableAnchor(link)) prefetch(new URL(link.href));
+    });
+};
+
+const scheduleWarmNavLinks = () => {
+    if (isSaveData()) return;
+    if ("requestIdleCallback" in window) {
+        window.requestIdleCallback(warmNavLinks, { timeout: 1500 });
+    } else {
+        window.setTimeout(warmNavLinks, 250);
     }
-    const url = new URL(el.href);
-    if (url.origin !== location.origin) return null;
-    // Files such as /resume.pdf or /icons/*.svg are not pages.
-    const last = url.pathname.split("/").pop() ?? "";
-    if (last.includes(".") && !last.endsWith(".html")) return null;
-    return el;
 };
 
 const start = () => {
     for (const s of document.scripts) executedScripts.add(scriptKey(s));
+    for (const el of document.head.children) {
+        if (el.localName !== "script") ownedHeadNodes.add(el);
+    }
 
     history.scrollRestoration = "manual";
     const restored = readScroll(history.state);
@@ -329,6 +372,11 @@ const start = () => {
         const url = new URL(link.href);
 
         if (pageKey(url) === currentPage) {
+            // Cancel any pending navigation (change-of-mind) and close transient mobile nav.
+            ++navigationId;
+            controller?.abort();
+            controller = null;
+            document.dispatchEvent(new CustomEvent(NAVIGATE_START, { detail: { url: url.href } }));
             if (url.hash) return; // In-page anchor: native jump.
             event.preventDefault(); // Already here: no reload, just go to the top.
             scrollTo({ left: 0, top: 0, behavior: reducedMotion.matches ? "instant" : "smooth" });
@@ -345,10 +393,8 @@ const start = () => {
         void navigate(url, "pop", event.state);
     });
 
-    // Warm the cache as soon as intent shows, so the click swaps instantly.
-    const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
-        ?.saveData;
-    if (!saveData) {
+    // Warm the cache on intent and during idle time so clicks swap immediately.
+    if (!isSaveData()) {
         const onIntent = (event: Event) => {
             const link = routableLink(event);
             if (link) prefetch(new URL(link.href));
@@ -356,6 +402,7 @@ const start = () => {
         document.addEventListener("pointerover", onIntent, { passive: true });
         document.addEventListener("focusin", onIntent);
         document.addEventListener("touchstart", onIntent, { passive: true });
+        scheduleWarmNavLinks();
     }
 };
 
