@@ -126,8 +126,7 @@ function norm3(x: number, y: number, z: number): Vec3 {
  * Internal underside geometry is emitted first, then outer shell, then top studs so depthWrite
  * produces clean translucent layering from both overhead AND underside 360° views.
  */
-function appendCompletePiece(acc: EraGeometryAcc, p: LegoPieceSpec): Uint16Array | Uint32Array {
-  const startIdxOffset = acc.indices.length;
+function appendCompletePiece(acc: EraGeometryAcc, p: LegoPieceSpec): void {
   const rx = p.restX;
   const ry = p.restY;
   const rz = p.restZ;
@@ -353,9 +352,6 @@ function appendCompletePiece(acc: EraGeometryAcc, p: LegoPieceSpec): Uint16Array
       }
     }
   }
-
-  const slice = acc.indices.slice(startIdxOffset);
-  return acc.vertCount <= 65535 ? new Uint16Array(slice) : new Uint32Array(slice);
 }
 
 export interface EraBatchedGeometry {
@@ -365,6 +361,10 @@ export interface EraBatchedGeometry {
   readonly indexArray: Uint16Array | Uint32Array;
   readonly pieceIndexSlices: readonly (Uint16Array | Uint32Array)[];
   readonly triangleCount: number;
+  readonly scratchOrder: Int16Array;
+  readonly scratchDepths: Float32Array;
+  readonly lastOrder: Int16Array;
+  lastVisibleCount: number;
 }
 
 export function buildEraGeometries(model: SculptureModel): readonly EraBatchedGeometry[] {
@@ -373,17 +373,19 @@ export function buildEraGeometries(model: SculptureModel): readonly EraBatchedGe
   for (let e = 0; e < model.eraPieces.length; e++) {
     const list = model.eraPieces[e];
     const acc = new EraGeometryAcc();
-    const rawSlices: number[][] = [];
+    const sliceRanges: [number, number][] = [];
 
     for (const p of list) {
       const start = acc.indices.length;
       appendCompletePiece(acc, p);
-      rawSlices.push(acc.indices.slice(start));
+      sliceRanges.push([start, acc.indices.length]);
     }
 
     const use16 = acc.vertCount <= 65535;
     const indexArray = use16 ? new Uint16Array(acc.indices) : new Uint32Array(acc.indices);
-    const pieceIndexSlices = rawSlices.map((s) => (use16 ? new Uint16Array(s) : new Uint32Array(s)));
+    const pieceIndexSlices = sliceRanges.map(([s, end]) => indexArray.slice(s, end));
+    const lastOrder = new Int16Array(list.length);
+    lastOrder.fill(-1);
 
     const geo = new BufferGeometry();
     geo.setAttribute("position", new Float32BufferAttribute(acc.pos, 3));
@@ -403,6 +405,10 @@ export function buildEraGeometries(model: SculptureModel): readonly EraBatchedGe
       indexArray,
       pieceIndexSlices,
       triangleCount: acc.triCount,
+      scratchOrder: new Int16Array(list.length),
+      scratchDepths: new Float32Array(list.length),
+      lastOrder,
+      lastVisibleCount: -1,
     });
   }
 
@@ -411,7 +417,8 @@ export function buildEraGeometries(model: SculptureModel): readonly EraBatchedGe
 
 /**
  * Reorders an Era's index buffer back-to-front relative to the camera forward vector
- * so translucent frosted LEGO bricks blend cleanly without per-brick draw call overhead.
+ * using zero per-frame allocations, and skips index buffer copy + GPU upload whenever
+ * the sorted draw order is unchanged from the previous frame.
  */
 export function sortEraIndicesBackToFront(
   batch: EraBatchedGeometry,
@@ -422,7 +429,9 @@ export function sortEraIndicesBackToFront(
   camFwdZ: number,
 ): void {
   const count = batch.pieceSpecs.length;
-  const order: { localIdx: number; depth: number }[] = [];
+  const order = batch.scratchOrder;
+  const depths = batch.scratchDepths;
+  let visCount = 0;
 
   for (let i = 0; i < count; i++) {
     const p = batch.pieceSpecs[i];
@@ -432,16 +441,40 @@ export function sortEraIndicesBackToFront(
     const cy = p.restY + p.height * 0.5 + pieceOffsets[base + 1];
     const cz = p.restZ + pieceOffsets[base + 2];
     // Larger dot along camera-forward = further from camera -> draw first!
-    const depth = cx * camFwdX + cy * camFwdY + cz * camFwdZ;
-    order.push({ localIdx: i, depth });
+    depths[i] = cx * camFwdX + cy * camFwdY + cz * camFwdZ;
+    order[visCount++] = i;
   }
 
-  order.sort((a, b) => b.depth - a.depth);
+  // Zero-allocation insertion sort descending by depth (era piece count <= 16)
+  for (let i = 1; i < visCount; i++) {
+    const curIdx = order[i];
+    const curDepth = depths[curIdx];
+    let j = i - 1;
+    while (j >= 0 && depths[order[j]] < curDepth) {
+      order[j + 1] = order[j];
+      j--;
+    }
+    order[j + 1] = curIdx;
+  }
 
+  if (visCount === batch.lastVisibleCount) {
+    let same = true;
+    for (let i = 0; i < visCount; i++) {
+      if (order[i] !== batch.lastOrder[i]) {
+        same = false;
+        break;
+      }
+    }
+    if (same) return;
+  }
+
+  batch.lastVisibleCount = visCount;
   let cursor = 0;
   const dst = batch.indexArray;
-  for (let i = 0; i < order.length; i++) {
-    const slice = batch.pieceIndexSlices[order[i].localIdx];
+  for (let i = 0; i < visCount; i++) {
+    const localIdx = order[i];
+    batch.lastOrder[i] = localIdx;
+    const slice = batch.pieceIndexSlices[localIdx];
     dst.set(slice, cursor);
     cursor += slice.length;
   }
@@ -516,34 +549,38 @@ export function buildEdgeBatches(model: SculptureModel): readonly EdgeBatchGeome
       seg(rx + hx, y0, rz - hz, rx + hx, y1, rz - hz, rgb, localI, 0);
       seg(rx - hx, y0, rz - hz, rx - hx, y1, rz - hz, rgb, localI, 0);
 
-      // Stud top circular rims (kind = 1, only on bricks or exposed plate edges to keep clean)
-      const ringSegs = 14;
-      const syTop = ry + p.height + STUD_HEIGHT + 0.002;
-      const rTop = STUD_RADIUS - STUD_CHAMFER * 0.5;
-      for (let i = 0; i < p.w; i++) {
-        for (let j = 0; j < p.d; j++) {
-          const cx = rx + (i - (p.w - 1) * 0.5) * STUD_PITCH;
-          const cz = rz + (j - (p.d - 1) * 0.5) * STUD_PITCH;
-          for (let s = 0; s < ringSegs; s++) {
-            const a0 = (s / ringSegs) * Math.PI * 2;
-            const a1 = ((s + 1) / ringSegs) * Math.PI * 2;
-            seg(
-              cx + rTop * Math.cos(a0),
-              syTop,
-              cz + rTop * Math.sin(a0),
-              cx + rTop * Math.cos(a1),
-              syTop,
-              cz + rTop * Math.sin(a1),
-              rgb,
-              localI,
-              p.kind === "plate" ? 0.5 : 1,
-            );
+      // Stud top circular rims (kind = 1; omitted on dark build plates to save 3,864 hidden segments under bricks)
+      if (p.kind !== "plate") {
+        const ringSegs = 14;
+        const syTop = ry + p.height + STUD_HEIGHT + 0.002;
+        const rTop = STUD_RADIUS - STUD_CHAMFER * 0.5;
+        for (let i = 0; i < p.w; i++) {
+          for (let j = 0; j < p.d; j++) {
+            const cx = rx + (i - (p.w - 1) * 0.5) * STUD_PITCH;
+            const cz = rz + (j - (p.d - 1) * 0.5) * STUD_PITCH;
+            for (let s = 0; s < ringSegs; s++) {
+              const a0 = (s / ringSegs) * Math.PI * 2;
+              const a1 = ((s + 1) / ringSegs) * Math.PI * 2;
+              seg(
+                cx + rTop * Math.cos(a0),
+                syTop,
+                cz + rTop * Math.sin(a0),
+                cx + rTop * Math.cos(a1),
+                syTop,
+                cz + rTop * Math.sin(a1),
+                rgb,
+                localI,
+                1,
+              );
+            }
           }
         }
       }
 
-      // Underside coupling tube / solid pin bottom rings (kind = 2 -> gleams when lifted or orbited underneath)
-      const tSegs = 12;
+      // Underside coupling tube / solid pin bottom rings (bricks kind=2.0 with inner ring for hollow tubes; plates kind=1.6)
+      const isBrick = p.kind === "brick";
+      const tSegs = isBrick ? 12 : 10;
+      const tKind = isBrick ? 2.0 : 1.6;
       const uy = ry + 0.012;
       for (const tb of p.undersides) {
         const tcx = rx + tb.cx;
@@ -551,17 +588,34 @@ export function buildEdgeBatches(model: SculptureModel): readonly EdgeBatchGeome
         for (let s = 0; s < tSegs; s++) {
           const a0 = (s / tSegs) * Math.PI * 2;
           const a1 = ((s + 1) / tSegs) * Math.PI * 2;
+          const c0 = Math.cos(a0);
+          const s0 = Math.sin(a0);
+          const c1 = Math.cos(a1);
+          const s1 = Math.sin(a1);
           seg(
-            tcx + tb.rOut * Math.cos(a0),
+            tcx + tb.rOut * c0,
             uy,
-            tcz + tb.rOut * Math.sin(a0),
-            tcx + tb.rOut * Math.cos(a1),
+            tcz + tb.rOut * s0,
+            tcx + tb.rOut * c1,
             uy,
-            tcz + tb.rOut * Math.sin(a1),
+            tcz + tb.rOut * s1,
             rgb,
             localI,
-            2,
+            tKind,
           );
+          if (isBrick && tb.rIn > 0) {
+            seg(
+              tcx + tb.rIn * c0,
+              uy,
+              tcz + tb.rIn * s0,
+              tcx + tb.rIn * c1,
+              uy,
+              tcz + tb.rIn * s1,
+              rgb,
+              localI,
+              tKind,
+            );
+          }
         }
       }
     });
@@ -592,18 +646,19 @@ export interface LabelAtlasBatch {
 
 export function buildLabelAtlasBatch(model: SculptureModel, maxAnisotropy: number): LabelAtlasBatch {
   const AW = 2048;
-  const AH = 1024;
+  const AH = 2048;
   const canvas = document.createElement("canvas");
   canvas.width = AW;
   canvas.height = AH;
 
-  const yBotLocal = 0.11;
-  const yTopLocal = 0.85; // 0.74u plaque height on 0.96u standard brick
+  const yBotLocal = 0.085;
+  const yTopLocal = 0.875; // 0.79u plaque height on 0.96u standard brick
   const quadH = yTopLocal - yBotLocal;
-  const drawH = 112; // px height in atlas (~151 px per world unit)
+  const drawH = 160; // crisp 160px atlas row height (~203 px per world unit)
 
   interface PlaqueSlot {
     readonly piece: LegoPieceSpec;
+    readonly faceStuds: number;
     readonly ox: number;
     readonly oy: number;
     readonly pw: number;
@@ -623,14 +678,15 @@ export function buildLabelAtlasBatch(model: SculptureModel, maxAnisotropy: numbe
   let curY = 10;
   const rowStep = drawH + 12;
 
-  function allocPlaque(piece: LegoPieceSpec, spanWorld: number): PlaqueSlot {
-    const pw = Math.min(620, Math.max(120, Math.round(drawH * (spanWorld / quadH))));
+  function allocPlaque(piece: LegoPieceSpec, spanWorld: number, faceStuds: number): PlaqueSlot {
+    const pw = Math.min(860, Math.max(160, Math.round(drawH * (spanWorld / quadH))));
     if (curX + pw + 10 > AW) {
       curX = 10;
       curY += rowStep;
     }
     const slot: PlaqueSlot = {
       piece,
+      faceStuds,
       ox: curX,
       oy: curY,
       pw,
@@ -672,8 +728,8 @@ export function buildLabelAtlasBatch(model: SculptureModel, maxAnisotropy: numbe
     const hx = p.lx * 0.5;
     const hz = p.lz * 0.5;
     const eps = 0.006;
-    const padX = Math.min(0.08, p.lx * 0.055);
-    const padZ = Math.min(0.08, p.lz * 0.055);
+    const padX = Math.min(0.055, p.lx * 0.042);
+    const padZ = Math.min(0.055, p.lz * 0.042);
     const spanX = Math.max(0.4, p.lx - padX * 2);
     const spanZ = Math.max(0.4, p.lz - padZ * 2);
     const yb = ry + yBotLocal;
@@ -682,12 +738,12 @@ export function buildLabelAtlasBatch(model: SculptureModel, maxAnisotropy: numbe
     const needsXFace = p.labelFaces.includes("posZ") || p.labelFaces.includes("negZ");
     const needsZFace = p.labelFaces.includes("posX") || p.labelFaces.includes("negX");
 
-    const slotX = needsXFace ? allocPlaque(p, spanX) : null;
+    const slotX = needsXFace ? allocPlaque(p, spanX, p.w) : null;
     const slotZ =
       needsZFace
         ? p.w === p.d && slotX
           ? slotX
-          : allocPlaque(p, spanZ)
+          : allocPlaque(p, spanZ, p.d)
         : null;
 
     for (const face of p.labelFaces as readonly FaceKey[]) {
@@ -742,7 +798,7 @@ export function buildLabelAtlasBatch(model: SculptureModel, maxAnisotropy: numbe
     if (!ctx) return;
     ctx.clearRect(0, 0, AW, AH);
     for (const s of slots) {
-      drawBrickFacePlaque(ctx, s.ox, s.oy, s.pw, s.ph, s.piece);
+      drawBrickFacePlaque(ctx, s.ox, s.oy, s.pw, s.ph, s.piece, s.faceStuds);
     }
     texture.needsUpdate = true;
   };

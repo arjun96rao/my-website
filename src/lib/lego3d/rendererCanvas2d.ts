@@ -1,8 +1,14 @@
 import { drawBrickFacePlaque } from "./labels";
 import type { SculptureModel } from "./layout";
 import type { PhysicsState } from "./physics";
-import type { LegoRendererBackend } from "./rendererWebgl";
-import { STUD_HEIGHT, STUD_PITCH, STUD_RADIUS, type FaceKey, type LegoPieceSpec } from "./types";
+import {
+  STUD_HEIGHT,
+  STUD_PITCH,
+  STUD_RADIUS,
+  type FaceKey,
+  type LegoPieceSpec,
+  type LegoRendererBackend,
+} from "./types";
 
 interface Point2D {
   readonly x: number;
@@ -88,10 +94,11 @@ export function createCanvas2dBackend(model: SculptureModel): LegoRendererBacken
     ctx.clearRect(0, 0, vw, vh);
 
     const freeH = Math.max(vh * 0.45, vh - bottomInsetPx);
-    const baseFit = Math.min(vw / 15.8, freeH / 14.8);
+    const widthDiv = vw < 520 ? 12.8 : 14.8;
+    const baseFit = Math.min(vw / widthDiv, freeH / 14.2);
     lastScale = baseFit * st.zoom;
     lastOriginX = vw * 0.5;
-    lastOriginY = (vh - bottomInsetPx * 0.5) * 0.475;
+    lastOriginY = (vh - bottomInsetPx * 0.5) * 0.485;
 
     // Subtle studio blueprint grid when looking from above
     if (st.pitch > -0.05) {
@@ -189,8 +196,15 @@ export function createCanvas2dBackend(model: SculptureModel): LegoRendererBacken
 
       const glow = st.pieceGlow[pi];
       const alphaMul = st.pieceAlphaMul[pi];
-      const baseAlpha = (p.kind === "plate" ? 0.88 : 0.72) * alphaMul;
-      const strokeAlpha = Math.min(0.96, (0.76 + Math.max(0, glow) * 0.2) * (0.42 + 0.58 * alphaMul));
+      if (alphaMul < 0.005) continue;
+      const underBlend = st.pitch < 0.02 ? Math.min(1, (0.02 - st.pitch) / 0.44) : 0;
+      const plateAlpha = 0.88 - underBlend * 0.48;
+      const baseAlpha = (p.kind === "plate" ? plateAlpha : 0.72) * alphaMul;
+      const fadeIn = Math.min(1, alphaMul / 0.22);
+      const strokeAlpha = Math.min(
+        0.96,
+        fadeIn * (0.76 + Math.max(0, glow) * 0.2) * (0.42 + 0.58 * alphaMul),
+      );
       const boost = 1 + Math.max(0, glow) * 0.18;
 
       const corners: readonly [number, number, number][] = [
@@ -232,16 +246,17 @@ export function createCanvas2dBackend(model: SculptureModel): LegoRendererBacken
           const edgeW = Math.hypot(quad[1].x - quad[0].x, quad[1].y - quad[0].y);
           const edgeH = Math.hypot(quad[3].x - quad[0].x, quad[3].y - quad[0].y);
           if (edgeW > 26 && edgeH > 12) {
-            const logicalH = 110;
-            const logicalW = Math.max(80, logicalH * (edgeW / Math.max(1, edgeH)));
+            const logicalH = 140;
+            const logicalW = Math.max(96, logicalH * (edgeW / Math.max(1, edgeH)));
             const ux = (quad[1].x - quad[0].x) / logicalW;
             const uy = (quad[1].y - quad[0].y) / logicalW;
             const vx = (quad[0].x - quad[3].x) / logicalH;
             const vy = (quad[0].y - quad[3].y) / logicalH;
+            const faceStuds = sd.face === "posZ" || sd.face === "negZ" ? p.w : p.d;
             ctx.save();
-            ctx.globalAlpha = 0.35 + 0.65 * alphaMul;
+            ctx.globalAlpha = fadeIn * Math.min(1, Math.max(0.18, alphaMul * 1.04));
             ctx.transform(ux, uy, vx, vy, quad[3].x, quad[3].y);
-            drawBrickFacePlaque(ctx, 4, 6, logicalW - 8, logicalH - 12, p);
+            drawBrickFacePlaque(ctx, 4, 6, logicalW - 8, logicalH - 12, p, faceStuds);
             ctx.restore();
           }
         }

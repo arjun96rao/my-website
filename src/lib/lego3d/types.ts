@@ -165,6 +165,20 @@ export interface LegoHeroMountOptions {
   readonly onViewDirtyChange?: (isModified: boolean) => void;
 }
 
+import type { PhysicsState } from "./physics";
+
+export interface LegoRendererBackend {
+  readonly mode: "webgl" | "canvas2d";
+  readonly canvas: HTMLCanvasElement;
+  readonly resize: (width: number, height: number, dpr: number) => void;
+  readonly render: (st: PhysicsState, bottomInsetPx: number) => void;
+  readonly pick: (localX: number, localY: number, st: PhysicsState) => number;
+  readonly projectPieceCenter: (pieceIndex: number, st: PhysicsState) => { x: number; y: number } | null;
+  readonly repaintLabels: () => void;
+  readonly getMetrics: () => { drawCalls: number; triangles: number; lineSegments: number };
+  readonly destroy: () => void;
+}
+
 export interface LegoHeroController {
   readonly focusEraFromScrubber: (eraIndex: number) => void;
   readonly clearSelection: () => void;

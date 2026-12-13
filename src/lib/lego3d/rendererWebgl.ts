@@ -17,22 +17,10 @@ import {
 } from "./geometry";
 import type { SculptureModel } from "./layout";
 import type { PhysicsState } from "./physics";
-import { STUD_HEIGHT, STUD_PITCH } from "./types";
+import { STUD_HEIGHT, STUD_PITCH, type LegoRendererBackend } from "./types";
 
 const CAMERA_FOV_DEG = 32;
 const DEG_TO_RAD = Math.PI / 180;
-
-export interface LegoRendererBackend {
-  readonly mode: "webgl" | "canvas2d";
-  readonly canvas: HTMLCanvasElement;
-  readonly resize: (width: number, height: number, dpr: number) => void;
-  readonly render: (st: PhysicsState, bottomInsetPx: number) => void;
-  readonly pick: (localX: number, localY: number, st: PhysicsState) => number;
-  readonly projectPieceCenter: (pieceIndex: number, st: PhysicsState) => { x: number; y: number } | null;
-  readonly repaintLabels: () => void;
-  readonly getMetrics: () => { drawCalls: number; triangles: number; lineSegments: number };
-  readonly destroy: () => void;
-}
 
 function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
@@ -195,6 +183,7 @@ function createEraFrostedMaterial(
       uEdgeColor: { value: new Vector3(eraEdgeRgb[0], eraEdgeRgb[1], eraEdgeRgb[2]) },
       uPlateColor: { value: new Vector3(plateColorRgb[0], plateColorRgb[1], plateColorRgb[2]) },
       uPlateEdge: { value: new Vector3(plateEdgeRgb[0], plateEdgeRgb[1], plateEdgeRgb[2]) },
+      uUnderView: { value: 0.0 },
     },
     vertexShader: [
       `uniform vec3 uOffsets[${pieceCount}];`,
@@ -227,6 +216,7 @@ function createEraFrostedMaterial(
       "uniform vec3 uEdgeColor;",
       "uniform vec3 uPlateColor;",
       "uniform vec3 uPlateEdge;",
+      "uniform float uUnderView;",
       "varying vec3 vWorldNormal;",
       "varying vec3 vWorldPos;",
       "varying float vShade;",
@@ -264,22 +254,24 @@ function createEraFrostedMaterial(
       "  col += rimHue * (topLift * 0.11 + fresnel * (0.34 + max(glow, 0.0) * 0.26));",
       "  col += vec3(0.95, 0.98, 1.0) * spec * (isPlate ? 0.16 : 0.26);",
       "",
-      "  // Studs & underside tubes share the exact same era hue with subtle tactile rim clarity",
+      "  // Studs & underside tubes share the exact same era hue with crisp underside inspection clarity",
       "  if (vPartType > 0.5 && vPartType < 1.5) {",
       "    col += rimHue * (0.06 + fresnel * 0.12);",
       "  } else if (vPartType > 1.5) {",
-      "    col = mix(col, bodyHue * 0.78 + rimHue * 0.24, 0.22 + liftVis * 0.28);",
+      "    float underLift = isPlate ? uUnderView * 0.10 : uUnderView * 0.28;",
+      "    col = mix(col, bodyHue * (0.80 + underLift) + rimHue * (0.24 + underLift), 0.24 + liftVis * 0.28 + underLift);",
       "  }",
       "  col *= (1.0 + max(glow, 0.0) * 0.18 + min(glow, 0.0) * 0.14);",
       "",
-      "  float baseAlpha = isPlate",
-      "    ? 0.91",
-      "    : clamp(0.68 + fresnel * 0.20 + max(glow, 0.0) * 0.10, 0.54, 0.93);",
+      "  float plateBaseAlpha = mix(0.91, 0.38, uUnderView) * (vPartType > 1.5 ? (1.0 - uUnderView * 0.42) : 1.0);",
+      "  float brickBaseAlpha = clamp(0.68 + fresnel * 0.20 + max(glow, 0.0) * 0.10 + (vPartType > 1.5 ? uUnderView * 0.16 : 0.0), 0.54, 0.95);",
+      "  float baseAlpha = isPlate ? plateBaseAlpha : brickBaseAlpha;",
       "  if (vPartType > 1.5 && cameraPosition.y > vWorldPos.y - 0.1) {",
       "    // Soften internal tubes slightly when viewed from above through frosted walls",
       "    baseAlpha *= (0.56 + liftVis * 0.34);",
       "  }",
-      "  float alpha = clamp(baseAlpha * alphaMul, 0.08, 0.96);",
+      "  float alpha = clamp(baseAlpha * alphaMul, 0.0, 0.96);",
+      "  if (alpha < 0.004) discard;",
       "  gl_FragColor = vec4(col, alpha);",
       "}",
     ].join("\n"),
@@ -301,7 +293,7 @@ export async function createWebglBackend(
     depth: true,
     stencil: false,
     premultipliedAlpha: true,
-    preserveDrawingBuffer: false,
+    preserveDrawingBuffer: true,
     powerPreference: "default",
   };
 
@@ -317,6 +309,7 @@ export async function createWebglBackend(
       context: gl,
       antialias: true,
       alpha: true,
+      preserveDrawingBuffer: true,
       powerPreference: "default",
       stencil: false,
     });
@@ -406,20 +399,24 @@ export async function createWebglBackend(
         "  float glow = vState.x;",
         "  float alphaMul = vState.y;",
         "  float liftVis = vState.z;",
-        "  vec3 col = mix(vColor, vec3(1.0), max(glow, 0.0) * 0.34);",
+        "  float underBoost = vKind > 1.8 ? uUnderView * 0.28 : 0.0;",
+        "  vec3 col = mix(vColor, vec3(1.0), clamp(max(glow, 0.0) * 0.34 + underBoost, 0.0, 0.72));",
         "  float a = 0.68;",
-        "  if (vKind > 1.5) {",
-        "    // Underside tube & pin rings illuminate on lift or when orbiting underneath",
-        "    a = clamp(0.14 + liftVis * 0.58 + uUnderView * 0.56, 0.12, 0.90);",
+        "  if (vKind > 1.8) {",
+        "    // Brick hollow coupling tube & solid pin rings gleam sharply when lifted or orbited underneath",
+        "    a = clamp(0.16 + liftVis * 0.58 + uUnderView * 0.76, 0.14, 0.96);",
+        "  } else if (vKind > 1.4) {",
+        "    // Build-plate underside rings stay subtle so brick tubes above read clearly through the plate",
+        "    a = clamp(0.10 + liftVis * 0.32 + uUnderView * 0.22, 0.08, 0.42);",
         "  } else if (vKind > 0.8) {",
         "    a = 0.56;",
-        "  } else if (vKind > 0.2) {",
-        "    a = 0.32;",
         "  } else {",
         "    a = 0.78;",
         "  }",
-        "  a *= (0.45 + 0.55 * alphaMul) * (1.0 + max(glow, 0.0) * 0.25);",
-        "  gl_FragColor = vec4(col, clamp(a, 0.05, 0.98));",
+        "  float fadeIn = smoothstep(0.0, 0.22, alphaMul);",
+        "  a *= fadeIn * (0.45 + 0.55 * alphaMul) * (1.0 + max(glow, 0.0) * 0.25);",
+        "  if (a < 0.005) discard;",
+        "  gl_FragColor = vec4(col, clamp(a, 0.0, 0.98));",
         "}",
       ].join("\n"),
     });
@@ -480,8 +477,10 @@ export async function createWebglBackend(
       "  if (tex.a < 0.02) discard;",
       "  float glow = vState.x;",
       "  float alphaMul = vState.y;",
-      "  float lum = 1.0 + max(glow, 0.0) * 0.22 + min(glow, 0.0) * 0.25;",
-      "  float alpha = tex.a * (0.34 + 0.66 * alphaMul);",
+      "  float lum = 1.0 + max(glow, 0.0) * 0.18 + min(glow, 0.0) * 0.20;",
+      "  float fadeIn = smoothstep(0.0, 0.22, alphaMul);",
+      "  float alpha = tex.a * fadeIn * clamp(alphaMul * 1.04, 0.18, 1.0);",
+      "  if (alpha < 0.005) discard;",
       "  gl_FragColor = vec4(tex.rgb * lum, clamp(alpha, 0.0, 1.0));",
       "}",
     ].join("\n"),
@@ -508,11 +507,21 @@ export async function createWebglBackend(
     const tanV = Math.tan((CAMERA_FOV_DEG * DEG_TO_RAD) * 0.5);
     const tanH = tanV * aspect;
 
-    // Exact bounding envelope of 12x10 base (9.6u x 8.0u) + 9.8u height + corner foreshortening
-    const horizR = 7.15;
-    const vertHalf = model.midY + 1.05 + Math.abs(Math.sin(st.pitch)) * 4.35;
+    const cp = Math.cos(st.pitch);
+    const sp = Math.sin(st.pitch);
+    const cy = Math.cos(st.yaw);
+    const sy = Math.sin(st.yaw);
+    const underBlend = smoothstep(0.02, -0.42, st.pitch);
+
+    // Tighten mobile portrait framing (~60-65% stage fill) and bring negative-pitch underside views close
+    const portraitBlend = smoothstep(0.95, 0.60, aspect);
+    const baseHorizR = 6.65 - portraitBlend * 0.69;
+    const horizR = baseHorizR * (1 - underBlend * 0.16);
+    const pitchTail = sp >= 0 ? sp * 4.10 : Math.abs(sp) * 1.30;
+    const vertHalf = Math.max(5.58, (model.midY + 1.15) * cp + pitchTail);
+
     const freeH = Math.max(0.45, (vh - bottomInsetPx) / Math.max(1, vh));
-    const baseDist = Math.max(vertHalf / (tanV * freeH), horizR / tanH) * 1.05;
+    const baseDist = Math.max(vertHalf / (tanV * freeH), horizR / tanH) * 1.035;
     const dist = baseDist / st.zoom;
 
     const shiftY = bottomInsetPx * 0.5;
@@ -525,13 +534,9 @@ export async function createWebglBackend(
       }
     }
 
-    const cp = Math.cos(st.pitch);
-    const sp = Math.sin(st.pitch);
-    const cy = Math.cos(st.yaw);
-    const sy = Math.sin(st.yaw);
-
-    camera.position.set(sy * cp * dist, sp * dist - 0.14, cy * cp * dist);
-    camera.lookAt(0, -0.14, 0);
+    const lookY = -0.24 * (1 - underBlend);
+    camera.position.set(sy * cp * dist, sp * dist + lookY, cy * cp * dist);
+    camera.lookAt(0, lookY, 0);
   }
 
   function resize(width: number, height: number, dpr: number): void {
@@ -547,27 +552,29 @@ export async function createWebglBackend(
   function render(st: PhysicsState, bottomInsetPx: number): void {
     updateCamera(st, bottomInsetPx);
 
-    // Camera forward vector (from camera toward origin) for exact back-to-front translucent sorting
+    const lookingFromBelow = st.pitch < -0.04;
+    const underBlend = smoothstep(0.02, -0.42, st.pitch);
+    const lookY = -0.24 * (1 - underBlend);
+    // Camera forward vector (from camera toward lookAt target) for exact back-to-front translucent sorting
     const fwdX = -camera.position.x;
-    const fwdY = -0.14 - camera.position.y;
+    const fwdY = lookY - camera.position.y;
     const fwdZ = -camera.position.z;
     const fwdLen = Math.hypot(fwdX, fwdY, fwdZ) || 1;
     const nx = fwdX / fwdLen;
     const ny = fwdY / fwdLen;
     const nz = fwdZ / fwdLen;
 
-    const lookingFromBelow = st.pitch < -0.04;
-    const underBlend = smoothstep(0.02, -0.35, st.pitch);
     const floorFade = smoothstep(-0.14, 0.12, st.pitch);
     floor.discMat.uniforms.uOpacity.value = floorFade;
     floor.gridMat.uniforms.uOpacity.value = 0.24 * floorFade;
     floor.group.visible = floorFade > 0.005;
 
-    // Update 6 Era batches & sort translucent pieces back-to-front
+    // Update 6 Era batches & sort translucent pieces back-to-front (cached when draw order unchanged)
     for (let e = 0; e < eraStates.length; e++) {
       const es = eraStates[e];
-      // Flip Era draw order when looking up from underneath so lower plates blend in front of upper eras
+      // Flip Era draw order when looking up from underneath so lower plates blend cleanly over upper eras
       es.mesh.renderOrder = lookingFromBelow ? 10 + (eraStates.length - 1 - e) : 10 + e;
+      es.material.uniforms.uUnderView.value = underBlend;
 
       for (let i = 0; i < es.batch.pieceSpecs.length; i++) {
         const p = es.batch.pieceSpecs[i];
@@ -645,25 +652,19 @@ export async function createWebglBackend(
       const hz = p.lz * 0.5;
       const y1 = y0 + p.height + (p.kind === "brick" ? STUD_HEIGHT * 0.85 : STUD_HEIGHT * 0.4);
 
-      const minB = [cx - hx, y0, cz - hz];
-      const maxB = [cx + hx, y1, cz + hz];
-      const orig = [ox, oy, oz];
-      const dir = [dx, dy, dz];
+      const minX = cx - hx;
+      const maxX = cx + hx;
+      const minZ = cz - hz;
+      const maxZ = cz + hz;
 
       let t0 = 0;
       let t1 = Number.POSITIVE_INFINITY;
-      let hit = true;
 
-      for (let a = 0; a < 3; a++) {
-        if (Math.abs(dir[a]) < 1e-8) {
-          if (orig[a] < minB[a] || orig[a] > maxB[a]) {
-            hit = false;
-            break;
-          }
-          continue;
-        }
-        let ta = (minB[a] - orig[a]) / dir[a];
-        let tb = (maxB[a] - orig[a]) / dir[a];
+      if (Math.abs(dx) < 1e-8) {
+        if (ox < minX || ox > maxX) continue;
+      } else {
+        let ta = (minX - ox) / dx;
+        let tb = (maxX - ox) / dx;
         if (ta > tb) {
           const tmp = ta;
           ta = tb;
@@ -671,13 +672,40 @@ export async function createWebglBackend(
         }
         if (ta > t0) t0 = ta;
         if (tb < t1) t1 = tb;
-        if (t0 > t1) {
-          hit = false;
-          break;
-        }
+        if (t0 > t1) continue;
       }
 
-      if (hit && t0 < bestT) {
+      if (Math.abs(dy) < 1e-8) {
+        if (oy < y0 || oy > y1) continue;
+      } else {
+        let ta = (y0 - oy) / dy;
+        let tb = (y1 - oy) / dy;
+        if (ta > tb) {
+          const tmp = ta;
+          ta = tb;
+          tb = tmp;
+        }
+        if (ta > t0) t0 = ta;
+        if (tb < t1) t1 = tb;
+        if (t0 > t1) continue;
+      }
+
+      if (Math.abs(dz) < 1e-8) {
+        if (oz < minZ || oz > maxZ) continue;
+      } else {
+        let ta = (minZ - oz) / dz;
+        let tb = (maxZ - oz) / dz;
+        if (ta > tb) {
+          const tmp = ta;
+          ta = tb;
+          tb = tmp;
+        }
+        if (ta > t0) t0 = ta;
+        if (tb < t1) t1 = tb;
+        if (t0 > t1) continue;
+      }
+
+      if (t0 < bestT) {
         bestT = t0;
         bestIdx = i;
       }

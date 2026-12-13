@@ -13,13 +13,13 @@ import {
   stepPhysics,
 } from "./physics";
 import { createCanvas2dBackend } from "./rendererCanvas2d";
-import { createWebglBackend, type LegoRendererBackend } from "./rendererWebgl";
 import type {
   BrickInspectPayload,
   LegoHeroController,
   LegoHeroMountOptions,
   LegoHeroStats,
   LegoPieceSpec,
+  LegoRendererBackend,
 } from "./types";
 
 const DRAG_THRESHOLD_PX = 7;
@@ -45,15 +45,6 @@ function toInspectPayload(p: LegoPieceSpec): BrickInspectPayload {
   };
 }
 
-function probeWebglSupport(): boolean {
-  try {
-    const test = document.createElement("canvas");
-    return Boolean(test.getContext("webgl2") || test.getContext("webgl"));
-  } catch {
-    return false;
-  }
-}
-
 export function mountLegoHero(
   container: HTMLElement,
   options: LegoHeroMountOptions = {},
@@ -66,8 +57,7 @@ export function mountLegoHero(
     Boolean(options.force2D) ||
     new URLSearchParams(window.location.search).get("fallback2d") === "1";
 
-  const canUseWebgl = !force2D && probeWebglSupport();
-  let backend: LegoRendererBackend | null = canUseWebgl ? null : createCanvas2dBackend(model);
+  let backend: LegoRendererBackend | null = force2D ? createCanvas2dBackend(model) : null;
 
   const st = createPhysicsState(model, reducedMotion);
 
@@ -183,7 +173,8 @@ export function mountLegoHero(
   if (backend) {
     attachBackend(backend);
   } else {
-    createWebglBackend(model)
+    import("./rendererWebgl")
+      .then(({ createWebglBackend }) => createWebglBackend(model))
       .then((built) => {
         if (destroyed) {
           built?.destroy();
@@ -255,7 +246,6 @@ export function mountLegoHero(
       if (e.target instanceof Element && e.target.closest("[data-lego-ui]")) return;
       if (e.pointerType === "mouse" && e.button !== 0) return;
 
-      container.focus({ preventScroll: true });
       window.clearTimeout(hoverTimer);
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       try {
@@ -395,15 +385,15 @@ export function mountLegoHero(
     const now = performance.now();
 
     if (
-      lastTapPieceIdx >= 0 &&
+      hit >= 0 &&
+      hit === lastTapPieceIdx &&
       now - lastTapTime <= DOUBLE_TAP_MS &&
-      (hit === lastTapPieceIdx || Math.hypot(lx - lastTapPos[0], ly - lastTapPos[1]) < 26)
+      Math.hypot(lx - lastTapPos[0], ly - lastTapPos[1]) <= 26
     ) {
-      const targetIdx = hit >= 0 ? hit : lastTapPieceIdx;
-      const p = model.pieces[targetIdx];
+      const p = model.pieces[hit];
       lastTapPieceIdx = -1;
       lastTapTime = 0;
-      selectPiece(targetIdx, true);
+      selectPiece(hit, true);
       options.onEraNavigate?.(p.eraId, toInspectPayload(p));
       return;
     }
@@ -532,6 +522,14 @@ export function mountLegoHero(
     if (visible) wake();
   });
   io.observe(container);
+
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      if (!document.hidden && visible) wake();
+    },
+    { signal },
+  );
 
   if (document.fonts?.ready) {
     document.fonts.ready.then(() => {

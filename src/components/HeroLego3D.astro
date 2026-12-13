@@ -252,7 +252,7 @@ const defaultIndex = TIMELINE_ERAS.length - 1;
 </style>
 
 <script>
-  import { NAVIGATE_START, PAGE_SWAP, normalizePath } from "../lib/navigation";
+  import { PAGE_SWAP } from "../lib/navigation";
   import { mountLegoHero } from "../lib/lego3d";
   import type { BrickInspectPayload, LegoHeroController } from "../lib/lego3d/types";
 
@@ -361,19 +361,9 @@ const defaultIndex = TIMELINE_ERAS.length - 1;
 
   mountIfPresent();
 
-  document.addEventListener(NAVIGATE_START, (ev: Event) => {
-    const urlStr = (ev as CustomEvent<{ url?: string }>).detail?.url;
-    if (!urlStr) return;
-    try {
-      const targetPath = normalizePath(new URL(urlStr, window.location.href).pathname);
-      const currentPath = normalizePath(window.location.pathname);
-      if (targetPath !== currentPath) {
-        teardownHero();
-      }
-    } catch {
-      teardownHero();
-    }
-  });
-
   document.addEventListener(PAGE_SWAP, mountIfPresent);
+  window.addEventListener("pagehide", teardownHero);
+  window.addEventListener("pageshow", (ev) => {
+    if (ev.persisted) mountIfPresent();
+  });
 </script>

@@ -37,12 +37,12 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
     plateW: 12,
     plateD: 10,
     brickLayerCount: 1,
-    colorHex: "#2D6EB8",
-    edgeHex: "#6CB0FA",
-    plateHex: "#18283D",
-    plateEdgeHex: "#3C6596",
+    colorHex: "#244D7A",
+    edgeHex: "#5D8FC2",
+    plateHex: "#152336",
+    plateEdgeHex: "#355880",
     motif: "hex",
-    eraHook: "Ten years of mixed LEGO Technic buckets, custom Pokémon ROM worlds, modded Beyblades, court sports, and fusion cooking.",
+    eraHook: "A decade of LEGO Technic remixes, custom Pokémon ROMs, modded Beyblades, and cooking.",
   },
   {
     eraIndex: 1,
@@ -55,12 +55,12 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
     plateW: 8,
     plateD: 6,
     brickLayerCount: 1,
-    colorHex: "#4663D9",
-    edgeHex: "#829BFF",
+    colorHex: "#4A66E8",
+    edgeHex: "#8BA2FF",
     plateHex: "#1A2940",
     plateEdgeHex: "#4C64B8",
     motif: "circuit",
-    eraHook: "B.Tech CS & Engineering — aced live networking, cryptography, and switching labs while sharpening expected-value thinking at poker.",
+    eraHook: "B.Tech CS & Engineering — live networking, cryptography, switching labs, and poker EV.",
   },
   {
     eraIndex: 2,
@@ -78,7 +78,7 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
     plateHex: "#192A40",
     plateEdgeHex: "#357E99",
     motif: "pulse",
-    eraHook: "Full-stack population health engineering at Oracle Health — rewrote a bottlenecked Hadoop MapReduce job for 90% lower load and 3× speed.",
+    eraHook: "Full-stack population health at Oracle Health — cut a Hadoop job's load 90% at 3× speed.",
   },
   {
     eraIndex: 3,
@@ -96,7 +96,7 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
     plateHex: "#1B2A42",
     plateEdgeHex: "#5F6BA8",
     motif: "prism",
-    eraHook: "Creative reset shipping three innovation projects with a 6-country design-thinking cohort and training 7 dogs into a biotech spark.",
+    eraHook: "Creative reset shipping 3 global design-thinking projects and training 7 client dogs.",
   },
   {
     eraIndex: 4,
@@ -114,7 +114,7 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
     plateHex: "#1C2B40",
     plateEdgeHex: "#9E532A",
     motif: "orbit",
-    eraHook: "Rady MBA Dean's Award, RSA & Tech/Bio club leadership, NSF I-Corps 3D wireless sensing (StartR Silver), DoD i4NS wildfire recon, and GenAI UX.",
+    eraHook: "Rady MBA Dean's Award, NSF 3D wireless sensing, DoD drone wildfire recon, and GenAI UX.",
   },
   {
     eraIndex: 5,
@@ -132,7 +132,7 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
     plateHex: "#1E2E45",
     plateEdgeHex: "#A88A2A",
     motif: "crown",
-    eraHook: "Sole AI PM — custom OSHA POV safety-glasses kit and agentic maintenance workflows across 6 US/India factory pilots (2-week outage cut to 6 hours).",
+    eraHook: "Sole AI PM — OSHA POV optics kit and agentic workflows across 6 US & India plant pilots.",
   },
 ];
 
@@ -149,7 +149,7 @@ const RAW_ERA_BRICKS: readonly (readonly RawBrickDef[])[] = [
       d: 2,
       slide: [0, 1],
       title: "LEGO & Technic",
-      hook: "A decade of hand-me-down LEGO, Bionicle, and Technic sets remixed from one giant bucket into original machines.",
+      hook: "A decade of LEGO, Bionicle, and Technic buckets remixed into original machines.",
     },
     { id: "orig-fill-fc", brickLayer: 0, x0: -1, z0: 3, w: 1, d: 2, slide: [0, 1] },
     { id: "orig-fill-bridge", brickLayer: 0, x0: 0, z0: 1, w: 2, d: 4, slide: [0, 1] },
@@ -162,7 +162,7 @@ const RAW_ERA_BRICKS: readonly (readonly RawBrickDef[])[] = [
       d: 2,
       slide: [0, 1],
       title: "Pokémon ROMs",
-      hook: "Crossed from player to builder — designing custom tile maps, wild encounter tables, and 6-slot Ruby/Sapphire trainer curves.",
+      hook: "Built custom tile maps, wild encounter tables, and Ruby/Sapphire trainer curves.",
     },
     { id: "orig-fill-ml", brickLayer: 0, x0: -6, z0: 1, w: 6, d: 2, slide: [-1, 0] },
     { id: "orig-fill-mr", brickLayer: 0, x0: 2, z0: 1, w: 4, d: 2, slide: [1, 0] },
@@ -176,7 +176,7 @@ const RAW_ERA_BRICKS: readonly (readonly RawBrickDef[])[] = [
       d: 4,
       slide: [-1, 0],
       title: "Beyblades",
-      hook: "Modding attack rings, weight disks, and 68-tooth Dragon Ripcord launches to test momentum inside reverse-dome stadiums.",
+      hook: "Modded attack rings, weight disks, and 68-tooth ripcord launches in dome stadiums.",
     },
     { id: "orig-fill-bl", brickLayer: 0, x0: -4, z0: -5, w: 2, d: 4, slide: [0, -1] },
     { id: "orig-fill-bc1", brickLayer: 0, x0: -2, z0: -5, w: 2, d: 6, slide: [0, -1] },
@@ -191,7 +191,7 @@ const RAW_ERA_BRICKS: readonly (readonly RawBrickDef[])[] = [
       d: 3,
       slide: [1, 0],
       title: "Court Sports",
-      hook: "Basketball shooting arcs and three-touch volleyball rallies — reading teammates' spatial tempo a split-second ahead.",
+      hook: "Basketball arcs and three-touch volleyball rallies — reading court tempo ahead.",
     },
     {
       id: "orig-fusion-cooking",
@@ -202,7 +202,7 @@ const RAW_ERA_BRICKS: readonly (readonly RawBrickDef[])[] = [
       d: 3,
       slide: [1, 0],
       title: "Fusion Cooking",
-      hook: "Paneer butter masala roti lasagna, rajma shakshuka, and precision knife craft with handmade Japanese Damascus Gyutos.",
+      hook: "Paneer masala roti lasagna, rajma shakshuka, and Japanese Damascus knife craft.",
     },
   ],
 
@@ -217,7 +217,7 @@ const RAW_ERA_BRICKS: readonly (readonly RawBrickDef[])[] = [
       d: 2,
       slide: [0, 1],
       title: "CS & Networks",
-      hook: "B.Tech CS & Engineering — thrived on live protocols, Computer Networks, Data Structures, and Switching Circuits.",
+      hook: "B.Tech CS — thrived on live protocols, Computer Networks, and Switching Circuits.",
     },
     {
       id: "mit-poker-ev",
@@ -228,7 +228,7 @@ const RAW_ERA_BRICKS: readonly (readonly RawBrickDef[])[] = [
       d: 3,
       slide: [1, 0],
       title: "Poker & EV",
-      hook: "Judging decisions by math and imperfect information rather than outcomes — sizing risk strictly to expected value.",
+      hook: "Judging decisions by imperfect-info math, sizing risk strictly to expected value.",
     },
     {
       id: "mit-crypto-labs",
@@ -239,7 +239,7 @@ const RAW_ERA_BRICKS: readonly (readonly RawBrickDef[])[] = [
       d: 3,
       slide: [1, 0],
       title: "Cryptography & Labs",
-      hook: "Back-bencher in rote lectures, front-runner whenever ciphers, applied logic, or hands-on systems labs were on the bench.",
+      hook: "Front-runner whenever ciphers, applied logic, or hands-on systems labs ran live.",
     },
     { id: "mit-fill-l1", brickLayer: 0, x0: -4, z0: -1, w: 2, d: 2, slide: [-1, 0] },
     { id: "mit-fill-l2", brickLayer: 0, x0: -4, z0: -3, w: 2, d: 2, slide: [-1, 0] },
@@ -258,7 +258,7 @@ const RAW_ERA_BRICKS: readonly (readonly RawBrickDef[])[] = [
       d: 2,
       slide: [0, 1],
       title: "Hadoop MapReduce",
-      hook: "Tracked down a distributed pipeline bottleneck solo and rewrote the MapReduce job: 90% less cluster load and 3× faster.",
+      hook: "Isolated a pipeline bottleneck solo and rewrote MapReduce: 90% less load, 3× faster.",
     },
     {
       id: "cerner-pop-health",
@@ -269,7 +269,7 @@ const RAW_ERA_BRICKS: readonly (readonly RawBrickDef[])[] = [
       d: 2,
       slide: [0, 1],
       title: "Population Health",
-      hook: "Three years shipping full-stack clinical population health systems across shared hospital Hadoop clusters in Bangalore.",
+      hook: "Three years shipping full-stack clinical population health on hospital Hadoop clusters.",
     },
     {
       id: "cerner-analytics",
@@ -280,7 +280,7 @@ const RAW_ERA_BRICKS: readonly (readonly RawBrickDef[])[] = [
       d: 3,
       slide: [1, 0],
       title: "Hospital Analytics",
-      hook: "Production clinical risk pipelines covering sepsis, readmission, VTE, and palliative care workflows.",
+      hook: "Production clinical risk pipelines for sepsis, readmission, VTE, and palliative care.",
     },
     {
       id: "cerner-internship",
@@ -291,7 +291,7 @@ const RAW_ERA_BRICKS: readonly (readonly RawBrickDef[])[] = [
       d: 2,
       slide: [-1, 0],
       title: "Cerner Internship",
-      hook: "Six-month engineering internship that launched full-time systems ownership on Oracle Health's analytics platform.",
+      hook: "Six-month internship that launched full-time ownership on Oracle Health analytics.",
     },
     { id: "cerner-fill-pin", brickLayer: 0, x0: -4, z0: -3, w: 2, d: 1, slide: [0, -1] },
     { id: "cerner-fill-b1", brickLayer: 0, x0: -2, z0: -3, w: 2, d: 3, slide: [0, -1] },
@@ -309,7 +309,7 @@ const RAW_ERA_BRICKS: readonly (readonly RawBrickDef[])[] = [
       d: 2,
       slide: [0, 1],
       title: "Emeritus PGDID",
-      hook: "Shipped three lean customer-discovery innovation projects across time zones with a 6-country interdisciplinary cohort.",
+      hook: "Shipped three lean innovation projects across time zones with a 6-country cohort.",
     },
     {
       id: "covid-dog-training",
@@ -320,14 +320,15 @@ const RAW_ERA_BRICKS: readonly (readonly RawBrickDef[])[] = [
       d: 2,
       slide: [1, 0],
       title: "Dog Training",
-      hook: "Self-taught behavioral craft across 7 paying dog-training clients — sparking a lasting bridge to San Diego life sciences.",
+      hook: "Self-taught behavioral craft across 7 client dogs — sparking a bridge to biotech.",
     },
   ],
 
   // Era 4: UC San Diego (6 x 4 = 24 studs per layer, 2 vertically interlocked brick layers = 3 layers total with plate!)
   // Ratios strictly respected: Rady MBA (2x4=8), Sitewise 3D (2x4=8), RSA Club (2x4=8), Tech & Bio Clubs (2x3=6) > i4NS Wildfire (2x2=4), Publicis GenAI (1x2=2)
+  // Zero aligned vertical seams across all 4 exterior walls between Layer 0 and Layer 1!
   [
-    // Brick Layer 0 (lower)
+    // Brick Layer 0 (lower — Tech & Bio 2x3 bridges z=0 on the +X right wall!)
     {
       id: "ucsd-sitewise",
       brickLayer: 0,
@@ -337,34 +338,33 @@ const RAW_ERA_BRICKS: readonly (readonly RawBrickDef[])[] = [
       d: 2,
       slide: [0, 1],
       title: "Sitewise 3D",
-      hook: "NSF I-Corps true 3D (X-Y-Z) wireless sensing pivoted from robotics to live construction meshes — StartR Silver Runner-Up.",
+      hook: "NSF I-Corps 3D wireless sensing for live construction meshes — StartR Silver winner.",
+    },
+    {
+      id: "ucsd-tech-bio",
+      brickLayer: 0,
+      x0: 1,
+      z0: -1,
+      w: 2,
+      d: 3,
+      slide: [1, 0],
+      title: "Tech & Bio Clubs",
+      hook: "Connected Rady product builders with San Diego's biotech and deep-tech ecosystem.",
     },
     {
       id: "ucsd-publicis",
       brickLayer: 0,
       x0: 1,
-      z0: 1,
+      z0: -2,
       w: 2,
       d: 1,
-      slide: [0, 1],
+      slide: [0, -1],
       title: "Publicis GenAI",
-      hook: "Designed a 4-stage adaptive GenAI automaker assistant tailored from vehicle discovery through ownership.",
+      hook: "Designed a 4-stage adaptive GenAI automaker assistant from discovery to ownership.",
     },
-    { id: "ucsd-fill-l0-pin", brickLayer: 0, x0: 1, z0: 0, w: 2, d: 1, slide: [1, 0] },
-    {
-      id: "ucsd-tech-bio",
-      brickLayer: 0,
-      x0: 0,
-      z0: -2,
-      w: 3,
-      d: 2,
-      slide: [1, 0],
-      title: "Tech & Bio Clubs",
-      hook: "Connected Rady product builders with San Diego's biotech, genetics, and deep-tech ecosystem.",
-    },
-    { id: "ucsd-fill-l0-bl", brickLayer: 0, x0: -3, z0: -2, w: 3, d: 2, slide: [-1, 0] },
+    { id: "ucsd-fill-l0-bl", brickLayer: 0, x0: -3, z0: -2, w: 4, d: 2, slide: [-1, 0] },
 
-    // Brick Layer 1 (upper — staggered seams interlocking across Layer 0's x=1, x=0, and z=0 seams!)
+    // Brick Layer 1 (upper — staggered seams interlocking across every exterior seam of Layer 0!)
     {
       id: "ucsd-rady-mba",
       brickLayer: 1,
@@ -374,7 +374,7 @@ const RAW_ERA_BRICKS: readonly (readonly RawBrickDef[])[] = [
       d: 2,
       slide: [0, 1],
       title: "Rady MBA",
-      hook: "Front-bencher across venture labs and campus community leadership at UC San Diego, graduating with the Dean's Award.",
+      hook: "Venture labs and student leadership at UC San Diego, graduating with the Dean's Award.",
     },
     {
       id: "ucsd-rsa-club",
@@ -385,25 +385,27 @@ const RAW_ERA_BRICKS: readonly (readonly RawBrickDef[])[] = [
       d: 4,
       slide: [-1, 0],
       title: "RSA Club",
-      hook: "Led Rady Student Association socials, cultural traditions, and cohort-wide student body programming.",
+      hook: "Led Rady Student Association socials, cultural traditions, and cohort programming.",
     },
+    { id: "ucsd-fill-l1-b1", brickLayer: 1, x0: -1, z0: -2, w: 1, d: 2, slide: [0, -1] },
     {
       id: "ucsd-i4ns-wildfire",
       brickLayer: 1,
-      x0: 1,
+      x0: 0,
       z0: -2,
       w: 2,
       d: 2,
-      slide: [1, 0],
+      slide: [0, -1],
       title: "i4NS Wildfire",
-      hook: "10-week DoD National Guard sprint — visited MQ-9 Reapers and pitched rapid drone fire-line recon before satellites catch up.",
+      hook: "10-week DoD sprint — visited MQ-9 Reapers and pitched rapid drone fire-line recon.",
     },
-    { id: "ucsd-fill-l1-bc", brickLayer: 1, x0: -1, z0: -2, w: 2, d: 2, slide: [0, -1] },
+    { id: "ucsd-fill-l1-b2", brickLayer: 1, x0: 2, z0: -2, w: 1, d: 2, slide: [1, 0] },
   ],
 
   // Era 5: AmbyTech (8 x 4 = 32 studs per layer, 2 vertically interlocked brick layers = 3 layers total with plate!)
+  // Zero aligned vertical seams across all 4 exterior walls between Layer 0 and Layer 1!
   [
-    // Brick Layer 0 (lower)
+    // Brick Layer 0 (lower — AI Native 2x2 bridges z=0 on +X right wall; 6 Factory Pilots 4x2 bridges x=0 on -Z back wall!)
     {
       id: "amby-pov-kit",
       brickLayer: 0,
@@ -413,34 +415,36 @@ const RAW_ERA_BRICKS: readonly (readonly RawBrickDef[])[] = [
       d: 2,
       slide: [0, 1],
       title: "POV Optics Kit",
-      hook: "Built an OSHA/ANSI-compliant top-center wired POV camera + bone-conduction safety-glasses kit when consumer AR failed factories.",
+      hook: "Built an OSHA-compliant wired POV camera + bone-conduction kit for factory floors.",
     },
     { id: "amby-fill-l0-fc", brickLayer: 0, x0: 0, z0: 0, w: 2, d: 2, slide: [0, 1] },
+    { id: "amby-fill-l0-fr", brickLayer: 0, x0: 2, z0: 1, w: 2, d: 1, slide: [0, 1] },
     {
       id: "amby-ai-native",
       brickLayer: 0,
       x0: 2,
-      z0: 0,
+      z0: -1,
       w: 2,
       d: 2,
       slide: [1, 0],
       title: "AI Native",
-      hook: "Stress-testing every model wave since ChatGPT day one to catch the exact threshold where demos become dependable products.",
+      hook: "Stress-testing every model wave since ChatGPT day one to ship dependable AI workflows.",
     },
+    { id: "amby-fill-l0-br", brickLayer: 0, x0: 2, z0: -2, w: 2, d: 1, slide: [0, -1] },
     {
       id: "amby-pilots",
       brickLayer: 0,
-      x0: 0,
+      x0: -2,
       z0: -2,
       w: 4,
       d: 2,
-      slide: [1, 0],
+      slide: [0, -1],
       title: "6 Factory Pilots",
-      hook: "Live industrial deployments across 4 US plants and 2 India sites — cutting a 2-week machine outage down to 6 hours.",
+      hook: "Live pilots across 4 US and 2 India plants — cut a 2-week machine outage to 6 hours.",
     },
-    { id: "amby-fill-l0-bl", brickLayer: 0, x0: -4, z0: -2, w: 4, d: 2, slide: [-1, 0] },
+    { id: "amby-fill-l0-bl", brickLayer: 0, x0: -4, z0: -2, w: 2, d: 2, slide: [-1, 0] },
 
-    // Brick Layer 1 (upper crown — staggered seams bridging z=0, x=0, and x=2 seams of Layer 0!)
+    // Brick Layer 1 (upper crown — staggered seams across all 4 walls relative to Layer 0!)
     { id: "amby-fill-l1-pin", brickLayer: 1, x0: -4, z0: -2, w: 1, d: 4, slide: [-1, 0] },
     {
       id: "amby-agentic",
@@ -451,7 +455,7 @@ const RAW_ERA_BRICKS: readonly (readonly RawBrickDef[])[] = [
       d: 2,
       slide: [0, 1],
       title: "Agentic Workflows",
-      hook: "Narrated video intake, source traceability, and human-in-the-loop usefulness evals trusted by floor technicians.",
+      hook: "Narrated video intake, source citations, and human-in-the-loop evals for technicians.",
     },
     {
       id: "amby-software-factory",
@@ -462,11 +466,11 @@ const RAW_ERA_BRICKS: readonly (readonly RawBrickDef[])[] = [
       d: 2,
       slide: [1, 0],
       title: "Software Factory",
-      hook: "Architecting multi-agent engineering and product verification pipelines to compound zero-to-one shipping velocity.",
+      hook: "Multi-agent engineering and verification pipelines compounding zero-to-one shipping.",
     },
-    { id: "amby-fill-l1-b1", brickLayer: 1, x0: -3, z0: -2, w: 3, d: 2, slide: [0, -1] },
-    { id: "amby-fill-l1-b2", brickLayer: 1, x0: 0, z0: -2, w: 2, d: 2, slide: [0, -1] },
-    { id: "amby-fill-l1-b3", brickLayer: 1, x0: 2, z0: -2, w: 2, d: 2, slide: [0, -1] },
+    { id: "amby-fill-l1-b1", brickLayer: 1, x0: -3, z0: -2, w: 2, d: 2, slide: [0, -1] },
+    { id: "amby-fill-l1-b2", brickLayer: 1, x0: -1, z0: -2, w: 2, d: 2, slide: [0, -1] },
+    { id: "amby-fill-l1-b3", brickLayer: 1, x0: 1, z0: -2, w: 3, d: 2, slide: [0, -1] },
   ],
 ];
 
@@ -684,6 +688,9 @@ export function buildSculptureModel(): SculptureModel {
       labelFaces: [],
       undersides: plateUndersides,
     };
+    if (era.eraHook.length > 90) {
+      errors.push(`HOOK_TOO_LONG plate-${era.eraId}: ${era.eraHook.length} chars`);
+    }
     pieces.push(plateSpec);
     currentEraList.push(plateSpec);
 
@@ -727,7 +734,9 @@ export function buildSculptureModel(): SculptureModel {
 
           const preferZAxis =
             (canZPos || canZNeg) &&
-            (b.w > b.d || !(canXPos || canXNeg) || (b.w === b.d && (canZPos || b.slide[1] !== 0)));
+            (b.w > b.d ||
+              !(canXPos || canXNeg) ||
+              (b.w === b.d && b.slide[0] === 0 && (canZPos || b.slide[1] !== 0)));
 
           if (preferZAxis) {
             if (canZPos) labelFaces.push("posZ");
@@ -790,6 +799,9 @@ export function buildSculptureModel(): SculptureModel {
           undersides,
         };
 
+        if ((b.hook ?? era.eraHook).length > 90) {
+          errors.push(`HOOK_TOO_LONG ${b.id}: ${(b.hook ?? era.eraHook).length} chars`);
+        }
         pieces.push(brickSpec);
         currentEraList.push(brickSpec);
         if (isLabeled) labeledPieces.push(brickSpec);

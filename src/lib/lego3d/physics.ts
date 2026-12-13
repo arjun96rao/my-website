@@ -14,15 +14,17 @@ export const MIN_ZOOM = 0.62;
 export const MAX_ZOOM = 2.35;
 
 // V2 2-phase brick-laying landing constants:
-// Phase 1: fast descent + smooth deceleration right above studs (HOVER_ABOVE_STUDS)
+// Phase 1: fast descent + gentle top-15% alpha fade-in + smooth deceleration right above studs
 // Poise: brief stud-alignment poise
-// Phase 2: distinct small tactile click/seat motion onto studs
+// Phase 2: crisp engagement snap + 60ms tactile ~0.015u clutch compression/rebound
 const INTRO_DROP_HEIGHT = 4.6;
 const HOVER_ABOVE_STUDS = STUD_HEIGHT + 0.09; // 0.26u right above stud engagement
-const INTRO_T_FALL = 0.44;
+const INTRO_T_FALL = 0.42;
 const INTRO_T_POISE = 0.055;
-const INTRO_T_SEAT = 0.115;
-const LEVEL_STAGGER = 0.082;
+const INTRO_T_SEAT = 0.095;
+const INTRO_T_SETTLE = 0.060; // 60ms tactile ~0.015u click-settle compression/rebound
+const CLICK_COMPRESS = 0.0155;
+const LEVEL_STAGGER = 0.080;
 const INTRA_LEVEL_STAGGER = 0.014;
 
 export interface PhysicsState {
@@ -46,7 +48,9 @@ export interface PhysicsState {
 
   readonly subLayerGap: Float32Array;
   readonly subLayerY: Float32Array;
+  readonly scratchGapTarget: Float32Array;
   readonly pieceIntroY: Float32Array;
+  readonly pieceIntroFade: Float32Array;
   readonly pieceVisible: Uint8Array;
   readonly pieceSeated: Uint8Array;
   readonly pieceSnapFlash: Float32Array;
@@ -78,6 +82,11 @@ function easeInCubic(t: number): number {
   return u * u * u;
 }
 
+function smoothstep01(t: number): number {
+  const u = clamp(t, 0, 1);
+  return u * u * (3 - 2 * u);
+}
+
 export function pieceStartDelay(subLayerIndex: number, inLevelIndex: number): number {
   return subLayerIndex * LEVEL_STAGGER + inLevelIndex * INTRA_LEVEL_STAGGER;
 }
@@ -92,7 +101,8 @@ export function createPhysicsState(model: SculptureModel, reducedMotion: boolean
     const d = pieceStartDelay(p.subLayerIndex, p.inLevelIndex);
     if (d > maxDelay) maxDelay = d;
   }
-  const introDuration = maxDelay + INTRO_T_FALL + INTRO_T_POISE + INTRO_T_SEAT + 0.04;
+  const introDuration =
+    maxDelay + INTRO_T_FALL + INTRO_T_POISE + INTRO_T_SEAT + INTRO_T_SETTLE + 0.04;
   const playIntro = !reducedMotion;
 
   const st: PhysicsState = {
@@ -116,7 +126,9 @@ export function createPhysicsState(model: SculptureModel, reducedMotion: boolean
 
     subLayerGap: new Float32Array(sCount),
     subLayerY: new Float32Array(sCount),
+    scratchGapTarget: new Float32Array(sCount),
     pieceIntroY: new Float32Array(n),
+    pieceIntroFade: new Float32Array(n),
     pieceVisible: new Uint8Array(n),
     pieceSeated: new Uint8Array(n),
     pieceSnapFlash: new Float32Array(n),
@@ -135,17 +147,20 @@ export function createPhysicsState(model: SculptureModel, reducedMotion: boolean
   }
 
   for (let i = 0; i < n; i++) {
-    st.pieceAlphaMul[i] = 1;
     if (playIntro) {
       // Base plate visible right at t=0 so the canvas is never empty on frame 1
       const isFirst = model.pieces[i].subLayerIndex === 0;
       st.pieceVisible[i] = isFirst ? 1 : 0;
-      st.pieceIntroY[i] = INTRO_DROP_HEIGHT;
-      st.pieceSeated[i] = 0;
-      st.pieceOffset[i * 3 + 1] = INTRO_DROP_HEIGHT;
+      st.pieceIntroY[i] = isFirst ? 0 : INTRO_DROP_HEIGHT;
+      st.pieceIntroFade[i] = isFirst ? 1 : 0;
+      st.pieceAlphaMul[i] = isFirst ? 1 : 0;
+      st.pieceSeated[i] = isFirst ? 1 : 0;
+      st.pieceOffset[i * 3 + 1] = st.pieceIntroY[i];
     } else {
       st.pieceVisible[i] = 1;
       st.pieceIntroY[i] = 0;
+      st.pieceIntroFade[i] = 1;
+      st.pieceAlphaMul[i] = 1;
       st.pieceSeated[i] = 1;
     }
   }
@@ -162,6 +177,7 @@ export function restartIntro(st: PhysicsState, model: SculptureModel, reducedMot
     for (let i = 0; i < model.pieces.length; i++) {
       st.pieceVisible[i] = 1;
       st.pieceIntroY[i] = 0;
+      st.pieceIntroFade[i] = 1;
       st.pieceSeated[i] = 1;
       st.pieceSnapFlash[i] = 0;
     }
@@ -170,9 +186,11 @@ export function restartIntro(st: PhysicsState, model: SculptureModel, reducedMot
   st.introActive = true;
   st.introTime = 0;
   for (let i = 0; i < model.pieces.length; i++) {
-    st.pieceVisible[i] = model.pieces[i].subLayerIndex === 0 ? 1 : 0;
-    st.pieceIntroY[i] = INTRO_DROP_HEIGHT;
-    st.pieceSeated[i] = 0;
+    const isFirst = model.pieces[i].subLayerIndex === 0;
+    st.pieceVisible[i] = isFirst ? 1 : 0;
+    st.pieceIntroY[i] = isFirst ? 0 : INTRO_DROP_HEIGHT;
+    st.pieceIntroFade[i] = isFirst ? 1 : 0;
+    st.pieceSeated[i] = isFirst ? 1 : 0;
     st.pieceSnapFlash[i] = 0;
   }
 }
@@ -181,9 +199,7 @@ export function isViewModified(st: PhysicsState): boolean {
   return (
     Math.abs(st.targetYaw - DEFAULT_YAW) > 0.04 ||
     Math.abs(st.targetPitch - DEFAULT_PITCH) > 0.04 ||
-    Math.abs(st.targetZoom - 1) > 0.04 ||
-    st.focusedEraIdx >= 0 ||
-    st.selectedPieceIdx >= 0
+    Math.abs(st.targetZoom - 1) > 0.04
   );
 }
 
@@ -196,18 +212,30 @@ export function stepPhysics(st: PhysicsState, model: SculptureModel, dt: number,
   const n = model.pieces.length;
   const sCount = model.subLayerHeights.length;
 
-  // 1. V2 2-phase brick-laying landing animation
+  // 1. V2 2-phase brick-laying landing animation + tactile click-settle + top-15% drop fade-in
   if (st.introActive) {
     st.introTime += dt;
     let allSeated = true;
+    const tPoiseEnd = INTRO_T_FALL + INTRO_T_POISE;
+    const tSeatEnd = tPoiseEnd + INTRO_T_SEAT;
+    const tSettleEnd = tSeatEnd + INTRO_T_SETTLE;
 
     for (let i = 0; i < n; i++) {
       const p = model.pieces[i];
+      if (p.subLayerIndex === 0) {
+        st.pieceVisible[i] = 1;
+        st.pieceIntroY[i] = 0;
+        st.pieceIntroFade[i] = 1;
+        st.pieceSeated[i] = 1;
+        continue;
+      }
+
       const tau = st.introTime - pieceStartDelay(p.subLayerIndex, p.inLevelIndex);
       if (tau < 0) {
         allSeated = false;
         st.pieceVisible[i] = 0;
         st.pieceIntroY[i] = INTRO_DROP_HEIGHT;
+        st.pieceIntroFade[i] = 0;
         continue;
       }
       st.pieceVisible[i] = 1;
@@ -216,22 +244,42 @@ export function stepPhysics(st: PhysicsState, model: SculptureModel, dt: number,
         // Phase 1: fast clean descent decelerating smoothly right above stud rims
         allSeated = false;
         const u = tau / INTRO_T_FALL;
-        st.pieceIntroY[i] = HOVER_ABOVE_STUDS + (INTRO_DROP_HEIGHT - HOVER_ABOVE_STUDS) * (1 - easeOutCubic(u));
-      } else if (tau < INTRO_T_FALL + INTRO_T_POISE) {
+        const y = HOVER_ABOVE_STUDS + (INTRO_DROP_HEIGHT - HOVER_ABOVE_STUDS) * (1 - easeOutCubic(u));
+        st.pieceIntroY[i] = y;
+        // Gentle alpha fade-in over the top 15% of the spatial drop so crown bricks never slice at top edge
+        const dropFrac = (INTRO_DROP_HEIGHT - y) / (INTRO_DROP_HEIGHT * 0.15);
+        st.pieceIntroFade[i] = smoothstep01(dropFrac);
+      } else if (tau < tPoiseEnd) {
         // Alignment poise just before stud engagement
         allSeated = false;
         const u = (tau - INTRO_T_FALL) / INTRO_T_POISE;
-        st.pieceIntroY[i] = HOVER_ABOVE_STUDS * (1 - 0.14 * u);
-      } else if (tau < INTRO_T_FALL + INTRO_T_POISE + INTRO_T_SEAT) {
-        // Phase 2: distinct small tactile click/seat motion onto studs
+        st.pieceIntroY[i] = HOVER_ABOVE_STUDS * (1 - 0.12 * u);
+        st.pieceIntroFade[i] = 1;
+      } else if (tau < tSeatEnd) {
+        // Phase 2: crisp accelerating engagement onto studs
         allSeated = false;
-        const u = (tau - INTRO_T_FALL - INTRO_T_POISE) / INTRO_T_SEAT;
-        st.pieceIntroY[i] = HOVER_ABOVE_STUDS * 0.86 * (1 - easeInCubic(u));
-      } else {
-        st.pieceIntroY[i] = 0;
+        const u = (tau - tPoiseEnd) / INTRO_T_SEAT;
+        st.pieceIntroY[i] = HOVER_ABOVE_STUDS * 0.88 * (1 - easeInCubic(u));
+        st.pieceIntroFade[i] = 1;
+      } else if (tau < tSettleEnd) {
+        // Tactile ~0.015u clutch compression & micro-rebound over 60ms upon stud lock
+        allSeated = false;
+        st.pieceIntroFade[i] = 1;
         if (!st.pieceSeated[i]) {
           st.pieceSeated[i] = 1;
-          st.pieceSnapFlash[i] = 0.62;
+          st.pieceSnapFlash[i] = 0.66;
+        }
+        const u = (tau - tSeatEnd) / INTRO_T_SETTLE;
+        st.pieceIntroY[i] =
+          u < 0.65
+            ? -CLICK_COMPRESS * Math.sin((u / 0.65) * Math.PI)
+            : CLICK_COMPRESS * 0.28 * Math.sin(((u - 0.65) / 0.35) * Math.PI);
+      } else {
+        st.pieceIntroY[i] = 0;
+        st.pieceIntroFade[i] = 1;
+        if (!st.pieceSeated[i]) {
+          st.pieceSeated[i] = 1;
+          st.pieceSnapFlash[i] = 0.66;
         }
       }
     }
@@ -293,7 +341,8 @@ export function stepPhysics(st: PhysicsState, model: SculptureModel, dt: number,
   const activeSubLayer = activeBrickIdx >= 0 ? model.pieces[activeBrickIdx].subLayerIndex : -1;
 
   // Determine target gap at each sub-layer boundary s (between s-1 and s, for s = 1..sCount-1)
-  const gapTarget = new Float32Array(sCount);
+  const gapTarget = st.scratchGapTarget;
+  gapTarget.fill(0);
   if (activeSubLayer >= 0) {
     if (activeSubLayer > 0) gapTarget[activeSubLayer] = LIFT_CLEARANCE;
     if (activeSubLayer + 1 < sCount) gapTarget[activeSubLayer + 1] = LIFT_CLEARANCE;
@@ -301,7 +350,7 @@ export function stepPhysics(st: PhysicsState, model: SculptureModel, dt: number,
 
   // Strict reverse align-then-seat: hold sub-layer gaps open while ANY brick on that sub-layer is still slid out!
   for (let i = 0; i < n; i++) {
-    if (st.pieceSlide[i] > 0.004) {
+    if (st.pieceSlide[i] > 0) {
       const s = model.pieces[i].subLayerIndex;
       if (s > 0) gapTarget[s] = Math.max(gapTarget[s], LIFT_CLEARANCE);
       if (s + 1 < sCount) gapTarget[s + 1] = Math.max(gapTarget[s + 1], LIFT_CLEARANCE);
@@ -333,13 +382,16 @@ export function stepPhysics(st: PhysicsState, model: SculptureModel, dt: number,
 
   // 4. Per-piece horizontal slide (strictly gated on stud clearance!), Ghost Mode dimming, & offsets
   const highlightEra =
-    st.focusedEraIdx >= 0
-      ? st.focusedEraIdx
-      : activePiece
-        ? activePiece.eraIndex
-        : -1;
-  // Soft Ghost Mode dimming only when user explicitly selected an era via scrubber or pinned a brick
-  const ghostNonActive = st.focusedEraIdx >= 0 || st.selectedPieceIdx >= 0;
+    st.selectedPieceIdx >= 0
+      ? model.pieces[st.selectedPieceIdx].eraIndex
+      : st.hoveredPieceIdx >= 0
+        ? model.pieces[st.hoveredPieceIdx].eraIndex
+        : st.focusedEraIdx >= 0
+          ? st.focusedEraIdx
+          : -1;
+  const ghostPinned = st.focusedEraIdx >= 0 || st.selectedPieceIdx >= 0;
+  const ghostHover = !ghostPinned && st.hoveredPieceIdx >= 0;
+  const ghostNonActive = ghostPinned || ghostHover;
 
   for (let i = 0; i < n; i++) {
     const p = model.pieces[i];
@@ -390,14 +442,21 @@ export function stepPhysics(st: PhysicsState, model: SculptureModel, dt: number,
       glowTgt = 1.0;
       alphaTgt = 1.0;
     } else if (i === st.hoveredPieceIdx) {
-      glowTgt = 0.75;
+      glowTgt = 0.82;
       alphaTgt = 1.0;
     } else if (highlightEra >= 0 && p.eraIndex === highlightEra) {
-      glowTgt = ghostNonActive ? 0.38 : 0.16;
+      glowTgt = ghostPinned ? 0.38 : 0.26;
       alphaTgt = 1.0;
-    } else if (ghostNonActive) {
+    } else if (ghostPinned) {
       glowTgt = -0.35;
-      alphaTgt = p.kind === "plate" ? 0.34 : 0.28; // Clean frosted Ghost Mode x-ray dimming
+      alphaTgt = p.kind === "plate" ? 0.34 : 0.28; // Deep frosted Ghost Mode x-ray dimming
+    } else if (ghostHover) {
+      glowTgt = -0.22;
+      alphaTgt = p.kind === "plate" ? 0.50 : 0.44; // Subtle V4 hover Ghost Mode dimming
+    }
+
+    if (st.introActive) {
+      alphaTgt *= st.pieceIntroFade[i];
     }
 
     glowTgt = Math.max(glowTgt, st.pieceSnapFlash[i]);
@@ -409,7 +468,7 @@ export function stepPhysics(st: PhysicsState, model: SculptureModel, dt: number,
     st.pieceGlow[i] = nextGlow;
 
     const curAlpha = st.pieceAlphaMul[i];
-    const rawAlpha = reducedMotion ? alphaTgt : damp(curAlpha, alphaTgt, 11.0, dt);
+    const rawAlpha = st.introActive || reducedMotion ? alphaTgt : damp(curAlpha, alphaTgt, 11.5, dt);
     const nextAlpha = Math.abs(rawAlpha - alphaTgt) < 0.004 ? alphaTgt : rawAlpha;
     maxDelta = Math.max(maxDelta, Math.abs(nextAlpha - curAlpha));
     st.pieceAlphaMul[i] = nextAlpha;
