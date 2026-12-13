@@ -6,8 +6,10 @@ interface Props {
 }
 
 // Verified bounded-box Original + Frame (1.7:1, w=28.9, g=17.4, t=24) hex-aR SVGs (B4 live default, A2 kept ready).
-// Once per page load a script compiles a 100-step neon-flicker sequence into
-// Web Animations, so no JS runs after start-up. Only the lit one is opaque.
+// Once per visit a script compiles a 100-step neon-flicker sequence into Web
+// Animations, so no JS runs after start-up. Only the lit one is opaque. The
+// header is never re-rendered by the client router, so the loop runs unbroken
+// across page navigations.
 const { variant = ACTIVE_LOGO_VARIANT } = Astro.props;
 const states = ["yellow-orange", "orange", "yellow"] as const;
 ---
@@ -43,6 +45,8 @@ const states = ["yellow-orange", "orange", "yellow"] as const;
 </style>
 
 <script>
+    import { PAGE_SWAP } from "../lib/navigation";
+
     const STEPS = 100;
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const canAnimate = typeof Element.prototype.animate === "function";
@@ -56,18 +60,26 @@ const states = ["yellow-orange", "orange", "yellow"] as const;
     // Neon-flicker hold: 20–700 ms, heavily skewed toward quick 20–250 ms bursts.
     const hold = () => Math.round(20 + Math.random() ** 2.5 * 680);
 
-    document.querySelectorAll<HTMLElement>(".logo").forEach((logo) => {
+    const start = (logo: HTMLElement) => {
+        // Each logo is set up once. The client router never re-renders the
+        // header, so its sequence keeps running across page navigations.
+        if (logo.dataset.flicker) return;
+        logo.dataset.flicker = "on";
+
         const imgs = [...logo.querySelectorAll("img")];
         if (!canAnimate || imgs.length < 3) return;
 
         // Build the session sequence: which image is lit at each step and when it starts.
-        // Never the same image twice in a row, including across the loop seam.
+        // Step 0 is the CSS-lit (.active) image, so starting the animation never
+        // jumps away from the frame already on screen. After that the same image
+        // never shows twice in a row, including across the loop seam.
+        const first = Math.max(0, imgs.findIndex((img) => img.classList.contains("active")));
         const seq: number[] = [];
         const starts: number[] = [];
         let totalMs = 0;
-        let lit = imgs.findIndex((img) => img.classList.contains("active"));
+        let lit = first;
         for (let i = 0; i < STEPS; i++) {
-            lit = pick(imgs.length, i === STEPS - 1 ? [lit, seq[0]] : [lit]);
+            if (i > 0) lit = pick(imgs.length, i === STEPS - 1 ? [lit, first] : [lit]);
             seq.push(lit);
             starts.push(totalMs);
             totalMs += hold();
@@ -97,7 +109,16 @@ const states = ["yellow-orange", "orange", "yellow"] as const;
             if (start !== null) running.forEach((a) => (a.startTime = start));
         };
 
-        motion.addEventListener("change", sync);
-        sync();
-    });
+        // Decode all three states before the first switch, so no step ever
+        // paints a blank, not-yet-decoded image. Until then the static frame shows.
+        Promise.all(imgs.map((img) => img.decode().catch(() => undefined))).then(() => {
+            motion.addEventListener("change", sync);
+            sync();
+        });
+    };
+
+    const startAll = () => document.querySelectorAll<HTMLElement>(".logo").forEach(start);
+    startAll();
+    // Logos inside newly swapped-in page content (the header's own is already running).
+    document.addEventListener(PAGE_SWAP, startAll);
 </script>

@@ -2,6 +2,9 @@
 import '../styles/globals.css'
 import Navbar from "../components/Navbar.astro";
 import { ACTIVE_LOGO_VARIANT } from "../config/site";
+// Same files the Fontsource CSS references (Vite emits one hashed asset each).
+import michromaLatin from "@fontsource/michroma/files/michroma-latin-400-normal.woff2?url";
+import spaceGroteskLatin from "@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2?url";
 
 interface Props {
     title?: string;
@@ -12,6 +15,9 @@ const {
     title = "Arjun Rao",
     description = "Arjun Rao — personal website.",
 } = Astro.props;
+
+// `data-site-shell` on <body> marks pages that share this header: the client
+// router (src/scripts/router.ts) swaps only their <main> and never the header.
 ---
 
 <!doctype html>
@@ -22,11 +28,14 @@ const {
     <meta name="description" content={description}/>
     <meta name="theme-color" content="#F26A1B"/>
     <link rel="icon" type="image/svg+xml" href={`/icons/${ACTIVE_LOGO_VARIANT}/favicon.svg`}/>
+    {/* Fetch the Latin webfonts with the HTML so the first paint uses them (no wide-font swap). */}
+    <link rel="preload" href={michromaLatin} as="font" type="font/woff2" crossorigin/>
+    <link rel="preload" href={spaceGroteskLatin} as="font" type="font/woff2" crossorigin/>
     <title>{title}</title>
 </head>
-<body>
+<body data-site-shell>
 <Navbar/>
-<main>
+<main tabindex="-1">
     <slot/>
 </main>
 </body>
@@ -36,4 +45,13 @@ const {
     main {
         padding-top: var(--bar-h);
     }
+
+    /* Focus lands here after a client-side navigation; no ring around the whole page. */
+    main:focus {
+        outline: none;
+    }
 </style>
+
+<script>
+    import "../scripts/router";
+</script>

@@ -25,7 +25,12 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
-html { color-scheme: dark; }
+html {
+    color-scheme: dark;
+    /* Keep the scrollbar slot reserved, so pages of different heights (and the
+       open mobile menu locking scroll) never shift the centered title bar. */
+    scrollbar-gutter: stable;
+}
 
 body {
     margin: 0;
