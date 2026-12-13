@@ -150,11 +150,11 @@ const baseLogoSvg = readFileSync(
 
   .stem--era {
     width: 2px;
-    background: rgba(242, 106, 27, 0.65);
+    background: rgba(242, 106, 27, 0.48);
   }
 
   .stem--era.stem--gold {
-    background: rgba(246, 194, 26, 0.75);
+    background: rgba(246, 194, 26, 0.45);
   }
 
   .stem--era.is-active {
@@ -246,13 +246,27 @@ const baseLogoSvg = readFileSync(
     left: 0;
     right: 0;
     top: 95px;
-    display: flex;
-    justify-content: space-between;
+    height: 14px;
     pointer-events: none;
     font-family: var(--font-display);
     font-size: 9px;
     letter-spacing: 0.2em;
-    color: rgba(147, 163, 184, 0.55);
+    color: rgba(147, 163, 184, 0.72);
+  }
+
+  .rail-ends span {
+    position: absolute;
+    top: 0;
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
+
+  .rail-ends span:first-child {
+    left: 0;
+  }
+
+  .rail-ends span:last-child {
+    left: 100%;
   }
 
   @media (max-width: 520px) {
@@ -290,7 +304,21 @@ const baseLogoSvg = readFileSync(
     TIMELINE_START,
     TIMELINE_SPAN,
     yearToNorm,
+    type TimelineEra,
   } from "../data/timeline";
+
+  interface HomeHeroAdapter {
+    selectEra: (idx: number) => void;
+    setTimelineNorm: (t: number) => void;
+    getActiveEra: () => TimelineEra;
+    destroy: () => void;
+  }
+
+  declare global {
+    interface Window {
+      HOME_HERO_ADAPTER?: HomeHeroAdapter;
+    }
+  }
 
   const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
   const normToYear = (t: number) => TIMELINE_START + clamp(t, 0, 1) * TIMELINE_SPAN;
@@ -304,9 +332,10 @@ const baseLogoSvg = readFileSync(
   let activeCleanup: AbortController | null = null;
 
   function mountScrubber() {
-    // Tear down any previous visit's listeners cleanly on client-side route swaps
+    // Tear down any previous visit's listeners & adapter cleanly on route swaps
     activeCleanup?.abort();
     activeCleanup = null;
+    delete window.HOME_HERO_ADAPTER;
 
     const rail = document.getElementById("timelineRail");
     const track = document.getElementById("railTrack");
@@ -366,6 +395,7 @@ const baseLogoSvg = readFileSync(
         eraStems.forEach((el, i) => el.classList.toggle("is-active", i === eraIdx));
         momentStems.forEach((el) => el.classList.toggle("in-era", el.dataset.eraId === era.id));
         syncBricks(eraIdx);
+        window.dispatchEvent(new CustomEvent("home:era-change", { detail: { index: eraIdx, era, norm } }));
       }
 
       thumb.setAttribute("aria-valuenow", String(displayYr));
@@ -386,8 +416,10 @@ const baseLogoSvg = readFileSync(
     rail.addEventListener(
       "pointerdown",
       (e) => {
+        if (dragging) return;
         if (e.pointerType === "mouse" && e.button !== 0) return;
         e.preventDefault();
+        thumb.focus({ preventScroll: true });
         dragging = true;
         pointerId = e.pointerId;
         rail.classList.add("is-dragging");
@@ -442,12 +474,15 @@ const baseLogoSvg = readFileSync(
       brick.addEventListener("click", () => selectEra(idx), { signal });
     });
 
-    // Clean drop-in contract for the upcoming 3D LEGO model thread
-    (window as unknown as Record<string, unknown>).HOME_HERO_ADAPTER = {
+    // Clean typed drop-in contract for the upcoming 3D LEGO model thread
+    window.HOME_HERO_ADAPTER = {
       selectEra,
       setTimelineNorm: applyNorm,
       getActiveEra: () => TIMELINE_ERAS[activeEra],
-      destroy: () => controller.abort(),
+      destroy: () => {
+        controller.abort();
+        delete window.HOME_HERO_ADAPTER;
+      },
     };
 
     applyNorm(1.0);

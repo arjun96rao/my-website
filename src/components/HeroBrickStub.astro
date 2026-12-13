@@ -115,13 +115,12 @@ const defaultIndex = TIMELINE_ERAS.length - 1;
   id="heroLegoSlot"
   class="brick-slot"
   data-active-index={defaultIndex}
-  aria-label="Interactive timeline brick stack"
 >
   <svg
     class="brick-svg"
     viewBox="0 0 480 420"
     role="img"
-    aria-label="Five floating isometric bricks representing life eras from 2004 to 2026"
+    aria-label="Five floating isometric bricks representing life eras"
   >
     <g class="floor-rings" aria-hidden="true">
       <ellipse cx={floorC.x} cy={floorC.y} rx={floorRx} ry={floorRy} class="floor-ring" />
@@ -145,8 +144,6 @@ const defaultIndex = TIMELINE_ERAS.length - 1;
           data-brick-index={b.index}
           data-era-id={b.era.id}
           style={`--pull-x: ${b.pullX}px; --pull-y: ${b.pullY}px;`}
-          role="button"
-          aria-label={`${b.era.title} (${b.era.range})`}
         >
           {b.backEdges.map(([p1, p2]) => (
             <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} class="brick-back-edge" />
@@ -190,6 +187,7 @@ const defaultIndex = TIMELINE_ERAS.length - 1;
     overflow: visible;
     user-select: none;
     -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
   }
 
   .floor-ring {
@@ -227,10 +225,6 @@ const defaultIndex = TIMELINE_ERAS.length - 1;
   .brick:focus,
   .brick:focus-visible {
     outline: none;
-  }
-
-  .brick:hover:not(.is-active) {
-    transform: translate(calc(var(--pull-x) * 0.28), calc(var(--pull-y) * 0.28));
   }
 
   .brick.is-active {
@@ -347,9 +341,9 @@ const defaultIndex = TIMELINE_ERAS.length - 1;
 
   .brick-range {
     font-family: var(--font-body);
-    font-size: 9px;
+    font-size: 10.5px;
     font-weight: 600;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.05em;
     fill: var(--orange-bright);
   }
 
