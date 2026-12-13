@@ -19,7 +19,7 @@ export interface TimelineMoment {
   readonly label: string;
 }
 
-export const TIMELINE_START = 2004.0;
+export const TIMELINE_START = 1996.0;
 export const TIMELINE_END = 2026.5;
 export const TIMELINE_SPAN = TIMELINE_END - TIMELINE_START;
 

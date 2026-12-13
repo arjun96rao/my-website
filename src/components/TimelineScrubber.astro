@@ -65,8 +65,8 @@ const logoSrc = `/icons/${ACTIVE_LOGO_VARIANT}/aR-hex-yellow-orange.svg`;
         class="rail-thumb"
         role="slider"
         tabindex="0"
-        aria-label="Scrub life eras from 2004 to 2026"
-        aria-valuemin="2004"
+        aria-label="Scrub life eras from 1996 to 2026"
+        aria-valuemin="1996"
         aria-valuemax="2026"
         aria-valuenow="2026"
         aria-valuetext="2026 — AMBYTECH"
@@ -83,11 +83,9 @@ const logoSrc = `/icons/${ACTIVE_LOGO_VARIANT}/aR-hex-yellow-orange.svg`;
       </div>
 
       <div class="rail-ends" aria-hidden="true">
-        <span id="railEndStart">2004</span>
-        <span id="railEndNow" style="opacity: 0;">2026</span>
+        <span>1996</span>
+        <span>2026</span>
       </div>
-
-      <div id="railYear" class="rail-year" aria-hidden="true" style="left: 100%;">2026</div>
     </div>
   </div>
 </section>
@@ -264,23 +262,6 @@ const logoSrc = `/icons/${ACTIVE_LOGO_VARIANT}/aR-hex-yellow-orange.svg`;
     color: rgba(147, 163, 184, 0.55);
   }
 
-  .rail-ends span {
-    transition: opacity 160ms ease;
-  }
-
-  .rail-year {
-    position: absolute;
-    top: 95px;
-    transform: translateX(-50%);
-    white-space: nowrap;
-    pointer-events: none;
-    font-family: var(--font-display);
-    font-size: 9px;
-    letter-spacing: 0.18em;
-    color: var(--text);
-    font-variant-numeric: tabular-nums;
-  }
-
   @media (max-width: 520px) {
     .timeline-dock {
       padding: 0 16px calc(20px + env(safe-area-inset-bottom, 0px));
@@ -295,8 +276,7 @@ const logoSrc = `/icons/${ACTIVE_LOGO_VARIANT}/aR-hex-yellow-orange.svg`;
     .rail-thumb {
       top: 62px;
     }
-    .rail-ends,
-    .rail-year {
+    .rail-ends {
       top: 90px;
     }
   }
@@ -305,8 +285,7 @@ const logoSrc = `/icons/${ACTIVE_LOGO_VARIANT}/aR-hex-yellow-orange.svg`;
     .stem,
     .rail-era-span,
     .rail-thumb,
-    .thumb-logo,
-    .rail-ends span {
+    .thumb-logo {
       transition: none;
     }
   }
@@ -324,12 +303,9 @@ const logoSrc = `/icons/${ACTIVE_LOGO_VARIANT}/aR-hex-yellow-orange.svg`;
   const rail = document.getElementById("timelineRail");
   const thumb = document.getElementById("railThumb");
   const eraSpan = document.getElementById("railEraSpan");
-  const yearEl = document.getElementById("railYear");
-  const endStart = document.getElementById("railEndStart");
-  const endNow = document.getElementById("railEndNow");
   const slot = document.getElementById("heroLegoSlot");
 
-  if (rail && thumb && eraSpan && yearEl) {
+  if (rail && thumb && eraSpan) {
     const eraStems = Array.from(rail.querySelectorAll<HTMLElement>("[data-era-stem]"));
     const momentStems = Array.from(rail.querySelectorAll<HTMLElement>("[data-moment-index]"));
     const bricks = slot ? Array.from(slot.querySelectorAll<SVGGElement>("[data-brick-index]")) : [];
@@ -356,7 +332,7 @@ const logoSrc = `/icons/${ACTIVE_LOGO_VARIANT}/aR-hex-yellow-orange.svg`;
     function applyNorm(nextNorm: number) {
       norm = clamp(nextNorm, 0, 1);
       const yr = normToYear(norm);
-      const displayYr = Math.min(2026, Math.max(2004, Math.floor(yr + 0.05)));
+      const displayYr = Math.min(2026, Math.max(1996, Math.floor(yr + 0.05)));
       const eraIdx = eraIndexForYear(yr);
       const era = TIMELINE_ERAS[eraIdx];
 
@@ -365,11 +341,6 @@ const logoSrc = `/icons/${ACTIVE_LOGO_VARIANT}/aR-hex-yellow-orange.svg`;
       const px = inset + norm * usable;
 
       thumb.style.left = `${px.toFixed(1)}px`;
-      yearEl.style.left = `${clamp(px, inset + 16, rail.clientWidth - inset - 16).toFixed(1)}px`;
-      yearEl.textContent = String(displayYr);
-
-      if (endStart) endStart.style.opacity = norm < 0.11 ? "0" : "1";
-      if (endNow) endNow.style.opacity = norm > 0.89 ? "0" : "1";
 
       rail.classList.toggle("is-present", eraIdx === TIMELINE_ERAS.length - 1);
 

@@ -146,7 +146,6 @@ const defaultIndex = TIMELINE_ERAS.length - 1;
           data-era-id={b.era.id}
           style={`--pull-x: ${b.pullX}px; --pull-y: ${b.pullY}px;`}
           role="button"
-          tabindex="-1"
           aria-label={`${b.era.title} (${b.era.range})`}
         >
           {b.backEdges.map(([p1, p2]) => (
@@ -219,8 +218,15 @@ const defaultIndex = TIMELINE_ERAS.length - 1;
 
   .brick {
     cursor: pointer;
+    outline: none;
+    -webkit-tap-highlight-color: transparent;
     transform: translate(0px, 0px);
     transition: transform 340ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .brick:focus,
+  .brick:focus-visible {
+    outline: none;
   }
 
   .brick:hover:not(.is-active) {
@@ -232,33 +238,38 @@ const defaultIndex = TIMELINE_ERAS.length - 1;
   }
 
   .brick-back-edge {
-    stroke: rgba(147, 163, 184, 0.12);
+    stroke: rgba(147, 163, 184, 0.14);
     stroke-width: 0.9;
     transition: stroke 240ms ease;
   }
 
+  /* Smoked translucent glass (~30% toward solid Opus matte while keeping glassy depth) */
   .brick-face {
-    fill: rgba(11, 27, 51, 0.56);
-    stroke: rgba(147, 163, 184, 0.24);
+    fill: rgba(15, 31, 55, 0.72);
+    stroke: rgba(147, 163, 184, 0.28);
     stroke-width: 1;
     stroke-linejoin: round;
     transition: fill 240ms ease, stroke 240ms ease, stroke-width 240ms ease;
   }
 
+  .brick-face--right {
+    fill: rgba(10, 22, 41, 0.78);
+  }
+
   .brick-face--top {
-    fill: rgba(28, 43, 64, 0.42);
+    fill: rgba(25, 43, 69, 0.64);
   }
 
   .brick-stud {
-    fill: rgba(28, 43, 64, 0.36);
-    stroke: rgba(147, 163, 184, 0.22);
+    fill: rgba(25, 43, 69, 0.58);
+    stroke: rgba(147, 163, 184, 0.26);
     stroke-width: 0.9;
     transition: fill 240ms ease, stroke 240ms ease;
   }
 
   .brick:hover:not(.is-active) .brick-face,
   .brick:hover:not(.is-active) .brick-stud {
-    stroke: rgba(242, 106, 27, 0.48);
+    stroke: rgba(242, 106, 27, 0.52);
   }
 
   .brick--orange.is-active {
@@ -266,21 +277,25 @@ const defaultIndex = TIMELINE_ERAS.length - 1;
   }
 
   .brick--orange.is-active .brick-back-edge {
-    stroke: rgba(242, 106, 27, 0.32);
+    stroke: rgba(242, 106, 27, 0.36);
   }
 
   .brick--orange.is-active .brick-face {
-    fill: rgba(242, 106, 27, 0.14);
+    fill: rgba(242, 106, 27, 0.34);
     stroke: var(--orange);
     stroke-width: 1.65;
   }
 
+  .brick--orange.is-active .brick-face--right {
+    fill: rgba(204, 82, 16, 0.40);
+  }
+
   .brick--orange.is-active .brick-face--top {
-    fill: rgba(242, 106, 27, 0.20);
+    fill: rgba(255, 130, 56, 0.40);
   }
 
   .brick--orange.is-active .brick-stud {
-    fill: rgba(242, 106, 27, 0.16);
+    fill: rgba(242, 106, 27, 0.36);
     stroke: var(--orange-bright);
     stroke-width: 1.1;
   }
@@ -290,21 +305,25 @@ const defaultIndex = TIMELINE_ERAS.length - 1;
   }
 
   .brick--gold.is-active .brick-back-edge {
-    stroke: rgba(246, 194, 26, 0.32);
+    stroke: rgba(246, 194, 26, 0.34);
   }
 
   .brick--gold.is-active .brick-face {
-    fill: rgba(246, 194, 26, 0.13);
+    fill: rgba(246, 194, 26, 0.30);
     stroke: var(--yellow);
     stroke-width: 1.65;
   }
 
+  .brick--gold.is-active .brick-face--right {
+    fill: rgba(208, 160, 14, 0.35);
+  }
+
   .brick--gold.is-active .brick-face--top {
-    fill: rgba(246, 194, 26, 0.19);
+    fill: rgba(246, 194, 26, 0.36);
   }
 
   .brick--gold.is-active .brick-stud {
-    fill: rgba(246, 194, 26, 0.16);
+    fill: rgba(246, 194, 26, 0.32);
     stroke: var(--yellow);
     stroke-width: 1.1;
   }
