@@ -1,4 +1,6 @@
 ---
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { ACTIVE_LOGO_VARIANT, type LogoVariant } from "../config/site";
 
 interface Props {
@@ -6,19 +8,25 @@ interface Props {
 }
 
 // Verified bounded-box Original + Frame (1.7:1, w=28.9, g=17.4, t=24) hex-aR SVGs (B4 live default, A2 kept ready).
+// Inlined at build time from `public/icons/` so all three layers paint synchronously on frame 0 with zero decode flicker.
 // Once per page load a script compiles a 100-step neon-flicker sequence into
-// Web Animations, so no JS runs after start-up. Only the lit one is opaque.
+// Web Animations, so no JS runs after start-up. Only the lit layer is opaque.
 const { variant = ACTIVE_LOGO_VARIANT } = Astro.props;
 const states = ["yellow-orange", "orange", "yellow"] as const;
+const layers = states.map((state) => ({
+    state,
+    svg: readFileSync(
+        path.join(process.cwd(), "public", "icons", variant, `aR-hex-${state}.svg`),
+        "utf-8",
+    ).trim(),
+}));
 ---
 <span class="logo" aria-label="aR logo" role="img">
-    {states.map((state, i) => (
-        <img
-            src={`/icons/${variant}/aR-hex-${state}.svg`}
-            alt=""
-            width="44"
-            height="51"
-            class:list={{ active: i === 0 }}
+    {layers.map(({ svg }, i) => (
+        <span
+            class:list={["logo-layer", { active: i === 0 }]}
+            aria-hidden="true"
+            set:html={svg}
         />
     ))}
 </span>
@@ -31,15 +39,21 @@ const states = ["yellow-orange", "orange", "yellow"] as const;
         height: 51px;
         flex: none;
     }
-    img {
+    .logo-layer {
         position: absolute;
         inset: 0;
-        width: 100%;
-        height: 100%;
         opacity: 0;
+        pointer-events: none;
     }
     /* Static / reduced-motion frame. Running animations override it. */
-    img.active { opacity: 1; }
+    .logo-layer.active {
+        opacity: 1;
+    }
+    .logo-layer :global(svg) {
+        display: block;
+        width: 100%;
+        height: 100%;
+    }
 </style>
 
 <script>
@@ -57,24 +71,29 @@ const states = ["yellow-orange", "orange", "yellow"] as const;
     const hold = () => Math.round(20 + Math.random() ** 2.5 * 680);
 
     document.querySelectorAll<HTMLElement>(".logo").forEach((logo) => {
-        const imgs = [...logo.querySelectorAll("img")];
-        if (!canAnimate || imgs.length < 3) return;
+        if (logo.dataset.logoInit === "1") return;
+        const layers = [...logo.querySelectorAll<HTMLElement>(".logo-layer")];
+        if (!canAnimate || layers.length < 3) return;
+        logo.dataset.logoInit = "1";
 
-        // Build the session sequence: which image is lit at each step and when it starts.
-        // Never the same image twice in a row, including across the loop seam.
-        const seq: number[] = [];
-        const starts: number[] = [];
-        let totalMs = 0;
-        let lit = imgs.findIndex((img) => img.classList.contains("active"));
-        for (let i = 0; i < STEPS; i++) {
-            lit = pick(imgs.length, i === STEPS - 1 ? [lit, seq[0]] : [lit]);
+        // Build the session sequence starting on the SSR-visible `.active` layer
+        // so handoff from static CSS to WAAPI never snaps at t = 0.
+        // Never the same layer twice in a row, including across the loop seam.
+        const initialLit = Math.max(0, layers.findIndex((el) => el.classList.contains("active")));
+        const seq: number[] = [initialLit];
+        const starts: number[] = [0];
+        let totalMs = hold();
+        let lit = initialLit;
+
+        for (let i = 1; i < STEPS; i++) {
+            lit = pick(layers.length, i === STEPS - 1 ? [lit, seq[0]] : [lit]);
             seq.push(lit);
             starts.push(totalMs);
             totalMs += hold();
         }
 
-        // One discrete opacity track per image. Exactly one image is at 1 at any instant.
-        const keyframes = imgs.map((_, j) => [
+        // One discrete opacity track per layer. Exactly one layer is at 1 at any instant.
+        const keyframes = layers.map((_, j) => [
             ...seq.map((v, i) => ({
                 offset: starts[i] / totalMs,
                 opacity: v === j ? 1 : 0,
@@ -89,8 +108,8 @@ const states = ["yellow-orange", "orange", "yellow"] as const;
             running = [];
             if (motion.matches) return; // CSS .active (yellow-orange) stays fixed.
 
-            running = imgs.map((img, j) =>
-                img.animate(keyframes[j], { duration: totalMs, iterations: Infinity }),
+            running = layers.map((layer, j) =>
+                layer.animate(keyframes[j], { duration: totalMs, iterations: Infinity }),
             );
             // Pin all tracks to one start time so they never drift apart.
             const start = document.timeline.currentTime;

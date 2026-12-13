@@ -1,13 +1,8 @@
 ---
 import Logo from "./Logo.astro";
-import { NAV_ITEMS } from "../config/site";
+import { NAV_ITEMS, normalizePath } from "../config/site";
 
 const visibleItems = NAV_ITEMS.filter((item) => item.visible);
-
-const normalizePath = (p: string) => {
-    const trimmed = p.replace(/\/+$/, "");
-    return trimmed === "" ? "/" : trimmed;
-};
 const currentPath = normalizePath(Astro.url.pathname);
 ---
 
@@ -28,8 +23,10 @@ const currentPath = normalizePath(Astro.url.pathname);
                                 href={item.href}
                                 class:list={{ active: isActive }}
                                 aria-current={isActive ? "page" : undefined}
+                                data-nav-link
                             >
-                                {item.label}
+                                <span class="label-sizer" aria-hidden="true">{item.label}</span>
+                                <span class="label-text">{item.label}</span>
                             </a>
                         </li>
                     );
@@ -74,8 +71,10 @@ const currentPath = normalizePath(Astro.url.pathname);
                         href={item.href}
                         class:list={{ active: isActive }}
                         aria-current={isActive ? "page" : undefined}
+                        data-nav-link
                     >
-                        {item.label}
+                        <span class="label-sizer" aria-hidden="true">{item.label}</span>
+                        <span class="label-text">{item.label}</span>
                     </a>
                 </li>
             );
@@ -137,9 +136,8 @@ const currentPath = normalizePath(Astro.url.pathname);
     }
 
     .desktop-menu a {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
+        display: inline-grid;
+        place-items: center;
         padding: 0.45rem 0.95rem;
         border-radius: 999px;
         color: var(--navy);
@@ -150,7 +148,24 @@ const currentPath = normalizePath(Astro.url.pathname);
         text-transform: uppercase;
         opacity: 0.85;
         background: transparent;
-        transition: opacity 150ms ease, background 150ms ease, box-shadow 150ms ease;
+        transition:
+            opacity 150ms ease,
+            background 150ms ease,
+            box-shadow 150ms ease,
+            font-weight 150ms ease;
+    }
+
+    .label-sizer,
+    .label-text {
+        grid-area: 1 / 1;
+    }
+
+    /* Reserves exact weight-700 width so toggling .active never shifts sibling links. */
+    .label-sizer {
+        font-weight: 700;
+        visibility: hidden;
+        pointer-events: none;
+        user-select: none;
     }
 
     .desktop-menu a:hover {
@@ -273,9 +288,8 @@ const currentPath = normalizePath(Astro.url.pathname);
     }
 
     .mobile-menu a {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
+        display: inline-grid;
+        place-items: center;
         width: max-content;
         padding: 0.65rem 1.3rem;
         border-radius: 999px;
@@ -289,7 +303,11 @@ const currentPath = normalizePath(Astro.url.pathname);
         line-height: 1.2;
         white-space: nowrap;
         box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
-        transition: background 140ms ease, box-shadow 140ms ease, filter 140ms ease;
+        transition:
+            background 140ms ease,
+            box-shadow 140ms ease,
+            filter 140ms ease,
+            font-weight 140ms ease;
     }
 
     .mobile-menu a:hover {
@@ -355,18 +373,40 @@ const currentPath = normalizePath(Astro.url.pathname);
 </style>
 
 <script>
+    import { normalizePath } from "../config/site";
+
     const root = document.querySelector<HTMLElement>("[data-nav-root]");
     const toggle = root?.querySelector<HTMLButtonElement>("[data-menu-toggle]");
     const backdrop = root?.querySelector<HTMLElement>("[data-mobile-backdrop]");
     const menu = root?.querySelector<HTMLElement>("[data-mobile-menu]");
 
-    if (root && toggle && backdrop && menu) {
+    if (root && toggle && backdrop && menu && root.dataset.navInit !== "1") {
+        root.dataset.navInit = "1";
+        const navLinks = [...root.querySelectorAll<HTMLAnchorElement>("[data-nav-link]")];
+        const brandLink = root.querySelector<HTMLAnchorElement>(".brand");
+
         const setOpen = (open: boolean) => {
+            if (toggle.getAttribute("aria-expanded") === String(open)) return;
             toggle.setAttribute("aria-expanded", String(open));
             toggle.setAttribute("aria-label", open ? "Close navigation menu" : "Open navigation menu");
             backdrop.hidden = !open;
             menu.hidden = !open;
             document.body.style.overflow = open ? "hidden" : "";
+        };
+
+        const syncActiveLinks = (pathname: string) => {
+            const activePath = normalizePath(pathname);
+            for (const link of navLinks) {
+                const href = link.getAttribute("href");
+                if (!href) continue;
+                const isActive = normalizePath(new URL(href, location.origin).pathname) === activePath;
+                link.classList.toggle("active", isActive);
+                if (isActive) {
+                    link.setAttribute("aria-current", "page");
+                } else {
+                    link.removeAttribute("aria-current");
+                }
+            }
         };
 
         toggle.addEventListener("click", () => {
@@ -375,10 +415,19 @@ const currentPath = normalizePath(Astro.url.pathname);
         });
 
         backdrop.addEventListener("click", () => setOpen(false));
+        brandLink?.addEventListener("click", () => setOpen(false));
 
         menu.querySelectorAll("a").forEach((link) => {
             link.addEventListener("click", () => setOpen(false));
         });
+
+        document.addEventListener("site:navigate", (e) => {
+            const detail = (e as CustomEvent<{ pathname?: string }>).detail;
+            syncActiveLinks(detail?.pathname ?? location.pathname);
+            setOpen(false);
+        });
+
+        document.addEventListener("site:close-menu", () => setOpen(false));
 
         document.addEventListener("keydown", (e) => {
             if (e.key === "Escape" && toggle.getAttribute("aria-expanded") === "true") {

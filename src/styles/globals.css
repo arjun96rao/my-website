@@ -25,7 +25,10 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
-html { color-scheme: dark; }
+html {
+    color-scheme: dark;
+    scrollbar-gutter: stable;
+}
 
 body {
     margin: 0;

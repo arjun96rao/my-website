@@ -21,3 +21,10 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { label: "Projects", href: "/projects", visible: false },
   { label: "Timeline", href: "/timeline", visible: true },
 ];
+
+/** Normalize route paths so `/`, `/index.html`, `/timeline`, and `/timeline/` match consistently. */
+export function normalizePath(pathname: string): string {
+  const withoutIndex = pathname.replace(/\/index\.html$/i, "");
+  const trimmed = withoutIndex.replace(/\/+$/, "");
+  return trimmed === "" ? "/" : trimmed;
+}
