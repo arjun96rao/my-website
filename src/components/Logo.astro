@@ -1,17 +1,24 @@
 ---
-// The three supplied logo files, used exactly as provided and stacked.
+import { ACTIVE_LOGO_VARIANT, type LogoVariant } from "../config/site";
+
+interface Props {
+    variant?: LogoVariant;
+}
+
+// Verified bounded-box Original + Frame (1.7:1, w=28.9, g=17.4, t=24) hex-aR SVGs (B4 live default, A2 kept ready).
 // Once per page load a script compiles a 100-step neon-flicker sequence into
 // Web Animations, so no JS runs after start-up. Only the lit one is opaque.
-const variants = ["yellow-orange", "orange", "yellow"];
+const { variant = ACTIVE_LOGO_VARIANT } = Astro.props;
+const states = ["yellow-orange", "orange", "yellow"] as const;
 ---
 <span class="logo" aria-label="aR logo" role="img">
-    {variants.map((v, i) => (
+    {states.map((state, i) => (
         <img
-            src={`/icons/aR-logo-${v}.svg`}
+            src={`/icons/${variant}/aR-hex-${state}.svg`}
             alt=""
             width="44"
-            height="48"
-            class:list={{active: i === 0}}
+            height="51"
+            class:list={{ active: i === 0 }}
         />
     ))}
 </span>
@@ -21,7 +28,7 @@ const variants = ["yellow-orange", "orange", "yellow"];
         position: relative;
         display: inline-block;
         width: 44px;
-        height: 48px;
+        height: 51px;
         flex: none;
     }
     img {
