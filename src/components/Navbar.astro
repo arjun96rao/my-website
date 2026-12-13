@@ -25,12 +25,13 @@ const currentPath = normalizePath(Astro.url.pathname);
                         <li>
                             <a
                                 href={item.href}
-                                class:list={{ active: isActive }}
+                                class:list={["hex-key", { active: isActive }]}
                                 aria-current={isActive ? "page" : undefined}
                                 data-nav-link
                                 data-label={item.label}
                             >
-                                <span>{item.label}</span>
+                                <span class="inner-ring" aria-hidden="true"></span>
+                                <span class="label">{item.label}</span>
                             </a>
                         </li>
                     );
@@ -73,12 +74,13 @@ const currentPath = normalizePath(Astro.url.pathname);
                 <li>
                     <a
                         href={item.href}
-                        class:list={{ active: isActive }}
+                        class:list={["hex-key", { active: isActive }]}
                         aria-current={isActive ? "page" : undefined}
                         data-nav-link
                         data-label={item.label}
                     >
-                        <span>{item.label}</span>
+                        <span class="inner-ring" aria-hidden="true"></span>
+                        <span class="label">{item.label}</span>
                     </a>
                 </li>
             );
@@ -129,70 +131,196 @@ const currentPath = normalizePath(Astro.url.pathname);
         line-height: 1;
     }
 
+    /* Uniform raised embossed 60° hexagon keycaps (desktop & mobile) */
+    .hex-key {
+        --hx-k: 0.288675; /* 1 / (2 * sqrt(3)) — exact 60° slanted ends matching hex logo */
+        --hx-d: calc(var(--hx-h) * var(--hx-k));
+        --hx-bt: 1.5px;
+        --hx-bb: 2.6px;
+        --hx-bx: 1.6px;
+        --hx-bevel: linear-gradient(180deg, #FFD3B0 0%, #FFA86B 44%, #BD4F10 56%, #853205 100%);
+        --hx-face: linear-gradient(180deg, #FA8037 0%, #F46E20 56%, #E86114 100%);
+        position: relative;
+        isolation: isolate;
+        display: inline-grid;
+        place-items: center;
+        width: max-content;
+        height: var(--hx-h);
+        padding: 0 calc(var(--hx-d) + var(--hx-pad));
+        background: var(--hx-bevel);
+        color: var(--navy);
+        text-decoration: none;
+        font-family: var(--font-body);
+        font-weight: 500;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        line-height: 1;
+        white-space: nowrap;
+        user-select: none;
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+        clip-path: polygon(
+            var(--hx-d) 0,
+            calc(100% - var(--hx-d)) 0,
+            100% 50%,
+            calc(100% - var(--hx-d)) 100%,
+            var(--hx-d) 100%,
+            0 50%
+        );
+        transition: transform 90ms ease, filter 120ms ease;
+    }
+
+    /* Inner anodized face lives on ::before; ::after is reserved for the bold-width copy below */
+    .hex-key::before {
+        content: "";
+        position: absolute;
+        z-index: -2;
+        top: var(--hx-bt);
+        bottom: var(--hx-bb);
+        left: var(--hx-bx);
+        right: var(--hx-bx);
+        --hx-di: calc((var(--hx-h) - var(--hx-bt) - var(--hx-bb)) * var(--hx-k));
+        background: var(--hx-face);
+        clip-path: polygon(
+            var(--hx-di) 0,
+            calc(100% - var(--hx-di)) 0,
+            100% 50%,
+            calc(100% - var(--hx-di)) 100%,
+            var(--hx-di) 100%,
+            0 50%
+        );
+        pointer-events: none;
+    }
+
+    .hex-key:hover {
+        filter: brightness(1.06);
+    }
+
+    .hex-key:focus-visible {
+        outline: none;
+        filter: brightness(1.08);
+    }
+
+    /* Tactile inset clickdown on press */
+    .hex-key:active {
+        transform: translateY(1.5px);
+        filter: none;
+        --hx-bt: 2.2px;
+        --hx-bb: 1.4px;
+        --hx-bevel: linear-gradient(180deg, #863306 0%, #BD4F10 44%, #FFA86B 56%, #FFD3B0 100%);
+        --hx-face: linear-gradient(180deg, #E25E12 0%, #F16B1D 58%, #F97A30 100%);
+    }
+
+    .hex-key > .label {
+        position: relative;
+        z-index: 2;
+    }
+
+    /*
+     * Reserve the bold (active) width on every keycap: a hidden bold copy of
+     * the label shares the grid cell with the visible one, so moving the active
+     * state changes the weight without nudging neighbouring items. The inner
+     * ring is absolutely positioned, so it stays out of grid flow.
+     */
+    .hex-key > .label,
+    .hex-key::after {
+        grid-area: 1 / 1;
+    }
+
+    .hex-key::after {
+        content: attr(data-label);
+        font-weight: 700;
+        visibility: hidden;
+        pointer-events: none;
+    }
+
+    .hex-key.active {
+        font-weight: 700;
+    }
+
+    /* Active indicator (Variant C3): 4.0px Midnight Navy parallel inner hex ring (matches B4 logo & hamburger weight) */
+    .inner-ring {
+        display: none;
+    }
+
+    .hex-key.active .inner-ring {
+        display: block;
+        position: absolute;
+        z-index: 1;
+        --ir-w: 4px;
+        --ir-t: 3.3px;
+        --ir-b: 4.3px;
+        --ir-x: 4px;
+        top: var(--ir-t);
+        bottom: var(--ir-b);
+        left: var(--ir-x);
+        right: var(--ir-x);
+        --ir-h: calc(var(--hx-h) - var(--ir-t) - var(--ir-b));
+        --ir-d: calc(var(--ir-h) * var(--hx-k));
+        background: var(--navy);
+        clip-path: polygon(
+            var(--ir-d) 0,
+            calc(100% - var(--ir-d)) 0,
+            100% 50%,
+            calc(100% - var(--ir-d)) 100%,
+            var(--ir-d) 100%,
+            0 50%
+        );
+        pointer-events: none;
+    }
+
+    .hex-key.active .inner-ring::after {
+        content: "";
+        position: absolute;
+        top: var(--ir-w);
+        bottom: var(--ir-w);
+        left: calc(var(--ir-w) * 1.154701); /* 2 / sqrt(3) for uniform 4px perpendicular slanted walls */
+        right: calc(var(--ir-w) * 1.154701);
+        --ir-di: calc((var(--ir-h) - 2 * var(--ir-w)) * var(--hx-k));
+        background: var(--hx-face);
+        clip-path: polygon(
+            var(--ir-di) 0,
+            calc(100% - var(--ir-di)) 0,
+            100% 50%,
+            calc(100% - var(--ir-di)) 100%,
+            var(--ir-di) 100%,
+            0 50%
+        );
+    }
+
+    .hex-key.active:active .inner-ring {
+        --ir-t: 4.1px;
+        --ir-b: 3.4px;
+    }
+
     /* Desktop plain-view navigation */
     .desktop-menu {
         display: flex;
         align-items: center;
-        gap: clamp(0.5rem, 1.5vw, 0.9rem);
+        gap: clamp(0.45rem, 1.2vw, 0.7rem);
         margin: 0;
         padding: 0;
         list-style: none;
     }
 
-    .desktop-menu a {
-        display: inline-grid;
-        place-items: center;
-        padding: 0.45rem 0.95rem;
-        border-radius: 999px;
-        color: var(--navy);
-        text-decoration: none;
-        font-weight: 500;
-        font-size: 0.875rem;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        opacity: 0.85;
-        background: transparent;
-        transition: opacity 150ms ease, background 150ms ease, box-shadow 150ms ease;
+    .desktop-menu li {
+        display: flex;
+        filter: drop-shadow(0 2px 3px rgba(11, 27, 51, 0.26)) drop-shadow(0 1px 0 rgba(11, 27, 51, 0.16));
+        transition: filter 90ms ease;
     }
 
-    .desktop-menu a:hover {
-        opacity: 1;
-        background: rgba(255, 255, 255, 0.14);
+    .desktop-menu li:has(> .hex-key:focus-visible) {
+        filter: drop-shadow(0 0 2px var(--navy)) drop-shadow(0 0 1px var(--navy));
     }
 
-    .desktop-menu a:focus-visible {
-        opacity: 1;
-        outline: 2px solid var(--navy);
-        outline-offset: 2px;
+    .desktop-menu li:has(> .hex-key:active) {
+        filter: drop-shadow(0 0 0 rgba(11, 27, 51, 0));
     }
 
-    .desktop-menu a.active,
-    .desktop-menu a.active:hover {
-        font-weight: 700;
-        color: var(--navy);
-        opacity: 1;
-        background: rgba(255, 255, 255, 0.26);
-        box-shadow: inset 0 0 0 1.5px rgba(11, 27, 51, 0.24);
-    }
-
-    /*
-     * Reserve the bold (active) width on every link: a hidden bold copy of the
-     * label shares the grid cell with the visible one, so moving the active
-     * state changes the weight without nudging neighbouring items.
-     */
-    .desktop-menu a > span,
-    .mobile-menu a > span,
-    .desktop-menu a::after,
-    .mobile-menu a::after {
-        grid-area: 1 / 1;
-    }
-
-    .desktop-menu a::after,
-    .mobile-menu a::after {
-        content: attr(data-label);
-        font-weight: 700;
-        visibility: hidden;
-        pointer-events: none;
+    .desktop-menu .hex-key {
+        --hx-h: 38px;
+        --hx-pad: 0.96rem;
+        font-size: 0.84rem;
     }
 
     /* Mobile hamburger trigger */
@@ -269,7 +397,7 @@ const currentPath = normalizePath(Astro.url.pathname);
         display: none;
     }
 
-    /* Mobile floating orange pills (no wrapper box/panel) */
+    /* Mobile floating raised hex keycaps (no wrapper box/panel) */
     .mobile-menu {
         position: fixed;
         top: calc(var(--bar-h) + 12px);
@@ -281,7 +409,7 @@ const currentPath = normalizePath(Astro.url.pathname);
         display: flex;
         flex-direction: column;
         align-items: flex-end;
-        gap: 10px;
+        gap: 9px;
         pointer-events: none;
     }
 
@@ -290,43 +418,33 @@ const currentPath = normalizePath(Astro.url.pathname);
     }
 
     .mobile-menu li {
+        display: flex;
         pointer-events: auto;
-        animation: navPillIn 160ms ease both;
+        filter: drop-shadow(0 7px 13px rgba(0, 0, 0, 0.46)) drop-shadow(0 1px 1px rgba(0, 0, 0, 0.36));
+        transition: filter 90ms ease;
+        animation: navKeycapIn 160ms ease both;
     }
 
-    .mobile-menu a {
-        display: inline-grid;
-        place-items: center;
-        width: max-content;
-        padding: 0.65rem 1.3rem;
-        border-radius: 999px;
-        background: var(--orange);
-        color: var(--navy);
-        text-decoration: none;
-        font-weight: 500;
-        font-size: 0.92rem;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        line-height: 1.2;
-        white-space: nowrap;
-        box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
-        transition: background 140ms ease, box-shadow 140ms ease, filter 140ms ease;
+    .mobile-menu li:nth-child(2) {
+        animation-delay: 30ms;
     }
 
-    .mobile-menu a:hover {
-        filter: brightness(1.08);
+    .mobile-menu li:nth-child(3) {
+        animation-delay: 60ms;
     }
 
-    .mobile-menu a:focus-visible {
-        outline: 2px solid var(--text);
-        outline-offset: 3px;
+    .mobile-menu li:has(> .hex-key:focus-visible) {
+        filter: drop-shadow(0 0 2px var(--text)) drop-shadow(0 0 1px var(--text));
     }
 
-    .mobile-menu a.active {
-        font-weight: 700;
-        background: var(--orange-bright);
-        color: var(--navy);
-        box-shadow: inset 0 0 0 2px var(--navy), 0 10px 24px rgba(0, 0, 0, 0.45);
+    .mobile-menu li:has(> .hex-key:active) {
+        filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.42));
+    }
+
+    .mobile-menu .hex-key {
+        --hx-h: 46px;
+        --hx-pad: 1.18rem;
+        font-size: 0.9rem;
     }
 
     @keyframes navBackdropIn {
@@ -334,7 +452,7 @@ const currentPath = normalizePath(Astro.url.pathname);
         to { opacity: 1; }
     }
 
-    @keyframes navPillIn {
+    @keyframes navKeycapIn {
         from {
             opacity: 0;
             transform: translateY(-6px);
@@ -346,10 +464,11 @@ const currentPath = normalizePath(Astro.url.pathname);
     }
 
     @media (prefers-reduced-motion: reduce) {
-        .desktop-menu a,
+        .hex-key,
+        .desktop-menu li,
+        .mobile-menu li,
         .menu-toggle,
-        .hamburger span,
-        .mobile-menu a {
+        .hamburger span {
             transition: none;
         }
         .mobile-backdrop,
