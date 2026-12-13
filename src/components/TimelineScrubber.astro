@@ -1,0 +1,526 @@
+---
+import { ACTIVE_LOGO_VARIANT } from "../config/site";
+import {
+  TIMELINE_ERAS,
+  TIMELINE_MOMENTS,
+  TIMELINE_START,
+  TIMELINE_END,
+  yearToNorm,
+  yearToPct,
+} from "../data/timeline";
+
+/**
+ * Pure-HTML/CSS Event-Driven Timeline Scrubber — Opus Solid Editorial Variant
+ * Zero <canvas>, zero text above timeline, reuses live base logo via CSS muting.
+ * Handle hangs cleanly just below the baseline so zero impact stems are ever obscured.
+ */
+const defaultEraIdx = TIMELINE_ERAS.length - 1;
+const defaultEra = TIMELINE_ERAS[defaultEraIdx];
+const defaultSpanLeft = yearToPct(defaultEra.start);
+const defaultSpanWidth = `${((yearToNorm(defaultEra.end) - yearToNorm(defaultEra.start)) * 100).toFixed(3)}%`;
+const logoSrc = `/icons/${ACTIVE_LOGO_VARIANT}/aR-hex-yellow-orange.svg`;
+---
+
+<section class="timeline-dock" aria-label="Timeline scrubber">
+  <div class="timeline-inner">
+    <div
+      class="rail"
+      id="timelineRail"
+      data-start={TIMELINE_START}
+      data-end={TIMELINE_END}
+    >
+      {/* Pure CSS impact skyline + faint active-era wash */}
+      <div class="skyline" aria-hidden="true">
+        <div
+          class="era-wash"
+          id="railEraWash"
+          style={`left: ${defaultSpanLeft}; width: ${defaultSpanWidth};`}
+        />
+
+        {TIMELINE_MOMENTS.map((m, idx) => (
+          <span
+            class:list={["stem stem--moment", { "in-era": m.eraId === defaultEra.id }]}
+            data-moment-index={idx}
+            data-era-id={m.eraId}
+            data-year={m.year}
+            style={`left: ${yearToPct(m.year)}; height: ${(m.impact * 100).toFixed(1)}%;`}
+          />
+        ))}
+
+        {TIMELINE_ERAS.map((era, idx) => (
+          <span
+            class:list={["stem stem--era", { "is-active": idx === defaultEraIdx }]}
+            data-era-stem={idx}
+            data-era-id={era.id}
+            style={`left: ${yearToPct(era.start)}; height: ${(era.impact * 100).toFixed(1)}%;`}
+          />
+        ))}
+      </div>
+
+      <div class="rail-line" aria-hidden="true">
+        <div
+          class="rail-era-span"
+          id="railEraSpan"
+          style={`left: ${defaultSpanLeft}; width: ${defaultSpanWidth};`}
+        />
+      </div>
+
+      {/* Suspended handle below baseline — exact live base logo muted via CSS properties */}
+      <div
+        id="railThumb"
+        class="rail-thumb"
+        role="slider"
+        tabindex="0"
+        aria-label="Scrub life eras from 2004 to 2026"
+        aria-valuemin="2004"
+        aria-valuemax="2026"
+        aria-valuenow="2026"
+        aria-valuetext="2026 — AMBYTECH"
+        style="left: 100%;"
+      >
+        <span class="thumb-stem" aria-hidden="true" />
+        <img
+          src={logoSrc}
+          alt=""
+          width="30"
+          height="35"
+          class="thumb-logo"
+          draggable="false"
+        />
+      </div>
+
+      <div class="rail-ends" aria-hidden="true">
+        <span id="railEndStart">2004</span>
+        <span id="railEndNow" style="opacity: 0;">2026</span>
+      </div>
+
+      <div id="railYear" class="rail-year" aria-hidden="true" style="left: 100%;">2026</div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .timeline-dock {
+    position: relative;
+    z-index: 5;
+    flex: none;
+    width: 100%;
+    padding: 0 clamp(20px, 5vw, 64px) calc(24px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .timeline-inner {
+    width: 100%;
+    max-width: 860px;
+    margin: 0 auto;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .rail {
+    position: relative;
+    height: 128px;
+    width: 100%;
+    touch-action: none;
+    cursor: pointer;
+  }
+
+  .rail.is-dragging {
+    cursor: grabbing;
+  }
+
+  .skyline {
+    position: absolute;
+    left: 18px;
+    right: 18px;
+    top: 4px;
+    height: 58px;
+    pointer-events: none;
+  }
+
+  .era-wash {
+    position: absolute;
+    bottom: 0;
+    height: 44%;
+    background: linear-gradient(180deg, rgba(242, 106, 27, 0) 0%, rgba(242, 106, 27, 0.10) 100%);
+    transition: left 220ms cubic-bezier(0.22, 1, 0.36, 1), width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .rail.is-dragging .era-wash {
+    transition: none;
+  }
+
+  .stem {
+    position: absolute;
+    bottom: 0;
+    transform: translateX(-50%);
+    transition: opacity 180ms ease, background-color 180ms ease;
+  }
+
+  .stem--moment {
+    width: 1px;
+    background: rgba(147, 163, 184, 0.26);
+  }
+
+  .stem--moment.in-era {
+    background: rgba(147, 163, 184, 0.48);
+  }
+
+  .stem--moment.is-near {
+    width: 1.5px;
+    background: var(--text);
+  }
+
+  /* Tall era-start lines with Opus directional right-angle flag pointing into the era */
+  .stem--era {
+    width: 1.5px;
+    background: rgba(242, 106, 27, 0.62);
+  }
+
+  .stem--era::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 5px;
+    height: 1.5px;
+    background: inherit;
+  }
+
+  .stem--era.is-active {
+    width: 2px;
+    background: linear-gradient(180deg, var(--yellow) 0%, var(--orange) 100%);
+  }
+
+  .stem--era.is-active::after {
+    width: 6px;
+    background: var(--yellow);
+  }
+
+  .rail-line {
+    position: absolute;
+    left: 18px;
+    right: 18px;
+    top: 62px;
+    height: 1px;
+    background: rgba(147, 163, 184, 0.24);
+    pointer-events: none;
+  }
+
+  .rail-era-span {
+    position: absolute;
+    top: 0;
+    height: 1.5px;
+    background: var(--orange);
+    transition: left 220ms cubic-bezier(0.22, 1, 0.36, 1), width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .rail.is-dragging .rail-era-span {
+    transition: none;
+  }
+
+  /* Suspended base hex logo handle below the baseline (never hides vertical stems) */
+  .rail-thumb {
+    position: absolute;
+    top: 62px;
+    width: 34px;
+    height: 44px;
+    margin-left: -17px;
+    padding-top: 6px;
+    cursor: grab;
+    touch-action: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    border-radius: 6px;
+    transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .rail-thumb:focus-visible {
+    outline: 2px solid var(--orange-bright);
+    outline-offset: 3px;
+  }
+
+  .thumb-stem {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 1px;
+    height: 6px;
+    margin-left: -0.5px;
+    background: rgba(242, 106, 27, 0.65);
+  }
+
+  .thumb-logo {
+    width: 30px;
+    height: 35px;
+    display: block;
+    pointer-events: none;
+    /* Property-based muting of the exact production base logo (no new asset, no flicker) */
+    opacity: 0.50;
+    filter: brightness(0.66) saturate(0.58) drop-shadow(0 4px 10px rgba(0, 0, 0, 0.5));
+    transition: opacity 180ms ease, filter 180ms ease;
+  }
+
+  .rail:hover .thumb-logo,
+  .rail.is-dragging .thumb-logo,
+  .rail-thumb:focus-visible .thumb-logo {
+    opacity: 0.94;
+    filter: brightness(0.96) saturate(0.94) drop-shadow(0 5px 14px rgba(0, 0, 0, 0.6));
+  }
+
+  .rail.is-dragging .rail-thumb {
+    cursor: grabbing;
+    transform: translateY(1px) scale(1.06);
+  }
+
+  .rail-ends {
+    position: absolute;
+    left: 18px;
+    right: 18px;
+    top: 112px;
+    display: flex;
+    justify-content: space-between;
+    pointer-events: none;
+    font-family: var(--font-display);
+    font-size: 9px;
+    letter-spacing: 0.2em;
+    color: rgba(147, 163, 184, 0.50);
+  }
+
+  .rail-ends span {
+    transition: opacity 160ms ease;
+  }
+
+  .rail-year {
+    position: absolute;
+    top: 112px;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    pointer-events: none;
+    font-family: var(--font-display);
+    font-size: 9px;
+    letter-spacing: 0.18em;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (max-width: 520px) {
+    .timeline-dock {
+      padding: 0 16px calc(18px + env(safe-area-inset-bottom, 0px));
+    }
+    .rail {
+      height: 122px;
+    }
+    .skyline {
+      height: 54px;
+    }
+    .rail-line,
+    .rail-thumb {
+      top: 58px;
+    }
+    .rail-ends,
+    .rail-year {
+      top: 106px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .era-wash,
+    .stem,
+    .rail-era-span,
+    .rail-thumb,
+    .thumb-logo,
+    .rail-ends span {
+      transition: none;
+    }
+  }
+</style>
+
+<script>
+  import {
+    TIMELINE_ERAS,
+    TIMELINE_MOMENTS,
+    TIMELINE_START,
+    TIMELINE_SPAN,
+    yearToNorm,
+  } from "../data/timeline";
+
+  const rail = document.getElementById("timelineRail");
+  const thumb = document.getElementById("railThumb");
+  const eraSpan = document.getElementById("railEraSpan");
+  const eraWash = document.getElementById("railEraWash");
+  const yearEl = document.getElementById("railYear");
+  const endStart = document.getElementById("railEndStart");
+  const endNow = document.getElementById("railEndNow");
+  const slot = document.getElementById("heroLegoSlot");
+
+  if (rail && thumb && eraSpan && yearEl) {
+    const eraStems = Array.from(rail.querySelectorAll<HTMLElement>("[data-era-stem]"));
+    const momentStems = Array.from(rail.querySelectorAll<HTMLElement>("[data-moment-index]"));
+    const bricks = slot ? Array.from(slot.querySelectorAll<SVGGElement>("[data-brick-index]")) : [];
+
+    const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
+    const normToYear = (t: number) => TIMELINE_START + clamp(t, 0, 1) * TIMELINE_SPAN;
+    const eraIndexForYear = (yr: number) => {
+      for (let i = TIMELINE_ERAS.length - 1; i >= 0; i--) {
+        if (yr >= TIMELINE_ERAS[i].start - 0.001) return i;
+      }
+      return 0;
+    };
+
+    let norm = 1.0;
+    let activeEra = TIMELINE_ERAS.length - 1;
+    let dragging = false;
+    let pointerId: number | null = null;
+    let grabOffset = 0;
+
+    function syncBricks(eraIdx: number) {
+      if (slot) slot.dataset.activeIndex = String(eraIdx);
+      bricks.forEach((b, i) => b.classList.toggle("is-active", i === eraIdx));
+    }
+
+    function applyNorm(nextNorm: number) {
+      norm = clamp(nextNorm, 0, 1);
+      const yr = normToYear(norm);
+      const displayYr = Math.min(2026, Math.max(2004, Math.floor(yr + 0.05)));
+      const eraIdx = eraIndexForYear(yr);
+      const era = TIMELINE_ERAS[eraIdx];
+
+      const inset = 18;
+      const usable = Math.max(1, rail.clientWidth - inset * 2);
+      const px = inset + norm * usable;
+
+      thumb.style.left = `${px.toFixed(1)}px`;
+      yearEl.style.left = `${clamp(px, inset + 16, rail.clientWidth - inset - 16).toFixed(1)}px`;
+      yearEl.textContent = String(displayYr);
+
+      if (endStart) endStart.style.opacity = norm < 0.11 ? "0" : "1";
+      if (endNow) endNow.style.opacity = norm > 0.89 ? "0" : "1";
+
+      let nearIdx = -1;
+      if (dragging) {
+        let best = 0.25;
+        for (let i = 0; i < TIMELINE_MOMENTS.length; i++) {
+          const d = Math.abs(TIMELINE_MOMENTS[i].year - yr);
+          if (d < best) {
+            best = d;
+            nearIdx = i;
+          }
+        }
+      }
+      momentStems.forEach((el, i) => el.classList.toggle("is-near", i === nearIdx));
+
+      if (eraIdx !== activeEra) {
+        activeEra = eraIdx;
+        const spanL = `${(yearToNorm(era.start) * 100).toFixed(3)}%`;
+        const spanW = `${Math.max(1.5, (yearToNorm(era.end) - yearToNorm(era.start)) * 100).toFixed(3)}%`;
+        eraSpan.style.left = spanL;
+        eraSpan.style.width = spanW;
+        if (eraWash) {
+          eraWash.style.left = spanL;
+          eraWash.style.width = spanW;
+        }
+
+        eraStems.forEach((el, i) => el.classList.toggle("is-active", i === eraIdx));
+        momentStems.forEach((el) => el.classList.toggle("in-era", el.dataset.eraId === era.id));
+        syncBricks(eraIdx);
+      }
+
+      thumb.setAttribute("aria-valuenow", String(displayYr));
+      thumb.setAttribute("aria-valuetext", `${displayYr} — ${era.title}`);
+    }
+
+    function selectEra(idx: number) {
+      const safe = clamp(Math.floor(idx), 0, TIMELINE_ERAS.length - 1);
+      const era = TIMELINE_ERAS[safe];
+      applyNorm(era.current ? 1.0 : yearToNorm(era.start));
+    }
+
+    function stepMoment(dir: 1 | -1) {
+      const curYr = normToYear(norm);
+      if (dir > 0) {
+        const next = TIMELINE_MOMENTS.find((m) => m.year > curYr + 0.08);
+        applyNorm(next ? yearToNorm(next.year) : 1.0);
+      } else {
+        for (let i = TIMELINE_MOMENTS.length - 1; i >= 0; i--) {
+          if (TIMELINE_MOMENTS[i].year < curYr - 0.08) {
+            applyNorm(yearToNorm(TIMELINE_MOMENTS[i].year));
+            return;
+          }
+        }
+        applyNorm(0);
+      }
+    }
+
+    function normFromClientX(clientX: number) {
+      const rect = rail.getBoundingClientRect();
+      const inset = 18;
+      const usable = Math.max(1, rect.width - inset * 2);
+      return clamp((clientX - grabOffset - (rect.left + inset)) / usable, 0, 1);
+    }
+
+    rail.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      e.preventDefault();
+      dragging = true;
+      pointerId = e.pointerId;
+      rail.classList.add("is-dragging");
+      const thumbRect = thumb.getBoundingClientRect();
+      const hitThumb = e.target === thumb || thumb.contains(e.target as Node);
+      grabOffset = hitThumb ? e.clientX - (thumbRect.left + thumbRect.width / 2) : 0;
+      try { rail.setPointerCapture(e.pointerId); } catch {}
+      if (!hitThumb) applyNorm(normFromClientX(e.clientX));
+    });
+
+    window.addEventListener("pointermove", (e) => {
+      if (!dragging || (pointerId !== null && e.pointerId !== pointerId)) return;
+      applyNorm(normFromClientX(e.clientX));
+    });
+
+    const endDrag = (e: PointerEvent) => {
+      if (!dragging || (pointerId !== null && e.pointerId !== pointerId)) return;
+      dragging = false;
+      grabOffset = 0;
+      rail.classList.remove("is-dragging");
+      try { rail.releasePointerCapture(e.pointerId); } catch {}
+      pointerId = null;
+      applyNorm(norm);
+    };
+
+    window.addEventListener("pointerup", endDrag);
+    window.addEventListener("pointercancel", endDrag);
+
+    thumb.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+        e.preventDefault();
+        if (e.shiftKey) stepMoment(-1);
+        else selectEra(activeEra - 1);
+      } else if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (e.shiftKey) stepMoment(1);
+        else selectEra(activeEra + 1);
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        selectEra(0);
+      } else if (e.key === "End") {
+        e.preventDefault();
+        selectEra(TIMELINE_ERAS.length - 1);
+      }
+    });
+
+    bricks.forEach((brick, idx) => {
+      brick.addEventListener("click", () => selectEra(idx));
+    });
+
+    window.addEventListener("resize", () => applyNorm(norm));
+
+    (window as unknown as Record<string, unknown>).HOME_HERO_ADAPTER = {
+      selectEra,
+      setTimelineNorm: applyNorm,
+      getActiveEra: () => TIMELINE_ERAS[activeEra],
+      destroy: () => {},
+    };
+
+    applyNorm(1.0);
+  }
+</script>
