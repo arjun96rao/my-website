@@ -1,0 +1,324 @@
+---
+import { TIMELINE_ERAS } from "../data/timeline";
+
+/**
+ * Home hero: the interactive 3D LEGO sculpture (one stud is one month).
+ * This component only owns the stage markup and its minimal chrome. The model,
+ * physics and renderers live in `src/lib/lego3d/` and load on the client; WebGL is
+ * fetched on demand and a Canvas 2D view takes over where WebGL is unavailable.
+ */
+const defaultIndex = TIMELINE_ERAS.length - 1;
+const eraNames = TIMELINE_ERAS.map((era) => era.title).join(", ");
+const stageLabel =
+  `Interactive LEGO sculpture of ${TIMELINE_ERAS.length} life eras, one stud per month: ${eraNames}. ` +
+  "Drag or use the arrow keys to orbit, scroll or pinch to zoom, tap a brick to inspect it, " +
+  "double-tap to open its era in the timeline, Escape to clear.";
+---
+
+<div id="heroLegoSlot" class="hero-lego" data-active-index={defaultIndex}>
+  <div class="hero-surface" data-hero-surface tabindex="0" role="application" aria-label={stageLabel}></div>
+
+  <button type="button" class="hero-reset" data-hero-reset aria-label="Reset view" title="Reset view">
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+      <path d="M2.5 8a5.5 5.5 0 1 0 1.7-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+      <path d="M2.2 2.2v3h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+  </button>
+
+  <p class="hero-hint" aria-hidden="true">
+    <span class="hint-fine">Drag to orbit · Scroll to zoom · Tap a brick</span>
+    <span class="hint-coarse">Drag · Pinch · Tap a brick</span>
+  </p>
+
+  <div class="hero-pill" data-hero-pill aria-live="polite">
+    <span class="pill-dot" aria-hidden="true"></span>
+    <span class="pill-head">
+      <strong class="pill-title" data-pill-title></strong>
+      <span class="pill-range" data-pill-range></span>
+    </span>
+    <span class="pill-hook" data-pill-hook></span>
+    <a class="pill-link" data-pill-link href="/timeline/">Timeline <span aria-hidden="true">↗</span></a>
+  </div>
+</div>
+
+<style>
+  .hero-lego {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* The canvas is created on the client, so it carries no scope attribute. */
+  .hero-lego :global(canvas) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    pointer-events: none;
+  }
+
+  .hero-surface {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    touch-action: none;
+    cursor: grab;
+    border-radius: var(--radius);
+  }
+
+  .hero-surface:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .hero-reset {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 3;
+    width: 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--graphite) 72%, transparent);
+    color: var(--muted);
+    cursor: pointer;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 180ms ease, visibility 0s linear 180ms, color 160ms ease, border-color 160ms ease;
+  }
+
+  .hero-lego[data-view-dirty="true"] .hero-reset {
+    opacity: 1;
+    visibility: visible;
+    transition-delay: 0s;
+  }
+
+  .hero-reset:hover {
+    color: var(--text);
+    border-color: var(--muted);
+  }
+
+  .hero-hint {
+    position: absolute;
+    left: 50%;
+    bottom: 20px;
+    z-index: 2;
+    margin: 0;
+    transform: translateX(-50%);
+    pointer-events: none;
+    white-space: nowrap;
+    font-size: 0.6875rem;
+    font-weight: 500;
+    line-height: 1;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
+    opacity: 0;
+    transition: opacity 400ms ease;
+  }
+
+  /* Shown once the sculpture is mounted, until the first interaction. */
+  .hero-lego[data-state]:not([data-hint="off"]) .hero-hint {
+    opacity: 0.78;
+  }
+
+  .hint-coarse {
+    display: none;
+  }
+
+  @media (pointer: coarse) {
+    .hint-fine {
+      display: none;
+    }
+    .hint-coarse {
+      display: inline;
+    }
+  }
+
+  .hero-pill {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: 10px;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    width: fit-content;
+    max-width: min(780px, calc(100% - 24px));
+    margin-inline: auto;
+    padding: 0.4rem 0.45rem 0.4rem 0.8rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--graphite) 80%, transparent);
+    -webkit-backdrop-filter: blur(12px) saturate(1.2);
+    backdrop-filter: blur(12px) saturate(1.2);
+    color: var(--text);
+    font-size: 0.8125rem;
+    line-height: 1.35;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(6px);
+    transition: opacity 180ms ease, transform 180ms ease, visibility 0s linear 180ms;
+  }
+
+  .hero-pill.is-open {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+    transition-delay: 0s;
+  }
+
+  .pill-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    background: var(--era-color, var(--orange));
+  }
+
+  .pill-head {
+    flex: none;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    white-space: nowrap;
+  }
+
+  .pill-title {
+    font-weight: 600;
+  }
+
+  .pill-title[data-kind="era"] {
+    letter-spacing: 0.08em;
+  }
+
+  .pill-range {
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* One line when it fits, two when the stage is narrow. */
+  .pill-hook {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    color: var(--muted);
+  }
+
+  .pill-link {
+    flex: none;
+    padding: 0.3rem 0.6rem;
+    border-radius: calc(var(--radius) - 4px);
+    color: var(--orange-bright);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background-color 160ms ease;
+  }
+
+  .pill-link:hover {
+    background: color-mix(in srgb, var(--orange) 18%, transparent);
+  }
+
+  @media (max-width: 640px) {
+    .hero-hint {
+      letter-spacing: 0.12em;
+    }
+
+    .hero-pill {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      grid-template-areas:
+        "dot head link"
+        "hook hook hook";
+      row-gap: 0.15rem;
+      width: auto;
+      padding: 0.35rem 0.4rem 0.5rem 0.75rem;
+    }
+
+    .pill-dot {
+      grid-area: dot;
+    }
+
+    .pill-head {
+      grid-area: head;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .pill-link {
+      grid-area: link;
+    }
+
+    .pill-hook {
+      grid-area: hook;
+      padding-right: 0.35rem;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .hero-reset,
+    .hero-hint,
+    .hero-pill {
+      transition: none;
+    }
+  }
+</style>
+
+<script>
+  import { NAVIGATE_START, PAGE_SWAP, normalizePath } from "../lib/navigation";
+  import { mountHero, type HeroHandle } from "../lib/lego3d/hero";
+
+  let handle: HeroHandle | null = null;
+  let mountedSlot: HTMLElement | null = null;
+
+  /** Releases the WebGL context, the frame loop and every listener of the last visit. */
+  function teardown() {
+    handle?.destroy();
+    handle = null;
+    mountedSlot = null;
+  }
+
+  function mount() {
+    const slot = document.getElementById("heroLegoSlot");
+    if (handle && slot && slot === mountedSlot && slot.isConnected) {
+      handle.resume();
+      return;
+    }
+    // The previous Home <main> (and its slot) is gone: dispose before anything else.
+    teardown();
+    if (!slot) return;
+    mountedSlot = slot;
+    handle = mountHero(slot);
+  }
+
+  mount();
+  document.addEventListener(PAGE_SWAP, mount);
+
+  // A navigation is in flight: stop rendering at once. The old page stays on screen
+  // until the swap, so disposal waits for `PAGE_SWAP`; a navigation the visitor cancels
+  // (or a tap on the current page's own link) simply resumes.
+  document.addEventListener(NAVIGATE_START, (event) => {
+    if (!handle) return;
+    const url = (event as CustomEvent<{ url?: string }>).detail?.url;
+    const leaving =
+      typeof url === "string" &&
+      normalizePath(new URL(url, location.href).pathname) !== normalizePath(location.pathname);
+    if (leaving) handle.suspend();
+    else handle.resume();
+  });
+</script>

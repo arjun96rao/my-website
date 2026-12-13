@@ -351,17 +351,11 @@ const baseLogoSvg = readFileSync(
 
     const eraStems = Array.from(rail.querySelectorAll<HTMLElement>("[data-era-stem]"));
     const momentStems = Array.from(rail.querySelectorAll<HTMLElement>("[data-moment-index]"));
-    const bricks = slot ? Array.from(slot.querySelectorAll<SVGGElement>("[data-brick-index]")) : [];
 
     let norm = 1.0;
     let activeEra = TIMELINE_ERAS.length - 1;
     let dragging = false;
     let pointerId: number | null = null;
-
-    function syncBricks(eraIdx: number) {
-      if (slot) slot.dataset.activeIndex = String(eraIdx);
-      bricks.forEach((b, i) => b.classList.toggle("is-active", i === eraIdx));
-    }
 
     function applyNorm(nextNorm: number) {
       norm = clamp(nextNorm, 0, 1);
@@ -394,7 +388,8 @@ const baseLogoSvg = readFileSync(
 
         eraStems.forEach((el, i) => el.classList.toggle("is-active", i === eraIdx));
         momentStems.forEach((el) => el.classList.toggle("in-era", el.dataset.eraId === era.id));
-        syncBricks(eraIdx);
+        // The 3D hero (HeroLego3D) follows this event; the slot mirrors the active era.
+        if (slot) slot.dataset.activeIndex = String(eraIdx);
         window.dispatchEvent(new CustomEvent("home:era-change", { detail: { index: eraIdx, era, norm } }));
       }
 
@@ -470,11 +465,8 @@ const baseLogoSvg = readFileSync(
       { signal },
     );
 
-    bricks.forEach((brick, idx) => {
-      brick.addEventListener("click", () => selectEra(idx), { signal });
-    });
-
-    // Clean typed drop-in contract for the upcoming 3D LEGO model thread
+    // Two-way contract with the 3D LEGO hero: it calls `selectEra` when a brick is
+    // tapped, and listens for `home:era-change` to light the era being scrubbed.
     window.HOME_HERO_ADAPTER = {
       selectEra,
       setTimelineNorm: applyNorm,

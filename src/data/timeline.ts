@@ -24,8 +24,9 @@ export const TIMELINE_END = 2026.5;
 export const TIMELINE_SPAN = TIMELINE_END - TIMELINE_START;
 
 /**
- * Five high-level life phases ordered chronologically.
- * Impact ranking: AmbyTech (#1) > Cerner (#2) > UC San Diego > MIT Manipal > Origins.
+ * Six high-level life phases ordered chronologically (the six whiteboard eras that
+ * the Home LEGO sculpture stacks bottom → top).
+ * Impact ranking: AmbyTech (#1) > Cerner (#2) > UC San Diego > MIT Manipal > COVID Transition > Origins.
  */
 export const TIMELINE_ERAS: readonly TimelineEra[] = [
   {
@@ -61,15 +62,26 @@ export const TIMELINE_ERAS: readonly TimelineEra[] = [
   {
     id: "cerner",
     title: "CERNER",
-    range: "2018 — 2022",
+    range: "2018 — 2021",
     start: 2018.5,
-    end: 2022.72,
+    end: 2021.55,
     impact: 0.85,
     accent: "orange",
     experiences: [
       "Cerner (Oracle Health) · Software Engineer",
-      "Self-Taught Dog Trainer → Biotech",
+    ],
+  },
+  {
+    id: "covid-transition",
+    title: "COVID TRANSITION",
+    range: "2021 — 2022",
+    start: 2021.55,
+    end: 2022.72,
+    impact: 0.52,
+    accent: "orange",
+    experiences: [
       "COVID Reset & Design Thinking (PGDID)",
+      "Self-Taught Dog Trainer → Biotech",
     ],
   },
   {
