@@ -6,8 +6,9 @@ interface Props {
 }
 
 // Verified bounded-box Original + Frame (1.7:1, w=28.9, g=17.4, t=24) hex-aR SVGs (B4 live default, A2 kept ready).
-// Once per page load a script compiles a 100-step neon-flicker sequence into
+// Once per document load a script compiles a 100-step neon-flicker sequence into
 // Web Animations, so no JS runs after start-up. Only the lit one is opaque.
+// Step 0 holds the frame already painted here, so startup does not snap to another file.
 const { variant = ACTIVE_LOGO_VARIANT } = Astro.props;
 const states = ["yellow-orange", "orange", "yellow"] as const;
 ---
@@ -18,7 +19,10 @@ const states = ["yellow-orange", "orange", "yellow"] as const;
             alt=""
             width="44"
             height="51"
+            decoding="sync"
+            fetchpriority="high"
             class:list={{ active: i === 0 }}
+            style={`opacity:${i === 0 ? 1 : 0}`}
         />
     ))}
 </span>
@@ -59,14 +63,23 @@ const states = ["yellow-orange", "orange", "yellow"] as const;
     document.querySelectorAll<HTMLElement>(".logo").forEach((logo) => {
         const imgs = [...logo.querySelectorAll("img")];
         if (!canAnimate || imgs.length < 3) return;
+        // The header stays mounted across navigations. Never rebuild a running sequence.
+        if (logo.dataset.flickerReady === "true") return;
+        logo.dataset.flickerReady = "true";
 
         // Build the session sequence: which image is lit at each step and when it starts.
         // Never the same image twice in a row, including across the loop seam.
+        // Step 0 is the frame CSS (and the inline opacity) already painted, so the
+        // first animation frame does not snap away from yellow-orange.
         const seq: number[] = [];
         const starts: number[] = [];
         let totalMs = 0;
         let lit = imgs.findIndex((img) => img.classList.contains("active"));
-        for (let i = 0; i < STEPS; i++) {
+        if (lit < 0) lit = 0;
+        seq.push(lit);
+        starts.push(0);
+        totalMs += hold();
+        for (let i = 1; i < STEPS; i++) {
             lit = pick(imgs.length, i === STEPS - 1 ? [lit, seq[0]] : [lit]);
             seq.push(lit);
             starts.push(totalMs);

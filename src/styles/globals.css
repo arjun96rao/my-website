@@ -25,7 +25,12 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
-html { color-scheme: dark; }
+html {
+    color-scheme: dark;
+    /* Keep the classic scrollbar track reserved so the fixed bar does not
+       shift sideways when Home and Timeline cross the viewport height. */
+    scrollbar-gutter: stable;
+}
 
 body {
     margin: 0;

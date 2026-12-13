@@ -1,7 +1,9 @@
 ---
 import '../styles/globals.css'
 import Navbar from "../components/Navbar.astro";
-import { ACTIVE_LOGO_VARIANT } from "../config/site";
+import { ACTIVE_LOGO_VARIANT, NAV_ITEMS } from "../config/site";
+import michromaLatin from "@fontsource/michroma/files/michroma-latin-400-normal.woff2?url";
+import groteskLatin from "@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2?url";
 
 interface Props {
     title?: string;
@@ -12,6 +14,16 @@ const {
     title = "Arjun Rao",
     description = "Arjun Rao — personal website.",
 } = Astro.props;
+
+const normalizePath = (p: string) => {
+    const trimmed = p.replace(/\/+$/, "");
+    return trimmed === "" ? "/" : trimmed;
+};
+const currentPath = normalizePath(Astro.url.pathname);
+const logoStates = ["yellow-orange", "orange", "yellow"] as const;
+const prefetchHrefs = NAV_ITEMS.filter(
+    (item) => item.visible && normalizePath(item.href) !== currentPath,
+).map((item) => item.href);
 ---
 
 <!doctype html>
@@ -19,6 +31,17 @@ const {
 <head>
     <meta charset="UTF-8"/>
     <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <script is:inline>
+        if (history.scrollRestoration) history.scrollRestoration = "manual";
+    </script>
+    <link rel="preload" href={michromaLatin} as="font" type="font/woff2" crossorigin="anonymous"/>
+    <link rel="preload" href={groteskLatin} as="font" type="font/woff2" crossorigin="anonymous"/>
+    {logoStates.map((state) => (
+        <link rel="preload" as="image" href={`/icons/${ACTIVE_LOGO_VARIANT}/aR-hex-${state}.svg`}/>
+    ))}
+    {prefetchHrefs.map((href) => (
+        <link rel="prefetch" href={href}/>
+    ))}
     <meta name="description" content={description}/>
     <meta name="theme-color" content="#F26A1B"/>
     <link rel="icon" type="image/svg+xml" href={`/icons/${ACTIVE_LOGO_VARIANT}/favicon.svg`}/>
@@ -26,14 +49,22 @@ const {
 </head>
 <body>
 <Navbar/>
-<main>
+<main id="content" tabindex="-1">
     <slot/>
 </main>
+<script>
+    import { startPersistentShell } from "../scripts/persistent-shell";
+    startPersistentShell();
+</script>
 </body>
 </html>
 
 <style>
     main {
         padding-top: var(--bar-h);
+    }
+    /* Programmatic focus after a swap should not draw a ring. */
+    main:focus {
+        outline: none;
     }
 </style>
