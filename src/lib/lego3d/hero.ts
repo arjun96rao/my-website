@@ -452,6 +452,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
 
   // ------------------------------------------------- selection, focus, modes
   const eraOf = (index: number) => model.eras[index];
+  const sameLevel = (a: number, b: number) => a >= 0 && b >= 0 && eraOf(a)?.level === eraOf(b)?.level;
   const scrubber = () => (window as unknown as { HOME_HERO_ADAPTER?: ScrubberAdapter }).HOME_HERO_ADAPTER;
 
   /** Screen readers hear the selected brick's title, and nothing else. */
@@ -519,8 +520,9 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   function onEraChange(event: Event) {
     const index = (event as CustomEvent<{ index?: number }>).detail?.index;
     if (typeof index !== "number" || (index !== -1 && !eraOf(index))) return;
-    if (st.active >= 0 && (index < 0 || model.pieces[st.active].era !== index)) unpin();
-    setFocusEra(index);
+    if (st.active >= 0 && !sameLevel(model.pieces[st.active].era, index)) unpin();
+    // Preserve the tapped sub-era when the scrubber echoes back the same shared level.
+    if (!(st.active >= 0 && sameLevel(st.focusEra, index))) setFocusEra(index);
   }
 
   function setExploded(on: boolean) {
@@ -585,10 +587,14 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     invalidate();
   }
 
+  const emitTheme = () =>
+    window.dispatchEvent(new CustomEvent("home:theme-change", { detail: { theme: settings.theme } }));
+
   function setTheme(theme: ThemeId) {
     if (!THEMES[theme] || theme === settings.theme) return;
     settings.theme = theme;
     applyColors();
+    emitTheme();
   }
 
   function setAutoRotate(on: boolean) {
@@ -1033,7 +1039,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
         toBase();
         return;
       }
-      if (st.active >= 0 && model.pieces[st.active].era !== index) unpin();
+      if (st.active >= 0 && !sameLevel(model.pieces[st.active].era, index)) unpin();
       setFocusEra(index);
       scrubber()?.selectEra(index);
     },
@@ -1110,6 +1116,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   slot.dataset.exploded = "false";
   slot.dataset.settings = "closed";
   syncOptions();
+  emitTheme();
 
   void (async () => {
     // Give Michroma a moment so the label atlas is painted in it the first time.

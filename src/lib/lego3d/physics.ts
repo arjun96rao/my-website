@@ -374,8 +374,9 @@ export function createCore(model: Model): Core {
     const inspecting = active !== null && active.kind === "brick" && !busy && !state.exploded;
     if (inspecting) mark(active.slab);
     if (state.focusEra >= 0 && !busy && !state.exploded) {
+      const focusLevel = model.eras[state.focusEra]?.level ?? -1;
       for (const p of model.pieces) {
-        if (p.kind === "brick" && p.era === state.focusEra) mark(p.slab);
+        if (p.kind === "brick" && model.eras[p.era].level === focusLevel) mark(p.slab);
       }
     }
     let sliding = false;
@@ -404,8 +405,11 @@ export function createCore(model: Model): Core {
     // Lift-off before a rebuild: the higher the slab, the faster it leaves.
     const burst = state.burstT >= 0 ? easeInCubic(state.burstT / BURST_TIME) : 0;
 
-    // Whoever holds the focus: a hovered brick's era for as long as the hover lasts.
+    // Whoever holds the focus: a hovered brick's level for as long as the hover lasts.
+    // Co-planar eras (Cerner + COVID Transition on Level 2) share one focus level and
+    // stay lit together while remaining differentiated purely by brick colour.
     const era = state.hoverEra >= 0 ? state.hoverEra : state.focusEra;
+    const focusLevel = era >= 0 ? (model.eras[era]?.level ?? -1) : -1;
     const fade = 1 - Math.exp(-9 * dt);
 
     for (let k = 0; k < n; k++) {
@@ -438,16 +442,17 @@ export function createCore(model: Model): Core {
       state.off[k * 3 + 1] = state.slabLift[p.slab] + introY[k] + pop + burst * (BURST_RISE + p.slab * 1.1);
       state.off[k * 3 + 2] = oz;
 
-      // Focus speaks through the type: titles of the other eras fade out, their plate
-      // names stay as dim landmarks, and the era in focus lifts a little.
-      const mine = era < 0 || p.era === era;
+      // Focus speaks through the type: titles of the other levels fade out, their plate
+      // names stay as dim landmarks, and the level in focus lifts a little.
+      const inFocus = focusLevel >= 0 && model.eras[p.era].level === focusLevel;
+      const mine = focusLevel < 0 || inFocus;
       const textTarget = p.kind === "plate" ? (mine ? 1 : PLATE_NAME_DIM) : mine || k === state.active ? 1 : 0;
       const textBefore = state.textOp[k];
       state.textOp[k] += (textTarget - textBefore) * fade;
       if (Math.abs(state.textOp[k] - textTarget) < 0.004) state.textOp[k] = textTarget;
       if (state.textOp[k] !== textBefore) moving = true;
 
-      const focusTarget = era >= 0 && p.era === era ? 1 : 0;
+      const focusTarget = inFocus ? 1 : 0;
       const focusBefore = state.focus[k];
       state.focus[k] += (focusTarget - focusBefore) * fade;
       if (Math.abs(state.focus[k] - focusTarget) < 0.004) state.focus[k] = focusTarget;
