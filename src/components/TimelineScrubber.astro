@@ -1,17 +1,21 @@
 ---
 import { readFileSync } from "node:fs";
 import { ACTIVE_LOGO_VARIANT } from "../config/site";
-import { TIMELINE_ERAS, TIMELINE_MOMENTS, TIMELINE_START, yearToPct } from "../data/timeline";
+import { TIMELINE_GROUPS, TIMELINE_MOMENTS, TIMELINE_START, yearToPct } from "../data/timeline";
+import { DEFAULT_THEME, scrubberThemeColors } from "../lib/lego3d/palettes";
 
 /**
- * Pure-HTML/CSS Event-Driven Timeline Scrubber (Neon variant).
+ * Pure-HTML/CSS Event-Driven Timeline Scrubber (Theme-Synced).
  * Zero <canvas>, zero extra logo files — inlines the exact base hex logo
  * from `public/icons/` (same pattern as Logo.astro) at a fixed 76% opacity.
  *
- * The thumb starts at the very beginning of the rail, in the pre-era zone before the
- * first era: no era is lit there and the hero shows its full-stack base view.
+ * The thumb starts at the very beginning of the rail, in the compressed 1996–2004
+ * pre-era zone before the first era: no era is lit there and the hero shows its
+ * full-stack base view. Five era stems match the five vertical levels of the 3D
+ * sculpture, with Cerner + COVID Transition grouped into one dual-color Level-2 span.
  */
 const startYear = Math.floor(TIMELINE_START);
+const initialPalette = scrubberThemeColors(DEFAULT_THEME);
 const baseLogoSvg = readFileSync(
   new URL(`../../public/icons/${ACTIVE_LOGO_VARIANT}/aR-hex-yellow-orange.svg`, import.meta.url),
   "utf-8",
@@ -29,16 +33,20 @@ const baseLogoSvg = readFileSync(
               class="stem stem--moment"
               data-moment-index={idx}
               data-era-id={m.eraId}
-              style={`left: ${yearToPct(m.year)}; height: ${(m.impact * 100).toFixed(1)}%;`}
+              style={`left: ${yearToPct(m.year)}; height: ${(m.impact * 100).toFixed(1)}%; --moment-active: ${initialPalette[m.eraId]?.moment ?? "rgba(147, 163, 184, 0.55)"};`}
             />
           ))}
-          {TIMELINE_ERAS.map((era, idx) => (
-            <span
-              class:list={["stem stem--era", era.accent === "gold" ? "stem--gold" : "stem--orange"]}
-              data-era-stem={idx}
-              style={`left: ${yearToPct(era.start)}; height: ${(era.impact * 100).toFixed(1)}%;`}
-            />
-          ))}
+          {TIMELINE_GROUPS.map((group, idx) => {
+            const c = initialPalette[group.eraIds[0]];
+            return (
+              <span
+                class="stem stem--era"
+                data-group-stem={idx}
+                data-era-id={group.eraIds[0]}
+                style={`left: ${yearToPct(group.start)}; height: ${(group.impact * 100).toFixed(1)}%; --stem-rest: ${c.rest}; --stem-active: ${c.active}; --stem-glow: ${c.glow};`}
+              />
+            );
+          })}
         </div>
 
         <div class="rail-line" aria-hidden="true">
@@ -70,6 +78,43 @@ const baseLogoSvg = readFileSync(
 </section>
 
 <style>
+  /* Registered color custom properties so theme toggles smoothly crossfade gradients & glows. */
+  @property --span-c1 {
+    syntax: "<color>";
+    inherits: true;
+    initial-value: #6491f4;
+  }
+
+  @property --span-c2 {
+    syntax: "<color>";
+    inherits: true;
+    initial-value: #80aafa;
+  }
+
+  @property --span-c3 {
+    syntax: "<color>";
+    inherits: true;
+    initial-value: #80aafa;
+  }
+
+  @property --span-c4 {
+    syntax: "<color>";
+    inherits: true;
+    initial-value: #6491f4;
+  }
+
+  @property --span-glow-a {
+    syntax: "<color>";
+    inherits: true;
+    initial-value: rgba(100, 145, 244, 0.58);
+  }
+
+  @property --span-glow-b {
+    syntax: "<color>";
+    inherits: true;
+    initial-value: rgba(0, 0, 0, 0);
+  }
+
   .timeline-dock {
     position: relative;
     z-index: 5;
@@ -118,7 +163,7 @@ const baseLogoSvg = readFileSync(
     bottom: 0;
     transform: translateX(-50%);
     border-radius: 1px 1px 0 0;
-    transition: background-color 180ms ease, box-shadow 180ms ease;
+    transition: background-color 300ms ease, box-shadow 300ms ease;
   }
 
   .stem--moment {
@@ -127,7 +172,7 @@ const baseLogoSvg = readFileSync(
   }
 
   .stem--moment.in-era {
-    background: rgba(147, 163, 184, 0.50);
+    background: var(--moment-active, rgba(147, 163, 184, 0.55));
   }
 
   .stem--moment.is-near {
@@ -137,22 +182,13 @@ const baseLogoSvg = readFileSync(
 
   .stem--era {
     width: 2px;
-    background: rgba(242, 106, 27, 0.48);
-  }
-
-  .stem--era.stem--gold {
-    background: rgba(246, 194, 26, 0.45);
+    background: var(--stem-rest);
   }
 
   .stem--era.is-active {
     width: 2.5px;
-    background: var(--orange);
-    box-shadow: 0 0 10px rgba(242, 106, 27, 0.65);
-  }
-
-  .stem--era.stem--gold.is-active {
-    background: var(--yellow);
-    box-shadow: 0 0 10px rgba(246, 194, 26, 0.65);
+    background: var(--stem-active);
+    box-shadow: 0 0 10px var(--stem-glow);
   }
 
   .stem--era.is-active::after {
@@ -181,10 +217,24 @@ const baseLogoSvg = readFileSync(
     position: absolute;
     top: -0.5px;
     height: 2px;
-    background: linear-gradient(90deg, rgba(242, 106, 27, 0.85), rgba(246, 194, 26, 0.95));
-    box-shadow: 0 0 8px rgba(242, 106, 27, 0.40);
-    transition: left 200ms cubic-bezier(0.22, 1, 0.36, 1), width 200ms cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 200ms ease;
+    background: linear-gradient(
+      90deg,
+      var(--span-c1) 0%,
+      var(--span-c2) var(--span-s1, 0%),
+      var(--span-c3) var(--span-s2, 100%),
+      var(--span-c4) 100%
+    );
+    box-shadow: 0 0 8px var(--span-glow-a), 4px 0 10px var(--span-glow-b);
+    transition:
+      left 200ms cubic-bezier(0.22, 1, 0.36, 1),
+      width 200ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 200ms ease,
+      --span-c1 300ms ease,
+      --span-c2 300ms ease,
+      --span-c3 300ms ease,
+      --span-c4 300ms ease,
+      --span-glow-a 300ms ease,
+      --span-glow-b 300ms ease;
   }
 
   /* Pre-era zone: no era is lit. */
@@ -297,12 +347,20 @@ const baseLogoSvg = readFileSync(
   import { PAGE_SWAP } from "../lib/navigation";
   import {
     TIMELINE_ERAS,
+    TIMELINE_GROUPS,
     TIMELINE_MOMENTS,
-    TIMELINE_START,
-    TIMELINE_SPAN,
+    normToYear,
     yearToNorm,
     type TimelineEra,
+    type TimelineGroup,
   } from "../data/timeline";
+  import {
+    DEFAULT_THEME,
+    THEMES,
+    scrubberThemeColors,
+    type ScrubberEraColors,
+    type ThemeId,
+  } from "../lib/lego3d/palettes";
 
   interface HomeHeroAdapter {
     /** -1 selects the pre-era zone (the hero's full-stack base view). */
@@ -320,14 +378,17 @@ const baseLogoSvg = readFileSync(
   }
 
   const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
-  const normToYear = (t: number) => TIMELINE_START + clamp(t, 0, 1) * TIMELINE_SPAN;
-  /** Era that holds the year, or -1 in the pre-era zone before the first era starts. */
-  const eraIndexForYear = (yr: number) => {
-    for (let i = TIMELINE_ERAS.length - 1; i >= 0; i--) {
-      if (yr >= TIMELINE_ERAS[i].start - 0.001) return i;
+
+  /** Visual group holding the year, or -1 in the pre-era zone before the first era starts. */
+  const groupIndexForYear = (yr: number) => {
+    for (let i = TIMELINE_GROUPS.length - 1; i >= 0; i--) {
+      if (yr >= TIMELINE_GROUPS[i].start - 0.001) return i;
     }
     return -1;
   };
+
+  const isThemeId = (value: string | undefined): value is ThemeId =>
+    typeof value === "string" && Object.prototype.hasOwnProperty.call(THEMES, value);
 
   let activeCleanup: AbortController | null = null;
 
@@ -349,26 +410,85 @@ const baseLogoSvg = readFileSync(
     const { signal } = controller;
     activeCleanup = controller;
 
-    const eraStems = Array.from(rail.querySelectorAll<HTMLElement>("[data-era-stem]"));
+    const groupStems = Array.from(rail.querySelectorAll<HTMLElement>("[data-group-stem]"));
     const momentStems = Array.from(rail.querySelectorAll<HTMLElement>("[data-moment-index]"));
 
     let norm = 0;
+    let activeGroup = -1;
     let activeEra = -1;
     let dragging = false;
     let pointerId: number | null = null;
+    let currentTheme: ThemeId = isThemeId(slot?.dataset.theme) ? slot.dataset.theme : DEFAULT_THEME;
+    let palette: Readonly<Record<string, ScrubberEraColors>> = scrubberThemeColors(currentTheme);
+
+    /** Applies single-era or dual-color grouped gradient tokens to the active rail span. */
+    function applySpanColors(group: TimelineGroup) {
+      const first = palette[group.eraIds[0]];
+      if (!first) return;
+      if (group.eraIds.length > 1) {
+        const second = palette[group.eraIds[1]] ?? first;
+        const splitYear = TIMELINE_ERAS[group.eraIndices[1]].start;
+        const spanL = yearToNorm(group.start);
+        const spanR = yearToNorm(group.end);
+        const splitPct = ((yearToNorm(splitYear) - spanL) / Math.max(1e-6, spanR - spanL)) * 100;
+        eraSpan.style.setProperty("--span-c1", first.active);
+        eraSpan.style.setProperty("--span-c2", first.bright);
+        eraSpan.style.setProperty("--span-c3", second.active);
+        eraSpan.style.setProperty("--span-c4", second.bright);
+        eraSpan.style.setProperty("--span-s1", `${clamp(splitPct - 8, 5, 90).toFixed(1)}%`);
+        eraSpan.style.setProperty("--span-s2", `${clamp(splitPct + 8, 10, 95).toFixed(1)}%`);
+        eraSpan.style.setProperty("--span-glow-a", first.glow);
+        eraSpan.style.setProperty("--span-glow-b", second.glow);
+      } else {
+        eraSpan.style.setProperty("--span-c1", first.active);
+        eraSpan.style.setProperty("--span-c2", first.active);
+        eraSpan.style.setProperty("--span-c3", first.bright);
+        eraSpan.style.setProperty("--span-c4", first.bright);
+        eraSpan.style.setProperty("--span-s1", "0%");
+        eraSpan.style.setProperty("--span-s2", "100%");
+        eraSpan.style.setProperty("--span-glow-a", first.glow);
+        eraSpan.style.setProperty("--span-glow-b", "rgba(0, 0, 0, 0)");
+      }
+    }
+
+    /** Updates all scrubber stems & the active span to match the active 3D brick theme. */
+    function applyTheme(nextTheme: ThemeId) {
+      currentTheme = nextTheme;
+      palette = scrubberThemeColors(currentTheme);
+      rail.dataset.theme = currentTheme;
+
+      for (const el of groupStems) {
+        const c = palette[el.dataset.eraId ?? ""];
+        if (!c) continue;
+        el.style.setProperty("--stem-rest", c.rest);
+        el.style.setProperty("--stem-active", c.active);
+        el.style.setProperty("--stem-glow", c.glow);
+      }
+      for (const el of momentStems) {
+        const c = palette[el.dataset.eraId ?? ""];
+        if (c) el.style.setProperty("--moment-active", c.moment);
+      }
+      if (activeGroup >= 0) applySpanColors(TIMELINE_GROUPS[activeGroup]);
+    }
 
     /**
      * `forceEmit` is for the visitor's own clicks and key presses: they announce the era
      * even when it is already the active one, so the hero can light it again after its
      * selection was cleared. The hero's own `selectEra` calls never force, so the two
-     * sides cannot echo each other. Before the first era `eraIdx` is -1: nothing is lit
+     * sides cannot echo each other. Before the first era `groupIdx` is -1: nothing is lit
      * on the rail and the hero returns to its full-stack base view.
      */
-    function applyNorm(nextNorm: number, forceEmit = false) {
+    function applyNorm(nextNorm: number, forceEmit = false, preferredEraIdx?: number) {
       norm = clamp(nextNorm, 0, 1);
       const yr = normToYear(norm);
       const displayYr = Math.min(2026, Math.max(1996, Math.floor(yr + 0.05)));
-      const eraIdx = eraIndexForYear(yr);
+      const groupIdx = groupIndexForYear(yr);
+      const group = groupIdx >= 0 ? TIMELINE_GROUPS[groupIdx] : null;
+      const eraIdx = !group
+        ? -1
+        : preferredEraIdx !== undefined && group.eraIndices.includes(preferredEraIdx)
+          ? preferredEraIdx
+          : group.primaryEraIndex;
       const era = eraIdx >= 0 ? TIMELINE_ERAS[eraIdx] : null;
 
       thumb.style.left = `${(norm * 100).toFixed(3)}%`;
@@ -386,35 +506,52 @@ const baseLogoSvg = readFileSync(
       }
       momentStems.forEach((el, i) => el.classList.toggle("is-near", i === nearIdx));
 
-      if (eraIdx !== activeEra || forceEmit) {
+      if (groupIdx !== activeGroup || forceEmit) {
+        activeGroup = groupIdx;
         activeEra = eraIdx;
-        eraSpan.classList.toggle("is-off", !era);
-        if (era) {
-          const spanL = yearToNorm(era.start) * 100;
-          const spanR = yearToNorm(era.end) * 100;
+        eraSpan.classList.toggle("is-off", !group);
+        if (group) {
+          const spanL = yearToNorm(group.start) * 100;
+          const spanR = yearToNorm(group.end) * 100;
           eraSpan.style.left = `${spanL.toFixed(3)}%`;
           eraSpan.style.width = `${Math.max(1.5, spanR - spanL).toFixed(3)}%`;
+          applySpanColors(group);
         }
 
-        eraStems.forEach((el, i) => el.classList.toggle("is-active", i === eraIdx));
-        momentStems.forEach((el) => el.classList.toggle("in-era", era !== null && el.dataset.eraId === era.id));
+        groupStems.forEach((el, i) => el.classList.toggle("is-active", i === groupIdx));
+        momentStems.forEach((el) =>
+          el.classList.toggle("in-era", group !== null && group.eraIds.includes(el.dataset.eraId ?? "")),
+        );
         // The 3D hero (HeroLego3D) follows this event; the slot mirrors the active era.
         if (slot) slot.dataset.activeIndex = String(eraIdx);
-        window.dispatchEvent(new CustomEvent("home:era-change", { detail: { index: eraIdx, era, norm } }));
+        window.dispatchEvent(new CustomEvent("home:era-change", { detail: { index: eraIdx, era, group, norm } }));
+      } else if (preferredEraIdx !== undefined && group?.eraIndices.includes(preferredEraIdx)) {
+        activeEra = preferredEraIdx;
+        if (slot) slot.dataset.activeIndex = String(preferredEraIdx);
       }
 
       thumb.setAttribute("aria-valuenow", String(displayYr));
-      thumb.setAttribute("aria-valuetext", `${displayYr} — ${era ? era.title : "All eras"}`);
+      thumb.setAttribute("aria-valuetext", `${displayYr} — ${group ? group.title : "All eras"}`);
+    }
+
+    function selectGroup(groupIdx: number, forceEmit = false) {
+      const safe = clamp(Math.floor(groupIdx), -1, TIMELINE_GROUPS.length - 1);
+      if (safe < 0) {
+        applyNorm(0, forceEmit, -1);
+        return;
+      }
+      const group = TIMELINE_GROUPS[safe];
+      applyNorm(group.current ? 1.0 : yearToNorm(group.start), forceEmit, group.primaryEraIndex);
     }
 
     function selectEra(idx: number, forceEmit = false) {
       const safe = clamp(Math.floor(idx), -1, TIMELINE_ERAS.length - 1);
       if (safe < 0) {
-        applyNorm(0, forceEmit);
+        applyNorm(0, forceEmit, -1);
         return;
       }
       const era = TIMELINE_ERAS[safe];
-      applyNorm(era.current ? 1.0 : yearToNorm(era.start), forceEmit);
+      applyNorm(era.current ? 1.0 : yearToNorm(era.start), forceEmit, safe);
     }
 
     /** Tells the hero the visitor is driving the rail, even inside one era. */
@@ -471,20 +608,30 @@ const baseLogoSvg = readFileSync(
         if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
           e.preventDefault();
           noteScrub();
-          selectEra(activeEra - 1, true);
+          selectGroup(activeGroup - 1, true);
         } else if (e.key === "ArrowRight" || e.key === "ArrowUp") {
           e.preventDefault();
           noteScrub();
-          selectEra(activeEra + 1, true);
+          selectGroup(activeGroup + 1, true);
         } else if (e.key === "Home") {
           e.preventDefault();
           noteScrub();
-          selectEra(-1, true);
+          selectGroup(-1, true);
         } else if (e.key === "End") {
           e.preventDefault();
           noteScrub();
-          selectEra(TIMELINE_ERAS.length - 1, true);
+          selectGroup(TIMELINE_GROUPS.length - 1, true);
         }
+      },
+      { signal },
+    );
+
+    // Live-sync scrubber colors whenever the visitor toggles Theme in hero Settings.
+    window.addEventListener(
+      "home:theme-change",
+      (e) => {
+        const next = (e as CustomEvent<{ theme?: string }>).detail?.theme;
+        if (isThemeId(next) && next !== currentTheme) applyTheme(next);
       },
       { signal },
     );
@@ -502,7 +649,8 @@ const baseLogoSvg = readFileSync(
       },
     };
 
-    // Every visit starts in the pre-era zone: thumb at the start, no era lit.
+    // Sync initial theme and start in the pre-era zone: thumb at the start, no era lit.
+    applyTheme(currentTheme);
     applyNorm(0, true);
   }
 

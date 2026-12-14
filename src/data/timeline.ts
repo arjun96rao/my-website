@@ -19,9 +19,34 @@ export interface TimelineMoment {
   readonly label: string;
 }
 
+export interface TimelineGroup {
+  readonly id: string;
+  readonly title: string;
+  readonly range: string;
+  readonly start: number;
+  readonly end: number;
+  /** Relative vertical height of the group's era stem on the skyline (0..1). */
+  readonly impact: number;
+  /** Indices into `TIMELINE_ERAS` belonging to this group, in chronological order. */
+  readonly eraIndices: readonly number[];
+  /** Era ids belonging to this group, in chronological order. */
+  readonly eraIds: readonly string[];
+  /** Canonical `TIMELINE_ERAS` index emitted when the scrubber focuses this group. */
+  readonly primaryEraIndex: number;
+  readonly current?: boolean;
+}
+
 export const TIMELINE_START = 1996.0;
 export const TIMELINE_END = 2026.5;
 export const TIMELINE_SPAN = TIMELINE_END - TIMELINE_START;
+
+/** Year the first era begins (separates the pre-era base-view zone from active eras). */
+export const FIRST_ERA_START = 2004.0;
+/**
+ * Share of the rail reserved for the empty 1996–2004 pre-era zone (14% instead of 26.2%),
+ * keeping 2004–2026.5 strictly linear across the remaining 86% for better spacing on mobile.
+ */
+export const PRE_ERA_SHARE = 0.14;
 
 /**
  * Six high-level life phases ordered chronologically (the six whiteboard eras that
@@ -140,9 +165,96 @@ export const TIMELINE_MOMENTS: readonly TimelineMoment[] = [
   { year: 2026.25, impact: 0.32, eraId: "ambytech", label: "Agentic software factory" },
 ];
 
+/**
+ * Five visual scrubber groups matching the five vertical levels of the 3D LEGO sculpture.
+ * Cerner (2018.5–2021.2) and COVID Transition (2021.2–2022.72) share Level 2 side by side
+ * and are grouped here into one unified span differentiated purely by sub-era color.
+ */
+export const TIMELINE_GROUPS: readonly TimelineGroup[] = [
+  {
+    id: "origins",
+    title: "ORIGINS",
+    range: "2004 — 2014",
+    start: TIMELINE_ERAS[0].start,
+    end: TIMELINE_ERAS[0].end,
+    impact: TIMELINE_ERAS[0].impact,
+    eraIndices: [0],
+    eraIds: ["origins"],
+    primaryEraIndex: 0,
+  },
+  {
+    id: "mit-manipal",
+    title: "MIT MANIPAL",
+    range: "2014 — 2018",
+    start: TIMELINE_ERAS[1].start,
+    end: TIMELINE_ERAS[1].end,
+    impact: TIMELINE_ERAS[1].impact,
+    eraIndices: [1],
+    eraIds: ["mit-manipal"],
+    primaryEraIndex: 1,
+  },
+  {
+    id: "cerner-covid",
+    title: "CERNER · COVID TRANSITION",
+    range: "2018 — 2022",
+    start: TIMELINE_ERAS[2].start,
+    end: TIMELINE_ERAS[3].end,
+    impact: TIMELINE_ERAS[2].impact,
+    eraIndices: [2, 3],
+    eraIds: ["cerner", "covid-transition"],
+    primaryEraIndex: 2,
+  },
+  {
+    id: "uc-san-diego",
+    title: "UC SAN DIEGO",
+    range: "2022 — 2024",
+    start: TIMELINE_ERAS[4].start,
+    end: TIMELINE_ERAS[4].end,
+    impact: TIMELINE_ERAS[4].impact,
+    eraIndices: [4],
+    eraIds: ["uc-san-diego"],
+    primaryEraIndex: 4,
+  },
+  {
+    id: "ambytech",
+    title: "AMBYTECH",
+    range: "2024 — 2026",
+    start: TIMELINE_ERAS[5].start,
+    end: TIMELINE_ERAS[5].end,
+    impact: TIMELINE_ERAS[5].impact,
+    eraIndices: [5],
+    eraIds: ["ambytech"],
+    primaryEraIndex: 5,
+    current: true,
+  },
+];
+
+export function groupIndexForEra(eraIndex: number): number {
+  if (eraIndex < 0) return -1;
+  return TIMELINE_GROUPS.findIndex((g) => g.eraIndices.includes(eraIndex));
+}
+
+/**
+ * Piecewise-linear year → rail position (0..1):
+ * - 1996.0–2004.0 (pre-era base view) maps linearly into [0, PRE_ERA_SHARE].
+ * - 2004.0–2026.5 (all active eras) maps linearly into [PRE_ERA_SHARE, 1].
+ */
 export function yearToNorm(year: number): number {
-  const raw = (year - TIMELINE_START) / TIMELINE_SPAN;
-  return raw < 0 ? 0 : raw > 1 ? 1 : raw;
+  if (year <= TIMELINE_START) return 0;
+  if (year >= TIMELINE_END) return 1;
+  if (year < FIRST_ERA_START) {
+    return ((year - TIMELINE_START) / (FIRST_ERA_START - TIMELINE_START)) * PRE_ERA_SHARE;
+  }
+  return PRE_ERA_SHARE + ((year - FIRST_ERA_START) / (TIMELINE_END - FIRST_ERA_START)) * (1 - PRE_ERA_SHARE);
+}
+
+/** Exact inverse of `yearToNorm`. */
+export function normToYear(norm: number): number {
+  const t = norm < 0 ? 0 : norm > 1 ? 1 : norm;
+  if (t < PRE_ERA_SHARE) {
+    return TIMELINE_START + (t / PRE_ERA_SHARE) * (FIRST_ERA_START - TIMELINE_START);
+  }
+  return FIRST_ERA_START + ((t - PRE_ERA_SHARE) / (1 - PRE_ERA_SHARE)) * (TIMELINE_END - FIRST_ERA_START);
 }
 
 export function yearToPct(year: number): string {

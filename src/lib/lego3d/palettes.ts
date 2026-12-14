@@ -5,7 +5,7 @@
  * bricks that carry a title and `filler` the structural ones (a little quieter and
  * more translucent); `plate` is the glass of the era's build plate and its own edge.
  */
-import { hexToRgb, luminance, mix, type Rgb } from "./color";
+import { hexToRgb, luminance, mix, toCss, type Rgb } from "./color";
 import type { Model } from "./model";
 
 export type ThemeId = "reef" | "tokyo";
@@ -175,6 +175,48 @@ export function pieceColors(model: Model, themeId: ThemeId): PieceColors {
     out.body.set(body, p.index * 3);
     out.edge.set(edge, p.index * 3);
     out.ink.set(ink, p.index * 3);
+  }
+  return out;
+}
+
+export interface ScrubberEraColors {
+  /** Resting era stem hue (muted translucent). */
+  readonly rest: string;
+  /** Vibrant active hue for stems, cap dots, and span bodies. */
+  readonly active: string;
+  /** Luminous edge highlight for active span gradients. */
+  readonly bright: string;
+  /** Soft halo glow for active stems and spans. */
+  readonly glow: string;
+  /** Subtle era-matched tint for in-era moment stems. */
+  readonly moment: string;
+}
+
+const SCRUBBER_LUMA_FLOOR = 0.36;
+const SLATE_TINT: Rgb = [0.85, 0.9, 0.96];
+
+/**
+ * Derives dark-navy-legible scrubber colours for every era from the active 3D brick
+ * theme so the bottom rail mirrors the sculpture without duplicating hex tables.
+ */
+export function scrubberThemeColors(themeId: ThemeId): Readonly<Record<string, ScrubberEraColors>> {
+  const theme = THEMES[themeId] ?? THEMES[DEFAULT_THEME];
+  const out: Record<string, ScrubberEraColors> = {};
+  for (const [id, era] of Object.entries(theme.eras)) {
+    const base = hexToRgb(era.labeled[1] ?? era.labeled[0] ?? era.plate[0]);
+    const edge = hexToRgb(era.edge);
+    let core = mix(base, edge, 0.14);
+    for (let i = 0; i < 10 && luminance(core) < SCRUBBER_LUMA_FLOOR; i++) {
+      core = mix(core, edge, 0.18);
+    }
+    const bright = mix(core, edge, 0.55);
+    out[id] = {
+      rest: toCss(core, 0.5),
+      active: toCss(core, 1),
+      bright: toCss(bright, 1),
+      glow: toCss(core, 0.58),
+      moment: toCss(mix(core, SLATE_TINT, 0.32), 0.76),
+    };
   }
   return out;
 }
