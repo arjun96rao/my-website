@@ -26,7 +26,7 @@ export interface Ray {
 
 /**
  * Live colours of the sculpture. The per-piece arrays are rewritten in place while a
- * theme or tone change crossfades, so no renderer ever rebuilds anything for it.
+ * theme change crossfades, so no renderer ever rebuilds anything for it.
  */
 export interface Palette {
   /** Per piece × 3 (sRGB 0..1): glass body, luminous edge, and the ink of its face label. */
@@ -35,6 +35,8 @@ export interface Palette {
   readonly ink: Float32Array;
   /** Per piece: opacity multiplier (structural bricks are a little quieter). */
   readonly quiet: Float32Array;
+  /** Per-theme wall opacity lift (+0.15 Reef, +0.10 Tokyo), crossfaded smoothly with theme. */
+  opacityBoost: number;
   /** Bumped every time the arrays change. */
   version: number;
   /** Cool navy behind a title: the frosted text face. */

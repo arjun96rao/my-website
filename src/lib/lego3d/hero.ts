@@ -34,7 +34,7 @@ import {
 } from "./constants";
 import { LABEL_FONT_PROBE } from "./labels";
 import { buildModel, FACE_DIRS, FACE_KEYS, type Model } from "./model";
-import { DEFAULT_THEME, DEFAULT_TONE, FILLER_QUIET, pieceColors, THEMES, type PieceColors, type ThemeId, type ToneId } from "./palettes";
+import { DEFAULT_THEME, FILLER_QUIET, pieceColors, THEMES, type PieceColors, type ThemeId } from "./palettes";
 import { createCore, pickPiece } from "./physics";
 import type { HeroRenderer, Palette, ViewState } from "./types";
 import { frameFor, maxPan } from "./view";
@@ -74,7 +74,7 @@ export interface HeroStats {
   /** Era in focus, or -1 for the full-stack base view. */
   focusEra: number;
   theme: ThemeId;
-  tone: ToneId;
+  opacityBoost: number;
   autoRotate: boolean;
   /** True while the idle spin is actually turning the sculpture. */
   rotating: boolean;
@@ -98,7 +98,6 @@ export interface HeroApi {
   resetView(): void;
   setOrbit(yawDeg: number, pitchDeg: number, zoom?: number): void;
   setTheme(theme: ThemeId): void;
-  setTone(tone: ToneId): void;
   setAutoRotate(on: boolean): void;
   /** Holds the exploded view open, or collapses it. */
   setExploded(on: boolean): void;
@@ -131,7 +130,7 @@ declare global {
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 
-/** Live palette: the per-piece colours of one theme and tone, ready to crossfade in place. */
+/** Live palette: the per-piece multi-hue colours of one theme, ready to crossfade in place. */
 function createPalette(slot: HTMLElement, model: Model, colors: PieceColors): Palette {
   const css = getComputedStyle(slot);
   const token = (name: string, fallback: string): Rgb => {
@@ -145,6 +144,7 @@ function createPalette(slot: HTMLElement, model: Model, colors: PieceColors): Pa
     edge: colors.edge.slice(),
     ink: colors.ink.slice(),
     quiet: Float32Array.from(model.pieces, (p) => (p.kind === "brick" && !p.title ? FILLER_QUIET : 1)),
+    opacityBoost: colors.opacityBoost,
     version: 0,
     // Cool navy-smoked glass behind a title: the page navy, lifted a touch towards blue.
     frost: mix(navy, [0.2, 0.33, 0.56], 0.2),
@@ -157,9 +157,9 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   if (!model.report.ok) console.warn("[hero-lego] blueprint problems:", model.report.errors);
   const core = createCore(model);
   const st = core.state;
-  const settings = { theme: DEFAULT_THEME as ThemeId, tone: DEFAULT_TONE as ToneId, autoRotate: true };
-  const palette = createPalette(slot, model, pieceColors(model, settings.theme, settings.tone));
-  /** A theme or tone change in flight: where the colours came from and where they go. */
+  const settings = { theme: DEFAULT_THEME as ThemeId, autoRotate: true };
+  const palette = createPalette(slot, model, pieceColors(model, settings.theme));
+  /** A theme change in flight: where the colours came from and where they go. */
   let fade: { from: PieceColors; to: PieceColors; t0: number } | null = null;
 
   const surfaceEl = slot.querySelector<HTMLElement>("[data-hero-surface]");
@@ -167,7 +167,6 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   const surface: HTMLElement = surfaceEl;
   const live = slot.querySelector<HTMLElement>("[data-hero-live]");
   const timelineLink = slot.querySelector<HTMLAnchorElement>("[data-hero-link]");
-  const resetBtn = slot.querySelector<HTMLButtonElement>("[data-hero-reset]");
   const explodeBtn = slot.querySelector<HTMLButtonElement>("[data-hero-explode]");
   const rebuildBtn = slot.querySelector<HTMLButtonElement>("[data-hero-rebuild]");
   const settingsBtn = slot.querySelector<HTMLButtonElement>("[data-hero-settings]");
@@ -308,7 +307,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     view.spread = st.spread;
 
     if (fade) {
-      // Theme or tone crossfade: the live colours glide; nothing is rebuilt.
+      // Theme crossfade: live colours & opacity density glide; nothing is rebuilt.
       const k = clamp((performance.now() - fade.t0) / PALETTE_FADE_MS, 0, 1);
       const e = k * k * (3 - 2 * k);
       for (let i = 0; i < palette.body.length; i++) {
@@ -316,6 +315,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
         palette.edge[i] = fade.from.edge[i] + (fade.to.edge[i] - fade.from.edge[i]) * e;
         palette.ink[i] = fade.from.ink[i] + (fade.to.ink[i] - fade.from.ink[i]) * e;
       }
+      palette.opacityBoost = fade.from.opacityBoost + (fade.to.opacityBoost - fade.from.opacityBoost) * e;
       palette.version++;
       if (k >= 1) fade = null;
       moving = true;
@@ -345,7 +345,6 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     } else {
       quiet++;
     }
-    syncViewDirty();
 
     if (quiet < 2) {
       raf = requestAnimationFrame(tick);
@@ -550,7 +549,6 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   function syncOptions() {
     const current: Record<string, string> = {
       theme: settings.theme,
-      tone: settings.tone,
       rotate: settings.autoRotate ? "on" : "off",
     };
     for (const button of optionButtons) {
@@ -558,22 +556,27 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       button.setAttribute("aria-checked", String(on));
     }
     slot.dataset.theme = settings.theme;
-    slot.dataset.tone = settings.tone;
     slot.dataset.autoRotate = settings.autoRotate ? "on" : "off";
   }
 
-  /** Crossfades every piece to the colours of the current theme and tone. */
+  /** Crossfades every piece to the multi-hue colours & density of the current theme. */
   function applyColors() {
-    const to = pieceColors(model, settings.theme, settings.tone);
+    const to = pieceColors(model, settings.theme);
     if (reducedMotion()) {
       palette.body.set(to.body);
       palette.edge.set(to.edge);
       palette.ink.set(to.ink);
+      palette.opacityBoost = to.opacityBoost;
       palette.version++;
       fade = null;
     } else {
       fade = {
-        from: { body: palette.body.slice(), edge: palette.edge.slice(), ink: palette.ink.slice() },
+        from: {
+          body: palette.body.slice(),
+          edge: palette.edge.slice(),
+          ink: palette.ink.slice(),
+          opacityBoost: palette.opacityBoost,
+        },
         to,
         t0: performance.now(),
       };
@@ -585,12 +588,6 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   function setTheme(theme: ThemeId) {
     if (!THEMES[theme] || theme === settings.theme) return;
     settings.theme = theme;
-    applyColors();
-  }
-
-  function setTone(tone: ToneId) {
-    if ((tone !== "tonal" && tone !== "multi") || tone === settings.tone) return;
-    settings.tone = tone;
     applyColors();
   }
 
@@ -619,7 +616,6 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     const button = event.currentTarget as HTMLButtonElement;
     const value = button.dataset.value ?? "";
     if (button.dataset.setting === "theme") setTheme(value as ThemeId);
-    else if (button.dataset.setting === "tone") setTone(value as ToneId);
     else if (button.dataset.setting === "rotate") setAutoRotate(value === "on");
   }
 
@@ -664,15 +660,6 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     cam.orbitDirty = false;
     noteInteraction();
     setOrbit(DEFAULT_YAW, DEFAULT_PITCH);
-  }
-
-  function syncViewDirty() {
-    const changed =
-      cam.orbitDirty ||
-      Math.abs((cam.anim?.pitch ?? view.pitch) - DEFAULT_PITCH) > 0.03 ||
-      Math.abs(cam.zoomTarget - 1) > 0.01;
-    const flag = changed && st.introT < 0 ? "true" : "false";
-    if (slot.dataset.viewDirty !== flag) slot.dataset.viewDirty = flag;
   }
 
   // ----------------------------------------------------------------- pointer
@@ -750,9 +737,6 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     if (e.button > 0) return;
     slot.dataset.hint = "off";
     noteInteraction();
-    // A stage focused from the keyboard keeps matching :focus-visible when it is then
-    // clicked; flag pointer use so the ring goes until the keyboard is used again.
-    surface.dataset.pointer = "true";
     try {
       surface.setPointerCapture(e.pointerId);
     } catch {
@@ -908,7 +892,6 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   }
 
   function onKey(e: KeyboardEvent) {
-    delete surface.dataset.pointer;
     let used = true;
     if (e.key === "ArrowLeft") cam.yawVel = -2.2;
     else if (e.key === "ArrowRight") cam.yawVel = 2.2;
@@ -946,7 +929,6 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   surface.addEventListener("wheel", onWheel, { passive: false, signal });
   surface.addEventListener("keydown", onKey, { signal });
   surface.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
-  surface.addEventListener("blur", () => delete surface.dataset.pointer, { signal });
   // Stop immediately when hidden; repaint one frame when the tab or cached page returns.
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
@@ -967,7 +949,6 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     noteInteraction();
   }, { signal });
 
-  resetBtn?.addEventListener("click", resetView, { signal });
   explodeBtn?.addEventListener("click", () => setExploded(!st.exploded), { signal });
   rebuildBtn?.addEventListener("click", rebuild, { signal });
   settingsBtn?.addEventListener("click", () => openPanel(!panelOpen()), { signal });
@@ -1036,7 +1017,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       selection: sel.source,
       focusEra: st.focusEra,
       theme: settings.theme,
-      tone: settings.tone,
+      opacityBoost: +palette.opacityBoost.toFixed(3),
       autoRotate: settings.autoRotate,
       rotating: raf !== 0 && spin.turning,
       exploded: st.exploded,
@@ -1076,7 +1057,6 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       setOrbit((yawDeg * Math.PI) / 180, (pitchDeg * Math.PI) / 180);
     },
     setTheme,
-    setTone,
     setAutoRotate,
     setExploded,
     rebuild,
@@ -1126,7 +1106,6 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   // ------------------------------------------------------------------- start
   slot.dataset.renderer = "pending";
   slot.dataset.state = "idle";
-  slot.dataset.viewDirty = "false";
   slot.dataset.era = "-1";
   slot.dataset.exploded = "false";
   slot.dataset.settings = "closed";
@@ -1194,10 +1173,9 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       if (panel) panel.hidden = true;
       announce(null);
       if (window.HOME_HERO_LEGO === api) delete window.HOME_HERO_LEGO;
-      for (const key of ["renderer", "state", "viewDirty", "era", "exploded", "settings", "theme", "tone", "autoRotate"]) {
+      for (const key of ["renderer", "state", "era", "exploded", "settings", "theme", "autoRotate"]) {
         delete slot.dataset[key];
       }
-      delete surface.dataset.pointer;
     },
   };
 }

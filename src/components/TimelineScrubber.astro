@@ -215,9 +215,13 @@ const baseLogoSvg = readFileSync(
     cursor: grabbing;
   }
 
+  .rail-thumb:focus,
   .rail-thumb:focus-visible {
-    outline: 2px solid var(--orange-bright);
-    outline-offset: 4px;
+    outline: none;
+  }
+
+  .rail-thumb:focus-visible .thumb-logo {
+    opacity: 1;
   }
 
   .thumb-logo {

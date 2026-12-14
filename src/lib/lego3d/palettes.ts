@@ -1,26 +1,19 @@
 /**
- * Colour Lab finalists as plain data: two themes, each in two tones.
+ * Colour Lab finalists as plain data: two multi-hue themes.
  *
  * Per era: `edge` lights the bevels, stud rims, tubes and pins; `labeled` colours the
  * bricks that carry a title and `filler` the structural ones (a little quieter and
  * more translucent); `plate` is the glass of the era's build plate and its own edge.
- * `tonal` keeps an era inside one hue, `multi` lets it range across its neighbours.
  */
 import { hexToRgb, luminance, mix, type Rgb } from "./color";
 import type { Model } from "./model";
 
 export type ThemeId = "reef" | "tokyo";
-export type ToneId = "tonal" | "multi";
-
-interface ToneColors {
-  readonly labeled: readonly string[];
-  readonly filler: readonly string[];
-}
 
 interface EraColors {
   readonly edge: string;
-  readonly tonal: ToneColors;
-  readonly multi: ToneColors;
+  readonly labeled: readonly string[];
+  readonly filler: readonly string[];
   /** Build plate: glass body, then its edge. */
   readonly plate: readonly [string, string];
 }
@@ -28,6 +21,8 @@ interface EraColors {
 export interface Theme {
   readonly id: ThemeId;
   readonly name: string;
+  /** Extra wall opacity added over the 31 % smoked-glass baseline (+15 % Reef, +10 % Tokyo). */
+  readonly opacityBoost: number;
   /** Keyed by era id (`TIMELINE_ERAS[].id`). */
   readonly eras: Readonly<Record<string, EraColors>>;
 }
@@ -36,41 +31,42 @@ export const THEMES: Readonly<Record<ThemeId, Theme>> = {
   reef: {
     id: "reef",
     name: "Bioluminescent Reef",
+    opacityBoost: 0.15,
     eras: {
       origins: {
         edge: "#6CF7C4",
-        tonal: { labeled: ["#068257", "#098B5E"], filler: ["#08754F", "#0D6E4C"] },
-        multi: { labeled: ["#0B8643", "#068257", "#058570"], filler: ["#0A784A", "#087562"] },
+        labeled: ["#0B8643", "#068257", "#058570"],
+        filler: ["#0A784A", "#087562"],
         plate: ["#067C53", "#66F5C0"],
       },
       "mit-manipal": {
         edge: "#72F0FF",
-        tonal: { labeled: ["#067F99", "#0888A3"], filler: ["#08738A", "#0C6B80"] },
-        multi: { labeled: ["#068582", "#067F99", "#0A78B5"], filler: ["#087782", "#0B70A1"] },
+        labeled: ["#068582", "#067F99", "#0A78B5"],
+        filler: ["#087782", "#0B70A1"],
         plate: ["#067991", "#6CEEFF"],
       },
       cerner: {
         edge: "#9CC0FF",
-        tonal: { labeled: ["#225CE8", "#2C66F2"], filler: ["#1D53D4", "#244EC4"] },
-        multi: { labeled: ["#1070DE", "#225CE8", "#4845EB"], filler: ["#1762D4", "#364CD6"] },
+        labeled: ["#1070DE", "#225CE8", "#4845EB"],
+        filler: ["#1762D4", "#364CD6"],
         plate: ["#1F55DB", "#94BAFF"],
       },
       "covid-transition": {
         edge: "#DCAEFF",
-        tonal: { labeled: ["#8432EE", "#913DF8"], filler: ["#752DD6", "#6E2CCA"] },
-        multi: { labeled: ["#623CEB", "#8432EE", "#A82AE3"], filler: ["#6E35D6", "#932DD1"] },
+        labeled: ["#623CEB", "#8432EE", "#A82AE3"],
+        filler: ["#6E35D6", "#932DD1"],
         plate: ["#7A2EE3", "#D6A6FF"],
       },
       "uc-san-diego": {
         edge: "#FFA0D8",
-        tonal: { labeled: ["#D11D84", "#DE268F"], filler: ["#BC1B78", "#AE1D70"] },
-        multi: { labeled: ["#BE20B6", "#D11D84", "#DC1E5B"], filler: ["#B61F96", "#C61E6A"] },
+        labeled: ["#BE20B6", "#D11D84", "#DC1E5B"],
+        filler: ["#B61F96", "#C61E6A"],
         plate: ["#C41B7C", "#FF98D4"],
       },
       ambytech: {
         edge: "#FFA49E",
-        tonal: { labeled: ["#DA2928", "#E5322F"], filler: ["#C62525", "#B82624"] },
-        multi: { labeled: ["#D81D47", "#DA2928", "#DD3D1B"], filler: ["#C72237", "#C8341E"] },
+        labeled: ["#D81D47", "#DA2928", "#DD3D1B"],
+        filler: ["#C72237", "#C8341E"],
         plate: ["#CC2726", "#FF9E98"],
       },
     },
@@ -78,41 +74,42 @@ export const THEMES: Readonly<Record<ThemeId, Theme>> = {
   tokyo: {
     id: "tokyo",
     name: "Tokyo Synth Glass",
+    opacityBoost: 0.1,
     eras: {
       origins: {
         edge: "#B8FAFF",
-        tonal: { labeled: ["#3EE4FA", "#5AECFF"], filler: ["#2FD4EC", "#44D9F0"] },
-        multi: { labeled: ["#54CAFF", "#3EE4FA", "#38F2DC"], filler: ["#42CDEE", "#36DFD4"] },
+        labeled: ["#54CAFF", "#3EE4FA", "#38F2DC"],
+        filler: ["#42CDEE", "#36DFD4"],
         plate: ["#1AB8D4", "#A4F8FF"],
       },
       "mit-manipal": {
         edge: "#B8FFDF",
-        tonal: { labeled: ["#3CF2A4", "#58F7B4"], filler: ["#30DE94", "#46E3A0"] },
-        multi: { labeled: ["#34EED0", "#3CF2A4", "#7EF564"], filler: ["#32DCB4", "#5CE27A"] },
+        labeled: ["#34EED0", "#3CF2A4", "#7EF564"],
+        filler: ["#32DCB4", "#5CE27A"],
         plate: ["#1EC282", "#AEFFD9"],
       },
       cerner: {
         edge: "#FFF09E",
-        tonal: { labeled: ["#F6C21A", "#FFD13B"], filler: ["#E6B41E", "#EFC138"] },
-        multi: { labeled: ["#D6EA2E", "#F6C21A", "#FFA924"], filler: ["#DFCE28", "#F0AE24"] },
+        labeled: ["#D6EA2E", "#F6C21A", "#FFA924"],
+        filler: ["#DFCE28", "#F0AE24"],
         plate: ["#D9A012", "#FFEC8A"],
       },
       "covid-transition": {
         edge: "#FFD0AD",
-        tonal: { labeled: ["#FF8C42", "#FF9C59"], filler: ["#F5914E", "#FA9D61"] },
-        multi: { labeled: ["#FFA630", "#FF8C42", "#FF886B"], filler: ["#F79A3C", "#F78D5E"] },
+        labeled: ["#FFA630", "#FF8C42", "#FF886B"],
+        filler: ["#F79A3C", "#F78D5E"],
         plate: ["#E66D24", "#FFC89E"],
       },
       "uc-san-diego": {
         edge: "#FFC8DF",
-        tonal: { labeled: ["#FF82B2", "#FF92BD"], filler: ["#F488B3", "#F894BC"] },
-        multi: { labeled: ["#FF8890", "#FF82B2", "#FB7FD8"], filler: ["#F788A2", "#F486C6"] },
+        labeled: ["#FF8890", "#FF82B2", "#FB7FD8"],
+        filler: ["#F788A2", "#F486C6"],
         plate: ["#E24E8C", "#FFC0E2"],
       },
       ambytech: {
         edge: "#ECDAFF",
-        tonal: { labeled: ["#C896FF", "#D5A8FF"], filler: ["#C098F5", "#CCA6FA"] },
-        multi: { labeled: ["#E88EFF", "#C896FF", "#A6A4FF"], filler: ["#D694FA", "#B49FF8"] },
+        labeled: ["#E88EFF", "#C896FF", "#A6A4FF"],
+        filler: ["#D694FA", "#B49FF8"],
         plate: ["#9E66F2", "#E6D0FF"],
       },
     },
@@ -120,7 +117,6 @@ export const THEMES: Readonly<Record<ThemeId, Theme>> = {
 };
 
 export const DEFAULT_THEME: ThemeId = "reef";
-export const DEFAULT_TONE: ToneId = "tonal";
 
 /** One light ink for every brick title: no outline, no halo, no per-brick switch. */
 export const BRICK_INK = "#F5F9FF";
@@ -146,13 +142,19 @@ export interface PieceColors {
   readonly body: Float32Array;
   readonly edge: Float32Array;
   readonly ink: Float32Array;
+  readonly opacityBoost: number;
 }
 
-/** Colours of every piece for one theme and tone. */
-export function pieceColors(model: Model, themeId: ThemeId, toneId: ToneId): PieceColors {
+/** Multi-hue colours of every piece for one theme. */
+export function pieceColors(model: Model, themeId: ThemeId): PieceColors {
   const n = model.pieces.length;
-  const out: PieceColors = { body: new Float32Array(n * 3), edge: new Float32Array(n * 3), ink: new Float32Array(n * 3) };
   const theme = THEMES[themeId];
+  const out: PieceColors = {
+    body: new Float32Array(n * 3),
+    edge: new Float32Array(n * 3),
+    ink: new Float32Array(n * 3),
+    opacityBoost: theme.opacityBoost,
+  };
   const brickInk = hexToRgb(BRICK_INK);
   for (const p of model.pieces) {
     const era = theme.eras[model.eras[p.era].id];
@@ -165,7 +167,7 @@ export function pieceColors(model: Model, themeId: ThemeId, toneId: ToneId): Pie
         edge = hexToRgb(era.plate[1]);
         ink = eraBright(edge);
       } else {
-        const list = p.title ? era[toneId].labeled : era[toneId].filler;
+        const list = p.title ? era.labeled : era.filler;
         body = hexToRgb(list[p.tint % list.length]);
         edge = hexToRgb(era.edge);
       }

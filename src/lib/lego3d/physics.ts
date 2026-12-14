@@ -367,11 +367,17 @@ export function createCore(model: Model): Core {
       if (state.introT >= introDur) endIntro();
     }
 
-    // Which gaps must be open: the inspected brick, and any brick still off its grid.
+    // Which gaps must be open: the inspected brick, the selected era's brick layer(s),
+    // and any brick still off its grid.
     want.fill(0);
     const active = state.active >= 0 ? model.pieces[state.active] : null;
     const inspecting = active !== null && active.kind === "brick" && !busy && !state.exploded;
     if (inspecting) mark(active.slab);
+    if (state.focusEra >= 0 && !busy && !state.exploded) {
+      for (const p of model.pieces) {
+        if (p.kind === "brick" && p.era === state.focusEra) mark(p.slab);
+      }
+    }
     let sliding = false;
     for (let k = 0; k < n; k++) {
       if (state.slide[k] > 0) {

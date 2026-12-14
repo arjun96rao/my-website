@@ -424,6 +424,7 @@ function addPiece(b: MeshBuilder, p: Piece, atlas: Atlas): PieceParts {
 // -------------------------------------------------------------------- shaders
 const VERTEX = /* glsl */ `
 uniform highp sampler2D uPieces;
+uniform float uOpacityBoost;
 attribute vec4 aFace;
 attribute vec4 aMeta;
 varying vec3 vN;
@@ -452,18 +453,17 @@ void main() {
   vUv = uv;
   vShade = aMeta.yz;
 
-  // Split glass. Walls are about 30 % smoked glass; the far walls and the inner skin
-  // of the cavity are thinner, so a brick never doubles up into a solid. Round parts
-  // (studs, tubes, pins) brighten towards their silhouette.
+  // Split glass with per-theme density boost (+15 % Reef, +10 % Tokyo). Far walls and
+  // the inner cavity skin stay thinner so bricks never turn opaque and tubes read clearly.
   float kind = aMeta.w;
-  float wall = 0.31;                                     // front shell
+  float wall = 0.31 + uOpacityBoost;                                  // front shell
   float rim = 0.0;
-  if (kind > 3.5) { wall = 0.30; rim = 0.85; }           // stud
-  else if (kind > 2.5) { wall = 0.27; rim = 1.0; }       // tube, pin, bottom rim
-  else if (kind > 1.5) { wall = 0.08; }                  // cavity skin
-  else if (kind > 0.5) { wall = 0.19; }                  // far wall of the shell
+  if (kind > 3.5) { wall = 0.30 + uOpacityBoost; rim = 0.85; }        // stud
+  else if (kind > 2.5) { wall = 0.27 + uOpacityBoost * 0.75; rim = 1.0; } // tube, pin, bottom rim
+  else if (kind > 1.5) { wall = 0.08 + uOpacityBoost * 0.25; }        // cavity skin
+  else if (kind > 0.5) { wall = 0.19 + uOpacityBoost * 0.60; }        // far wall of the shell
   // A plate is a thin band of era-tinted glass: a little denser, so it reads as one.
-  wall *= mix(state.z, 1.24, state.w);
+  wall *= mix(state.z, 1.18, state.w);
   vGlass = vec4(wall, rim, mix(state.z, 1.0, 0.45), 0.0);
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
 }
@@ -472,6 +472,7 @@ void main() {
 const FRAGMENT = /* glsl */ `
 uniform sampler2D uAtlas;
 uniform float uPx;
+uniform float uOpacityBoost;
 uniform vec3 uFrost;
 uniform vec3 uBounce;
 varying vec3 vN;
@@ -510,20 +511,20 @@ void main() {
 
   // The era in focus lifts a little; the inspected brick a little more.
   col *= 1.0 + 0.10 * focus + 0.14 * glow;
-  alpha += (0.07 * focus + 0.05 * glow) * step(vGlass.x, 0.5);
+  alpha += (0.07 * focus + 0.05 * glow) * step(vGlass.x, 0.72);
 
   // Round parts light up along their silhouette, in the hue of the edges.
   float sil = pow(1.0 - ndv, 1.5) * vGlass.y;
   col = mix(col, vEdgeCol, sil * 0.78);
-  alpha = mix(alpha, 0.60 * vGlass.z, sil);
+  alpha = mix(alpha, (0.62 + uOpacityBoost * 0.40) * vGlass.z, sil);
 
-  // Edge band: constant width on screen, about 60 % luminous glass of the era's hue.
+  // Edge band: constant width on screen, crisp luminous glass of the era's hue.
   vec2 fw = max(fwidth(vFace.xy), vec2(1e-6));
   vec2 border = vec2(min(vFace.x, vFace.z - vFace.x), min(vFace.y, vFace.w - vFace.y)) / fw;
   float edge = (1.0 - smoothstep(uPx, uPx + 1.25, min(border.x, border.y))) * vShade.y;
   vec3 edgeCol = mix(vEdgeCol, vec3(1.0), 0.16 * focus + 0.34 * glow) * (0.86 + 0.14 * light);
   col = mix(col, edgeCol, edge * 0.94);
-  alpha = mix(alpha, (0.60 + 0.12 * focus + 0.20 * glow) * vGlass.z, edge);
+  alpha = mix(alpha, (0.64 + 0.12 * focus + 0.20 * glow) * vGlass.z, edge);
 
   // Text face: only the front of a wall that carries a label, fading out towards a
   // grazing view. Behind a brick title the whole face turns to cool navy-smoked
@@ -535,7 +536,7 @@ void main() {
   float panel = face * (1.0 - plate) * (1.0 - edge);
   vec3 frost = mix(uFrost, vColor, 0.22) * (0.66 + 0.40 * light) + vec3(0.05 * fr);
   col = mix(col, frost, panel * 0.92);
-  alpha = mix(alpha, 0.55, panel);
+  alpha = mix(alpha, 0.54 + uOpacityBoost * 0.55, panel);
   // Micro-rule in the hue of the edges, then the ink itself.
   float rule = label.g * face * graze;
   col = mix(col, vEdgeCol, rule * 0.82);
@@ -652,6 +653,7 @@ export const createScene: SceneFactory = (model, state, palette, caps) => {
     uPieces: { value: dataTex },
     uAtlas: { value: atlasTex },
     uPx: { value: 1 },
+    uOpacityBoost: { value: palette.opacityBoost },
     uFrost: { value: new Vector3(...palette.frost) },
     uBounce: { value: new Vector3(...palette.floor) },
   };
@@ -751,8 +753,9 @@ export const createScene: SceneFactory = (model, state, palette, caps) => {
       data[n * 4 + o + 1] = state.focus[k];
     }
     if (paletteVersion !== palette.version) {
-      // Colours: also every frame of a theme crossfade, and never otherwise.
+      // Colours & opacity boost: also every frame of a theme crossfade, and never otherwise.
       paletteVersion = palette.version;
+      uniforms.uOpacityBoost.value = palette.opacityBoost;
       for (let k = 0; k < n; k++) {
         const o = k * 4;
         data[n * 4 + o + 2] = palette.quiet[k];

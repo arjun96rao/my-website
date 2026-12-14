@@ -94,7 +94,7 @@ export const ZOOM_MAX = 2.6;
 /** Idle spin: one revolution in about 45 seconds. */
 export const AUTO_ROTATE_SPEED = (2 * Math.PI) / 45;
 /** The spin resumes this long after the last drag, tap, zoom, key or scrub. */
-export const AUTO_ROTATE_RESUME_MS = 15_000;
+export const AUTO_ROTATE_RESUME_MS = 4_000;
 /** The spin picks its speed up (and lets it go) over about this long. */
 export const AUTO_ROTATE_EASE = 1.1;
 /** Frame interval of the pure idle spin (30 fps); everything else runs at the display rate. */
@@ -108,6 +108,6 @@ export const DOUBLE_TAP_MS_TOUCH = 320;
 export const DOUBLE_TAP_PX = 24;
 /** Opacity of the era names on the plates of the eras that are not in focus. */
 export const PLATE_NAME_DIM = 0.5;
-/** A theme or tone change crossfades over this long. */
+/** A theme change crossfades over this long. */
 export const PALETTE_FADE_MS = 300;
 export const MAX_DPR = 2;

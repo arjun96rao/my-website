@@ -165,7 +165,7 @@ export function createCanvas2DRenderer(
       // The era in focus lifts a little; the inspected brick a little more.
       const body: Rgb = scale(rgb(palette.body, k), 1 + 0.1 * focus + 0.14 * glow);
       const edge = mix(rgb(palette.edge, k), WHITE, 0.16 * focus + 0.34 * glow);
-      const fillAlpha = Math.min(1, FACE_ALPHA * (0.4 + 0.6 * palette.quiet[k]) + 0.07 * focus + 0.05 * glow);
+      const fillAlpha = Math.min(0.96, (FACE_ALPHA + palette.opacityBoost * 0.5) * (0.4 + 0.6 * palette.quiet[k]) + 0.07 * focus + 0.05 * glow);
       const lineAlpha = 0.8 + 0.12 * focus + 0.08 * glow;
 
       const xf = vx > 0 ? b.x1 : b.x0;
@@ -201,7 +201,7 @@ export function createCanvas2DRenderer(
           if (effOp > 0.01) {
             if (p.kind === "brick") {
               // Frosted text face: cool navy-smoked glass, flush edge to edge.
-              c.globalAlpha = 0.55 * effOp;
+              c.globalAlpha = (0.54 + palette.opacityBoost * 0.55) * effOp;
               c.fillStyle = toCss(scale(mix(palette.frost, body, 0.22), 0.66 + 0.4 * f.shade));
               c.fill();
             }
