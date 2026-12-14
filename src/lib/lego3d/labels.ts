@@ -11,6 +11,8 @@ export interface LabelText {
   readonly title: string;
   /** Era name, set in small tracked capitals. */
   readonly sub: string;
+  /** Sets the block lower on the face, clear of a level that overhangs it. */
+  readonly drop?: boolean;
 }
 
 export interface LabelInk {
@@ -24,6 +26,10 @@ const TITLE_WEIGHT = 700;
 const SUB_WEIGHT = 600;
 const TITLE_TRACK = 0.01;
 const SUB_TRACK = 0.16;
+/** How far (hundredths of the face height) an overhung label moves down. */
+const LABEL_DROP = 12;
+/** Narrowest face (width over height) that still carries the era subtitle: three studs. */
+const SUB_MIN_ASPECT = 2.2;
 
 function setFont(ctx: Ctx, weight: number, size: number) {
   ctx.font = `${weight} ${size.toFixed(2)}px ${LABEL_FONT}`;
@@ -82,27 +88,29 @@ export function drawLabel(ctx: Ctx, x: number, y: number, w: number, h: number, 
   ctx.clip();
   ctx.textBaseline = "alphabetic";
 
-  // Title: one line or two, whichever sets the larger type.
+  // Subtitle: only on a face with room for it at full size. A narrow face keeps its
+  // title alone rather than a line shrunk past reading.
+  const subText = label.sub.toUpperCase();
+  const subSize = 9.4 * u;
+  setFont(ctx, SUB_WEIGHT, subSize);
+  const showSub = w >= SUB_MIN_ASPECT * h && trackedWidth(ctx, subText, subSize, SUB_TRACK) <= avail;
+
+  // Title: one line or two, whichever sets the larger type. Alone on the face, a
+  // two-line title may use the room the subtitle would have taken.
   const one = fitSize(ctx, label.title, TITLE_WEIGHT, TITLE_TRACK, avail, 28 * u);
   const split = bestSplit(ctx, label.title);
-  const two = split ? Math.min(22 * u, (avail / split.width) * 100) : 0;
+  const two = split ? Math.min((showSub ? 22 : 25) * u, (avail / split.width) * 100) : 0;
   const useTwo = split !== null && two > one * 1.12;
   const size = useTwo ? two : one;
   const lineH = size * 1.12;
   const titleH = useTwo ? lineH + size * 0.74 : size * 0.74;
-
-  // Subtitle: only if it fits without crowding the face.
-  const subText = label.sub.toUpperCase();
-  let subSize = 9.4 * u;
-  setFont(ctx, SUB_WEIGHT, subSize);
-  if (trackedWidth(ctx, subText, subSize, SUB_TRACK) > avail) subSize = 7.8 * u;
-  setFont(ctx, SUB_WEIGHT, subSize);
-  const showSub = trackedWidth(ctx, subText, subSize, SUB_TRACK) <= avail;
   const ruleGap = 10.5 * u;
   const subGap = 8.5 * u;
   const blockH = titleH + (showSub ? ruleGap + subGap + subSize * 0.72 : 0);
 
-  let baseline = y + (h - blockH) / 2 + size * 0.74;
+  // Under an overhang the top of the face is hidden from the usual view: sit lower.
+  const drop = label.drop ? Math.min(LABEL_DROP * u, (h - blockH) / 2 - 8 * u) : 0;
+  let baseline = y + (h - blockH) / 2 + Math.max(0, drop) + size * 0.74;
   ctx.fillStyle = ink.title;
   setFont(ctx, TITLE_WEIGHT, size);
   if (useTwo && split) {

@@ -357,7 +357,13 @@ const baseLogoSvg = readFileSync(
     let dragging = false;
     let pointerId: number | null = null;
 
-    function applyNorm(nextNorm: number) {
+    /**
+     * `forceEmit` is for the visitor's own clicks and key presses: they announce the era
+     * even when it is already the active one, so the hero can light it again after its
+     * selection was cleared. The hero's own `selectEra` calls never force, so the two
+     * sides cannot echo each other.
+     */
+    function applyNorm(nextNorm: number, forceEmit = false) {
       norm = clamp(nextNorm, 0, 1);
       const yr = normToYear(norm);
       const displayYr = Math.min(2026, Math.max(1996, Math.floor(yr + 0.05)));
@@ -379,7 +385,7 @@ const baseLogoSvg = readFileSync(
       }
       momentStems.forEach((el, i) => el.classList.toggle("is-near", i === nearIdx));
 
-      if (eraIdx !== activeEra) {
+      if (eraIdx !== activeEra || forceEmit) {
         activeEra = eraIdx;
         const spanL = yearToNorm(era.start) * 100;
         const spanR = yearToNorm(era.end) * 100;
@@ -397,10 +403,10 @@ const baseLogoSvg = readFileSync(
       thumb.setAttribute("aria-valuetext", `${displayYr} — ${era.title}`);
     }
 
-    function selectEra(idx: number) {
+    function selectEra(idx: number, forceEmit = false) {
       const safe = clamp(Math.floor(idx), 0, TIMELINE_ERAS.length - 1);
       const era = TIMELINE_ERAS[safe];
-      applyNorm(era.current ? 1.0 : yearToNorm(era.start));
+      applyNorm(era.current ? 1.0 : yearToNorm(era.start), forceEmit);
     }
 
     function normFromClientX(clientX: number) {
@@ -419,7 +425,7 @@ const baseLogoSvg = readFileSync(
         pointerId = e.pointerId;
         rail.classList.add("is-dragging");
         try { rail.setPointerCapture(e.pointerId); } catch {}
-        applyNorm(normFromClientX(e.clientX));
+        applyNorm(normFromClientX(e.clientX), true);
       },
       { signal },
     );
@@ -450,16 +456,16 @@ const baseLogoSvg = readFileSync(
       (e) => {
         if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
           e.preventDefault();
-          selectEra(activeEra - 1);
+          selectEra(activeEra - 1, true);
         } else if (e.key === "ArrowRight" || e.key === "ArrowUp") {
           e.preventDefault();
-          selectEra(activeEra + 1);
+          selectEra(activeEra + 1, true);
         } else if (e.key === "Home") {
           e.preventDefault();
-          selectEra(0);
+          selectEra(0, true);
         } else if (e.key === "End") {
           e.preventDefault();
-          selectEra(TIMELINE_ERAS.length - 1);
+          selectEra(TIMELINE_ERAS.length - 1, true);
         }
       },
       { signal },
@@ -468,8 +474,8 @@ const baseLogoSvg = readFileSync(
     // Two-way contract with the 3D LEGO hero: it calls `selectEra` when a brick is
     // tapped, and listens for `home:era-change` to light the era being scrubbed.
     window.HOME_HERO_ADAPTER = {
-      selectEra,
-      setTimelineNorm: applyNorm,
+      selectEra: (idx) => selectEra(idx),
+      setTimelineNorm: (t) => applyNorm(t),
       getActiveEra: () => TIMELINE_ERAS[activeEra],
       destroy: () => {
         controller.abort();

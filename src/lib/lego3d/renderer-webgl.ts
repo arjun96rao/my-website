@@ -19,7 +19,11 @@ export function createWebGLRenderer(
   smallAtlas: boolean,
   createScene: SceneFactory,
 ): HeroRenderer {
-  const renderer = new WebGLRenderer({ canvas, context, antialias: true, alpha: true, stencil: false });
+  // The loop stops when the scene settles, so the last frame has to survive in the
+  // drawing buffer: Safari otherwise blanks a canvas that is not redrawn.
+  const renderer = new WebGLRenderer({
+    canvas, context, antialias: true, alpha: true, stencil: false, preserveDrawingBuffer: true,
+  });
   renderer.setClearColor(0x000000, 0);
   renderer.shadowMap.enabled = false;
 

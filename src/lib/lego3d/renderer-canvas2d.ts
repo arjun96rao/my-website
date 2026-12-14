@@ -47,6 +47,7 @@ export function createCanvas2DRenderer(
 
   // Projection of the last frame, reused for picking.
   let cy = 1, sy = 0, cp = 1, sp = 0, px = 1, ox = 0, oy = 0, ty = 0;
+  let shown: ViewState | null = null;
 
   function resize(w: number, h: number, ratio: number) {
     width = w;
@@ -74,13 +75,14 @@ export function createCanvas2DRenderer(
     return [ox + px * (x * cy - z * sy), oy - px * (-x * sy * sp + (y - ty) * cp - z * cy * sp)];
   }
 
-  function rayAt(x: number, y: number): Ray {
+  function rayAt(x: number, y: number, at?: ViewState): Ray {
+    if (at) aim(at);
     const a = (x - ox) / px;
     const b = (oy - y) / px;
     // Towards the camera, and the screen's right and up axes in world space.
     const tx = sy * cp, tyy = sp, tz = cy * cp;
     const far = 100;
-    return {
+    const ray = {
       ox: cy * a - sy * sp * b + tx * far,
       oy: ty + cp * b + tyy * far,
       oz: -sy * a - cy * sp * b + tz * far,
@@ -88,6 +90,8 @@ export function createCanvas2DRenderer(
       dy: -tyy,
       dz: -tz,
     };
+    if (at && shown) aim(shown);
+    return ray;
   }
 
   /** True when `a` must be painted before `b` (both in one level). */
@@ -102,6 +106,7 @@ export function createCanvas2DRenderer(
 
   function render(view: ViewState) {
     aim(view);
+    shown = { ...view };
     const c = ctx!;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, width, height);
@@ -140,7 +145,12 @@ export function createCanvas2DRenderer(
       const p0 = project(o[0], o[1], o[2]);
       const pu = project(o[0] + r[0], o[1], o[2] + r[1]);
       const pv = project(o[0], o[1] - 1, o[2]);
-      const ink = palette.inkDark[p.index] ? palette.inkNavy : palette.inkLight;
+      // Dark ink turns light as the brick ghosts, exactly as in the WebGL shader.
+      const dim = state.dim[p.index];
+      const toLight = Math.min(1, Math.max(0, (dim - 0.45) / 0.4));
+      const ink = palette.inkDark[p.index]
+        ? mix(palette.inkNavy, palette.inkLight, toLight * toLight * (3 - 2 * toLight))
+        : palette.inkLight;
       c.save();
       c.globalAlpha = alpha;
       c.transform(
@@ -150,7 +160,7 @@ export function createCanvas2DRenderer(
       );
       drawLabel(
         c, 0, 0, wu * LABEL_SCALE, p.h * LABEL_SCALE,
-        { title: p.title ?? "", sub: model.eras[p.era].title },
+        { title: p.title ?? "", sub: model.eras[p.era].title, drop: p.overhung.includes(key) },
         { title: toCss(ink, 0.95), sub: toCss(ink, 0.62) },
       );
       c.restore();

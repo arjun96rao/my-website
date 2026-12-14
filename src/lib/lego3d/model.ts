@@ -49,6 +49,8 @@ export interface Piece {
   readonly hook: string | null;
   /** Exposed side faces that carry the label. */
   readonly faces: readonly FaceKey[];
+  /** Label faces that the level above overhangs: their type sits lower, clear of it. */
+  readonly overhung: readonly FaceKey[];
   /** Outward axis the brick slides along, or null if it never leaves the layer. */
   readonly dir: FaceKey | null;
   readonly slideDist: number;
@@ -252,6 +254,18 @@ export function buildModel(): Model {
     }
     const extent = dir ? (FACE_DIRS[dir].x !== 0 ? p.w : p.d) * STUD_PITCH : 0;
     const above = grids[p.slab + 1];
+    // A label face is overhung when the level above reaches out past it.
+    const overhung = faces.filter((key) => {
+      if (!above) return false;
+      const d = FACE_DIRS[key];
+      const along = d.x !== 0 ? p.d : p.w;
+      for (let i = 0; i < along; i++) {
+        const x = d.x !== 0 ? (d.x > 0 ? p.gx + p.w : p.gx - 1) : p.gx + i;
+        const z = d.z !== 0 ? (d.z > 0 ? p.gz + p.d : p.gz - 1) : p.gz + i;
+        if (inGrid(x, z) && above[cell(x, z)] >= 0) return true;
+      }
+      return false;
+    });
     const covered = new Uint8Array(p.w * p.d);
     if (above) {
       for (let j = 0; j < p.d; j++) {
@@ -278,6 +292,7 @@ export function buildModel(): Model {
       title: spec?.title ?? null,
       hook: spec?.hook ?? null,
       faces,
+      overhung,
       dir,
       slideDist: dir ? Math.min(1.75, Math.max(1.0, extent * 0.62)) : 0,
       covered,

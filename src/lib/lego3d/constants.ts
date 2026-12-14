@@ -36,6 +36,8 @@ export const SLIDE_GATE = 0.32;
 export const LIFT_OPEN_TIME = 0.13;
 export const LIFT_CLOSE_TIME = 0.16;
 export const SLIDE_TIME = 0.17;
+/** An inspected brick with no free axis rises this far inside its opened gaps instead. */
+export const POP_LIFT = 0.12;
 
 // --- Brick-laying landing ----------------------------------------------------
 /** Start height above the seat: high enough to enter from above the stage. */
@@ -45,6 +47,9 @@ export const INTRO_HOVER = 0.3;
 export const INTRO_FALL = 0.62;
 export const INTRO_HOLD = 0.07;
 export const INTRO_SEAT = 0.15;
+/** The click: a tiny spring back off the studs right after the seat, then rest. */
+export const INTRO_REBOUND = 0.015;
+export const INTRO_REBOUND_TIME = 0.11;
 /** Delay between levels, and the total spread of the bricks inside one level. */
 export const INTRO_LEVEL_STAGGER = 0.13;
 export const INTRO_BRICK_STAGGER = 0.035;
@@ -54,13 +59,18 @@ export const INTRO_LEVEL_SPREAD = 0.26;
 export const FOV_DEG = 28;
 export const DEFAULT_YAW = (32 * Math.PI) / 180;
 export const DEFAULT_PITCH = (17 * Math.PI) / 180;
-/** Below the horizon far enough to read the undersides, above it up to a plan view. */
-export const PITCH_MIN = -1.2;
+/** Below the horizon far enough to read the undersides (−75.6°), above it up to a plan view. */
+export const PITCH_MIN = -1.32;
 export const PITCH_MAX = 1.36;
 export const ZOOM_MIN = 0.6;
 export const ZOOM_MAX = 2.6;
 
 // --- Interaction ---------------------------------------------------------------
 export const TAP_SLOP_PX = 7;
-export const DOUBLE_TAP_MS = 320;
+/** Two taps this close in time and place open the timeline (a mouse double-click is slower). */
+export const DOUBLE_TAP_MS_MOUSE = 400;
+export const DOUBLE_TAP_MS_TOUCH = 320;
+export const DOUBLE_TAP_PX = 24;
+/** How far the other eras recede while a brick is hovered (1 is a full ghost). */
+export const HOVER_GHOST = 0.4;
 export const MAX_DPR = 2;

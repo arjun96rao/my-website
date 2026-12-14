@@ -4,12 +4,12 @@
  * separate chunks, on demand, so the Home page never waits for either.
  *
  * The whole sculpture is one merged geometry. A tiny float texture carries each
- * piece's live offset, ghost amount and colours, so 57 pieces and 608 studs cost a
+ * piece's live offset, ghost amount and colours, so 59 pieces and 608 studs cost a
  * fixed handful of draw calls however they move:
  *   1. solid pieces
  *   2. floor glow
- *   3. depth of the ghosted pieces   (only while an era is focused)
- *   4. colour of the ghosted pieces  (only while an era is focused)
+ *   3. depth of the ghosted pieces   (only while something is ghosted)
+ *   4. colour of the ghosted pieces  (only while something is ghosted)
  * Edges, stud rims and the face typography are shaded in the same pass as the body,
  * so they can never drift, z-fight or sort wrongly. No shadow maps, no render
  * targets, no post-processing.
@@ -69,23 +69,24 @@ interface Atlas {
 const faceWidth = (p: Piece, key: FaceKey) => (key === "+x" || key === "-x" ? 2 * p.hz : 2 * p.hx);
 
 /**
- * Shelf-packs one label per (brick, face width) at the largest scale that fits.
+ * Shelf-packs one label per (brick, face width, overhang) at the largest scale that fits.
  * Red carries the title ink, green the muted subtitle, so the shader can colour and
  * fade them without any alpha fringes.
  */
 function buildAtlas(model: Model, width: number, height: number): Atlas {
   const GUTTER = 10;
-  const entries: { piece: Piece; wu: number; rect: AtlasRect; key: string }[] = [];
+  const entries: { piece: Piece; wu: number; rect: AtlasRect; drop: boolean }[] = [];
   const rects = new Map<string, AtlasRect>();
+  const keyOf = (p: Piece, face: FaceKey) =>
+    `${p.index}:${faceWidth(p, face).toFixed(3)}:${p.overhung.includes(face) ? 1 : 0}`;
   for (const p of model.pieces) {
     if (!p.title) continue;
     for (const face of p.faces) {
-      const wu = faceWidth(p, face);
-      const key = `${p.index}:${wu.toFixed(3)}`;
+      const key = keyOf(p, face);
       if (!rects.has(key)) {
         const rect = { x: 0, y: 0, w: 0, h: 0 };
         rects.set(key, rect);
-        entries.push({ piece: p, wu, rect, key });
+        entries.push({ piece: p, wu: faceWidth(p, face), rect, drop: p.overhung.includes(face) });
       }
     }
   }
@@ -127,7 +128,7 @@ function buildAtlas(model: Model, width: number, height: number): Atlas {
     for (const e of entries) {
       drawLabel(
         ctx, e.rect.x, e.rect.y, e.rect.w, e.rect.h,
-        { title: e.piece.title ?? "", sub: model.eras[e.piece.era].title },
+        { title: e.piece.title ?? "", sub: model.eras[e.piece.era].title, drop: e.drop },
         { title: "#ff0000", sub: "#00ff00" },
       );
     }
@@ -140,7 +141,7 @@ function buildAtlas(model: Model, width: number, height: number): Atlas {
     height,
     scale,
     faces: entries.length,
-    rectFor: (piece, key) => rects.get(`${piece}:${faceWidth(model.pieces[piece], key).toFixed(3)}`) ?? null,
+    rectFor: (piece, key) => rects.get(keyOf(model.pieces[piece], key)) ?? null,
     paint,
   };
 }
@@ -297,19 +298,22 @@ function addPiece(b: MeshBuilder, p: Piece, atlas: Atlas) {
   // Coupling: hollow tubes between the studs of 2×N and wider, solid pins under 1×N.
   const ring = (cx: number, cz: number, ro: number, ri: number) => {
     const ob: number[] = [], ot: number[] = [], bo: number[] = [], bi: number[] = [], ib: number[] = [], it: number[] = [];
+    // Width of the end face: wall to wall for a tube, rim to rim for a solid pin.
+    const band = ri > 0 ? ro - ri : 2 * ro;
     for (let q = 0; q < TUBE_SEGMENTS; q++) {
       const a = (q / TUBE_SEGMENTS) * Math.PI * 2;
       const c = Math.cos(a), s = Math.sin(a);
       ob.push(b.vert(cx + ro * c, y0, cz + ro * s, c, 0, s, 0.72));
       ot.push(b.vert(cx + ro * c, yc, cz + ro * s, c, 0, s, 0.72));
-      bo.push(b.vert(cx + ro * c, y0, cz + ro * s, 0, -1, 0, 0.96));
+      // The end face carries the edge band on its rims, so tubes and pins read from below.
+      bo.push(b.vert(cx + ro * c, y0, cz + ro * s, 0, -1, 0, 0.96, 0.55, FAR, 0, 2 * FAR, band));
       if (ri > 0) {
-        bi.push(b.vert(cx + ri * c, y0, cz + ri * s, 0, -1, 0, 0.96));
+        bi.push(b.vert(cx + ri * c, y0, cz + ri * s, 0, -1, 0, 0.96, 0.55, FAR, band, 2 * FAR, band));
         ib.push(b.vert(cx + ri * c, y0, cz + ri * s, -c, 0, -s, 0.36));
         it.push(b.vert(cx + ri * c, yc, cz + ri * s, -c, 0, -s, 0.36));
       }
     }
-    const centre = ri > 0 ? -1 : b.vert(cx, y0, cz, 0, -1, 0, 0.96);
+    const centre = ri > 0 ? -1 : b.vert(cx, y0, cz, 0, -1, 0, 0.96, 0.55, FAR, ro, 2 * FAR, band);
     for (let q = 0; q < TUBE_SEGMENTS; q++) {
       const r = (q + 1) % TUBE_SEGMENTS;
       b.quad(ob[q], ob[r], ot[r], ot[q]);
@@ -336,6 +340,10 @@ function addPiece(b: MeshBuilder, p: Piece, atlas: Atlas) {
   }
 }
 
+/** Camera pitch (radians) where the base plate starts to turn to glass, and where it is done. */
+const UNDER_FROM = -0.6;
+const UNDER_FULL = -1.05;
+
 // -------------------------------------------------------------------- shaders
 const VERTEX = /* glsl */ `
 invariant gl_Position;
@@ -355,7 +363,7 @@ varying vec2 vShade;
 void main() {
   int id = int(aMeta.x + 0.5);
   vec4 motion = texelFetch(uPieces, ivec2(id, 0), 0); // offset xyz, ghost amount
-  vec4 state = texelFetch(uPieces, ivec2(id, 1), 0);  // glow, visible
+  vec4 state = texelFetch(uPieces, ivec2(id, 1), 0);  // glow, visible, glass
   vec4 body = texelFetch(uPieces, ivec2(id, 2), 0);   // colour, dark ink flag
   vec4 rim = texelFetch(uPieces, ivec2(id, 3), 0);    // edge colour
   vec3 world = position + motion.xyz;
@@ -364,11 +372,11 @@ void main() {
   vColor = body.rgb;
   vEdgeCol = rim.rgb;
   vFace = aFace;
-  vFx = vec4(motion.w, state.x, 0.0, body.w);
+  vFx = vec4(motion.w, state.x, state.z, body.w);
   vUv = uv;
   vShade = aMeta.yz;
   // A piece belongs to exactly one pass (solid or ghost); the other pass drops it.
-  float ghost = step(0.004, motion.w);
+  float ghost = step(0.004, max(motion.w, state.z));
   bool drop = state.y < 0.5 || abs(ghost - uGhostPass) > 0.5;
   gl_Position = drop ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(world, 1.0);
 }
@@ -379,6 +387,7 @@ uniform sampler2D uAtlas;
 uniform float uPx;
 uniform vec3 uInkLight;
 uniform vec3 uInkNavy;
+uniform vec3 uBounce;
 varying vec3 vN;
 varying vec3 vW;
 varying vec3 vColor;
@@ -395,15 +404,17 @@ void main() {
   float dim = vFx.x;
   float glow = vFx.y;
 
-  // Soft studio light: a wrapped key, sky fill and a touch of headlight.
+  // Soft studio light: a wrapped key, sky fill and a touch of headlight, plus the
+  // floor's bounce, which only reaches the surfaces that face down.
   const vec3 L = vec3(0.2046, 0.7774, 0.5947);
   float key = dot(N, L) * 0.5 + 0.5;
-  float light = 0.40 + 0.52 * key + 0.10 * (N.y * 0.5 + 0.5) + 0.06 * ndv;
-  vec3 col = vColor * light * vShade.x;
+  float bounce = max(-N.y, 0.0);
+  float light = 0.40 + 0.52 * key + 0.10 * (N.y * 0.5 + 0.5) + 0.06 * ndv + 0.34 * bounce;
+  vec3 col = vColor * light * vShade.x + uBounce * (bounce * 0.07 * vShade.x);
 
   // Frosted scatter towards grazing angles, and a satin sheen.
-  float fr = pow(1.0 - ndv, 2.6);
-  col = mix(col, mix(vColor, vec3(1.0), 0.6), fr * 0.28);
+  float fr = pow(1.0 - ndv, 2.4);
+  col = mix(col, mix(vColor, vec3(1.0), 0.62), fr * 0.36);
   col += vec3(pow(max(dot(N, normalize(L + V)), 0.0), 26.0) * 0.09);
 
   // Edge band: constant width on screen, the same hue a little brighter.
@@ -412,24 +423,34 @@ void main() {
   float edge = (1.0 - smoothstep(uPx, uPx + 1.25, min(border.x, border.y))) * vShade.y;
   col = mix(col, vEdgeCol * (0.84 + 0.16 * light), edge * 0.9);
 
-  // Face typography: red is the title, green the muted subtitle.
+  // Face typography: red is the title, green the muted subtitle. Dark ink on the light
+  // eras turns light as the brick ghosts, where it would otherwise read as a smudge.
   vec4 label = texture2D(uAtlas, vUv) * step(0.0, vUv.x);
-  vec3 ink = mix(uInkLight, uInkNavy, vFx.w);
-  col = mix(col, ink, label.r * 0.95);
-  col = mix(col, ink, label.g * 0.62);
+  vec3 ink = mix(uInkLight, uInkNavy, vFx.w * (1.0 - smoothstep(0.45, 0.85, dim)));
+  float inkMix = max(label.r * 0.95, label.g * 0.62);
   float inked = max(label.r, label.g * 0.7);
+  col = mix(col, ink, inkMix);
 
   // Calm highlight for the inspected brick; its neighbours step back.
   col *= 1.0 + 0.16 * max(glow, 0.0) + 0.22 * min(glow, 0.0);
   col = mix(col, vec3(1.0), max(glow, 0.0) * (0.05 + edge * 0.5));
 
-  // A whisper of grain keeps the frosted gradients free of banding.
-  col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.012;
+  // Ghost: luminous frosted glass. The shell lifts to a pale tint of its own hue, so a
+  // bright era never turns muddy over the dark stage; edges and type stay crisp.
+  vec3 ghostCol = mix(vColor, vec3(1.0), 0.60) * (0.60 + 0.40 * light * vShade.x);
+  ghostCol = mix(ghostCol, vec3(1.0), fr * 0.30);
+  ghostCol = mix(ghostCol, mix(vEdgeCol, vec3(1.0), 0.22), edge * 0.92);
+  ghostCol = mix(ghostCol, ink, inkMix);
+  float ghostAlpha = clamp(0.17 + 0.40 * fr + 0.56 * edge + 0.66 * inked, 0.0, 1.0);
 
-  // Ghost: a frosted shell whose edges and type stay legible.
-  vec3 ghostCol = mix(col, vec3(dot(col, vec3(0.299, 0.587, 0.114))), 0.3);
-  float ghostAlpha = clamp(0.13 + 0.40 * fr + 0.50 * edge + 0.45 * inked, 0.0, 1.0);
-  gl_FragColor = vec4(mix(col, ghostCol, dim), mix(1.0, ghostAlpha, dim));
+  // A whisper of grain keeps the frosted gradients free of banding.
+  vec3 outCol = mix(col, ghostCol, dim);
+  outCol += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.012;
+  // Smoked glass (the base plate seen from below): the flats thin out, the rims stay,
+  // so the tubes of the plate stay crisp over the bricks that show through it.
+  float alpha = mix(1.0, ghostAlpha, dim);
+  alpha *= 1.0 - vFx.z * 0.38 * (1.0 - clamp(edge + fr, 0.0, 1.0));
+  gl_FragColor = vec4(outCol, alpha);
 }
 `;
 
@@ -466,7 +487,8 @@ export interface HeroScene {
   setSize(width: number, height: number, dpr: number): void;
   /** Aims the camera and uploads the live piece state; call right before rendering. */
   update(view: ViewState): void;
-  rayAt(x: number, y: number): Ray;
+  /** Ray through a stage pixel; `at` aims it with an earlier camera instead of the current one. */
+  rayAt(x: number, y: number, at?: ViewState): Ray;
   project(x: number, y: number, z: number): [number, number];
   repaintLabels(): void;
   dispose(): void;
@@ -486,7 +508,7 @@ export const createScene: SceneFactory = (model, state, palette, caps) => {
   atlasTex.magFilter = LinearFilter;
   atlasTex.anisotropy = Math.min(8, caps.maxAnisotropy);
 
-  // Per-piece rows: 0 offset + ghost, 1 glow + visible, 2 body colour + ink, 3 edge colour.
+  // Per-piece rows: 0 offset + ghost, 1 glow + visible + glass, 2 body colour + ink, 3 edge colour.
   const n = model.pieces.length;
   const data = new Float32Array(n * 4 * 4);
   for (let i = 0; i < n; i++) {
@@ -517,6 +539,7 @@ export const createScene: SceneFactory = (model, state, palette, caps) => {
     uPx: { value: 1 },
     uInkLight: { value: new Vector3(...palette.inkLight) },
     uInkNavy: { value: new Vector3(...palette.inkNavy) },
+    uBounce: { value: new Vector3(...palette.floor) },
   };
   const material = (ghostPass: number, extra: { transparent?: boolean; colorWrite?: boolean; depthWrite?: boolean }) =>
     new ShaderMaterial({
@@ -565,6 +588,11 @@ export const createScene: SceneFactory = (model, state, palette, caps) => {
   let width = 1;
   let height = 1;
   let lastShift = 0;
+  /** The camera of the last frame, to put back after a ray is cast with an older one. */
+  let shown: ViewState | null = null;
+  // Seen from far below, the base plate turns to smoked glass, so the bricks standing
+  // on it show their tubes through it.
+  const basePlate = model.slabs[0]?.pieces.find((k) => model.pieces[k].kind === "plate") ?? -1;
 
   function setSize(w: number, h: number, dpr: number) {
     width = w;
@@ -595,27 +623,36 @@ export const createScene: SceneFactory = (model, state, palette, caps) => {
 
   function update(view: ViewState) {
     aim(view);
+    shown = { ...view };
+    const steep = Math.min(1, Math.max(0, (UNDER_FROM - view.pitch) / (UNDER_FROM - UNDER_FULL)));
+    const under = steep * steep * (3 - 2 * steep);
     let ghosts = 0;
     for (let k = 0; k < n; k++) {
       const o = k * 4;
+      const glass = k === basePlate ? under : 0;
       data[o] = state.off[k * 3];
       data[o + 1] = state.off[k * 3 + 1];
       data[o + 2] = state.off[k * 3 + 2];
       data[o + 3] = state.dim[k];
       data[n * 4 + o] = state.glow[k];
       data[n * 4 + o + 1] = state.visible[k];
-      if (state.visible[k] && state.dim[k] >= 0.004) ghosts++;
+      data[n * 4 + o + 2] = glass;
+      // Ghosted or glass pieces are drawn by the two transparent passes.
+      if (state.visible[k] && Math.max(state.dim[k], glass) >= 0.004) ghosts++;
     }
     dataTex.needsUpdate = true;
     ghostDepth.visible = ghostColor.visible = ghosts > 0;
   }
 
-  function rayAt(x: number, y: number): Ray {
+  function rayAt(x: number, y: number, at?: ViewState): Ray {
+    if (at) aim(at);
     scratch.set((x / width) * 2 - 1, -(y / height) * 2 + 1, 0.5).unproject(camera);
     const o = camera.position;
     const dx = scratch.x - o.x, dy = scratch.y - o.y, dz = scratch.z - o.z;
     const len = Math.hypot(dx, dy, dz) || 1;
-    return { ox: o.x, oy: o.y, oz: o.z, dx: dx / len, dy: dy / len, dz: dz / len };
+    const ray = { ox: o.x, oy: o.y, oz: o.z, dx: dx / len, dy: dy / len, dz: dz / len };
+    if (at && shown) aim(shown);
+    return ray;
   }
 
   function project(x: number, y: number, z: number): [number, number] {

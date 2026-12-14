@@ -10,7 +10,9 @@ import { hexToRgb, luminance, mix, toCss, type Rgb } from "./color";
 import {
   DEFAULT_PITCH,
   DEFAULT_YAW,
-  DOUBLE_TAP_MS,
+  DOUBLE_TAP_MS_MOUSE,
+  DOUBLE_TAP_MS_TOUCH,
+  DOUBLE_TAP_PX,
   LIFT,
   MAX_DPR,
   PITCH_MAX,
@@ -279,6 +281,8 @@ export function mountHero(slot: HTMLElement): HeroHandle {
         depth: true,
         stencil: false,
         premultipliedAlpha: true,
+        // The frame loop stops when idle; Safari blanks a stopped canvas without this.
+        preserveDrawingBuffer: true,
         powerPreference: "default",
       });
       if (gl && isSoftwareGL(gl)) {
@@ -295,6 +299,8 @@ export function mountHero(slot: HTMLElement): HeroHandle {
           return createWebGLRenderer(model, st, palette, canvas, gl, coarse, createScene);
         } catch (error) {
           console.warn("[hero-lego] WebGL unavailable, using the 2D view.", error);
+          // Do not leave the probed context alive behind the 2D view.
+          gl.getExtension("WEBGL_lose_context")?.loseContext();
         }
       }
     }
@@ -367,6 +373,8 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     st.active = index;
     sel.source = index >= 0 ? source : null;
     sel.anchor = index >= 0 && source === "hover" ? [x, y] : null;
+    // While a brick is only hovered, the other eras recede a little.
+    st.hoverEra = index >= 0 && source === "hover" ? model.pieces[index].era : -1;
     invalidate();
   }
 
@@ -375,6 +383,8 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     sel.source = null;
     sel.anchor = null;
     st.focusEra = -1;
+    st.hoverEra = -1;
+    lastTap = null;
     hidePill();
     invalidate();
   }
@@ -405,6 +415,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       st.active = -1;
       sel.source = null;
       sel.anchor = null;
+      st.hoverEra = -1;
     }
     st.focusEra = index;
     if (!pinned || pinned.era !== index) showPill(null, index);
@@ -477,7 +488,18 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     pinch0: 0,
     zoom0: 1,
   };
-  let lastTap: { t: number; piece: number; p: [number, number] } | null = null;
+  /**
+   * The first tap of a possible double tap, with the scene exactly as it stood then:
+   * the tap pins the brick, which lifts and slides it away (and can move the camera),
+   * so the second tap is judged against where the brick was, not where it has gone.
+   */
+  let lastTap: {
+    t: number;
+    piece: number;
+    p: [number, number];
+    scene: { off: Float32Array; visible: Uint8Array };
+    view: ViewState;
+  } | null = null;
   let hoverCandidate = -2;
   let hoverTimer = 0;
 
@@ -526,6 +548,9 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   function onDown(e: PointerEvent) {
     if (e.button > 0) return;
     slot.dataset.hint = "off";
+    // A stage focused from the keyboard keeps matching :focus-visible when it is then
+    // clicked; flag pointer use so the ring goes until the keyboard is used again.
+    surface.dataset.pointer = "true";
     try {
       surface.setPointerCapture(e.pointerId);
     } catch {
@@ -545,6 +570,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     } else if (ptr.map.size === 2) {
       ptr.multi = true;
       ptr.dragging = true;
+      lastTap = null;
       ptr.pinch0 = pinchDistance();
       ptr.zoom0 = cam.zoomTarget;
     }
@@ -570,6 +596,8 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     ptr.moved = Math.max(ptr.moved, Math.hypot(e.clientX - ptr.sx, e.clientY - ptr.sy));
     if (!ptr.dragging && ptr.moved >= TAP_SLOP_PX) {
       ptr.dragging = true;
+      // A drag is never half of a double tap.
+      lastTap = null;
       cam.anim = null;
       surface.style.cursor = "grabbing";
       dx = 0;
@@ -614,26 +642,39 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       invalidate();
       return;
     }
-    if (e.type !== "pointercancel") onTap(local(e), e.timeStamp);
+    if (e.type !== "pointercancel") onTap(local(e), e.timeStamp, e.pointerType === "mouse");
+    else lastTap = null;
+  }
+
+  /**
+   * True when a second tap at `p` lands on the brick of the first tap, judged on the
+   * scene as it stood (and was seen) at that first tap. Being merely close is not
+   * enough: a neighbouring brick or empty stage a few pixels away is another target.
+   * Where the brick is by now does not count either: 100 ms after the first tap it
+   * has already lifted into the place of the brick above it.
+   */
+  function isSecondTap(p: [number, number], now: number, mouse: boolean): boolean {
+    if (!lastTap || !renderer) return false;
+    if (now - lastTap.t > (mouse ? DOUBLE_TAP_MS_MOUSE : DOUBLE_TAP_MS_TOUCH)) return false;
+    if (Math.hypot(p[0] - lastTap.p[0], p[1] - lastTap.p[1]) > DOUBLE_TAP_PX) return false;
+    return pickPiece(model, lastTap.scene, renderer.rayAt(p[0], p[1], lastTap.view)) === lastTap.piece;
   }
 
   /** `now` is the event's own time, so a busy main thread cannot stretch a double tap. */
-  function onTap(p: [number, number], now: number) {
-    const hit = pick(p[0], p[1]);
-    // The first tap lifts the brick away, so a second tap near the same spot counts too.
-    if (lastTap && now - lastTap.t <= DOUBLE_TAP_MS &&
-        (hit === lastTap.piece || Math.abs(p[0] - lastTap.p[0]) + Math.abs(p[1] - lastTap.p[1]) < 28)) {
+  function onTap(p: [number, number], now: number, mouse: boolean) {
+    if (lastTap && isSecondTap(p, now, mouse)) {
       const target = lastTap.piece;
       lastTap = null;
       pin(target);
       openTimeline(model.pieces[target].era);
       return;
     }
+    const hit = pick(p[0], p[1]);
     if (hit >= 0) {
-      lastTap = { t: now, piece: hit, p };
+      // Snapshot before pin() starts moving anything.
+      lastTap = { t: now, piece: hit, p, scene: { off: st.off.slice(), visible: st.visible.slice() }, view: { ...view } };
       pin(hit);
     } else {
-      lastTap = null;
       clearSelection();
     }
   }
@@ -653,6 +694,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   }
 
   function onKey(e: KeyboardEvent) {
+    delete surface.dataset.pointer;
     let used = true;
     if (e.key === "ArrowLeft") cam.yawVel = -2.2;
     else if (e.key === "ArrowRight") cam.yawVel = 2.2;
@@ -688,6 +730,13 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   surface.addEventListener("wheel", onWheel, { passive: false, signal });
   surface.addEventListener("keydown", onKey, { signal });
   surface.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
+  surface.addEventListener("blur", () => delete surface.dataset.pointer, { signal });
+  // The loop is stopped while idle: repaint when the tab or a cached page comes back,
+  // in case the browser dropped the canvas backing store meanwhile.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") invalidate();
+  }, { signal });
+  window.addEventListener("pageshow", () => invalidate(), { signal });
   resetBtn?.addEventListener("click", resetView, { signal });
   window.addEventListener("home:era-change", onEraChange, { signal });
 
@@ -850,6 +899,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       delete slot.dataset.renderer;
       delete slot.dataset.state;
       delete slot.dataset.viewDirty;
+      delete surface.dataset.pointer;
     },
   };
 }

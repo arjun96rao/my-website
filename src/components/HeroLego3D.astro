@@ -67,12 +67,19 @@ const stageLabel =
     inset: 0;
     z-index: 1;
     touch-action: none;
+    /* No iOS long-press callout or magnifier over the stage. */
+    -webkit-touch-callout: none;
     cursor: grab;
     border-radius: var(--radius);
   }
 
   .hero-surface:focus-visible {
     outline-offset: -2px;
+  }
+
+  /* Set while the pointer is in use: a ring from an earlier Tab must not stick to a click. */
+  .hero-surface[data-pointer]:focus-visible {
+    outline: none;
   }
 
   .hero-reset {

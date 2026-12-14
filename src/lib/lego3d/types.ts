@@ -47,8 +47,8 @@ export interface HeroRenderer {
   readonly meta: Record<string, string | number>;
   resize(width: number, height: number, dpr: number): void;
   render(view: ViewState): void;
-  /** Ray through a stage pixel, for picking. */
-  rayAt(x: number, y: number): Ray;
+  /** Ray through a stage pixel, for picking; `at` casts it with an earlier camera. */
+  rayAt(x: number, y: number, at?: ViewState): Ray;
   /** Stage pixel of a world point. */
   project(x: number, y: number, z: number): [number, number];
   repaintLabels(): void;

@@ -138,18 +138,20 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
     hook: "Three years shipping hospital analytics on distributed Hadoop clusters.",
     layers: [
       [
+        // The Hadoop rewrite is the era's biggest brick; the internship its smallest.
         {
-          x: 0, z: 3, w: 4, d: 2, title: "Hadoop MapReduce", faces: ["+z"],
+          x: 0, z: 3, w: 6, d: 2, title: "Hadoop MapReduce", faces: ["+z"],
           hook: "Rewrote a bottlenecked job: 90% less cluster load and 3× faster.",
         },
         {
-          x: 4, z: 3, w: 4, d: 2, title: "Population Health", faces: ["+z"],
+          x: 6, z: 3, w: 2, d: 2, title: "Population Health", faces: ["+z"],
           hook: "Software engineer on the population health platform at Cerner (Oracle Health).",
         },
         {
-          x: 6, z: 0, w: 2, d: 3, title: "Cerner Internship", faces: ["+x"],
+          x: 6, z: 1, w: 2, d: 2, title: "Cerner Internship", faces: ["+x"],
           hook: "The internship that turned into three years of engineering.",
         },
+        { x: 6, z: 0, w: 2, d: 1 },
         {
           x: 0, z: 0, w: 2, d: 3, title: "Hospital Analytics", faces: ["-x"],
           hook: "Full-stack analytics for sepsis risk, readmission, VTE and palliative care.",
@@ -205,19 +207,21 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
         { x: 2, z: 0, w: 4, d: 2 },
       ],
       [
+        // Both end bricks run front to back, bridging the long seam of the layer below.
+        // RSA Club is labelled on its front end: the next era's plate overhangs the sides.
+        { x: 0, z: 0, w: 1, d: 4 },
         {
-          x: 4, z: 0, w: 2, d: 4, title: "RSA Club", faces: ["+x"],
-          hook: "Led the Rady Student Association: student-body socials and cultural events.",
-        },
-        {
-          x: 0, z: 2, w: 4, d: 2, title: "Rady MBA", faces: ["+z"],
+          x: 1, z: 2, w: 3, d: 2, title: "Rady MBA", faces: ["+z"],
           hook: "Front and center this time, and graduated with the Dean's Award.",
         },
         {
-          x: 0, z: 0, w: 3, d: 2, title: "Tech & Bio Clubs", faces: ["-z"],
+          x: 4, z: 0, w: 2, d: 4, title: "RSA Club", faces: ["+z"],
+          hook: "Led the Rady Student Association: student-body socials and cultural events.",
+        },
+        {
+          x: 1, z: 0, w: 3, d: 2, title: "Tech & Bio Clubs", faces: ["-z"],
           hook: "Leadership roles in the Tech Club and the Life Sciences Club.",
         },
-        { x: 3, z: 0, w: 1, d: 2 },
       ],
     ],
   },
@@ -247,17 +251,20 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
         },
       ],
       [
+        // A 1×4 at each end bridges the long seam of the layer below; no joint of this
+        // layer sits over a joint of that one.
         { x: 0, z: 0, w: 1, d: 4 },
         {
           x: 1, z: 2, w: 4, d: 2, title: "Agentic Workflows", faces: ["+z"],
           hook: "Agentic maintenance workflows that cut a two-week machine outage to six hours.",
         },
         {
-          x: 5, z: 2, w: 3, d: 2, title: "Software Factory", faces: ["+z"],
+          x: 5, z: 2, w: 2, d: 2, title: "Software Factory", faces: ["+z"],
           hook: "Now building an agentic software factory.",
         },
+        { x: 7, z: 0, w: 1, d: 4 },
         { x: 1, z: 0, w: 3, d: 2 },
-        { x: 4, z: 0, w: 4, d: 2 },
+        { x: 4, z: 0, w: 3, d: 2 },
       ],
     ],
   },
