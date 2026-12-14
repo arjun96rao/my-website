@@ -107,7 +107,7 @@ export const DOUBLE_TAP_MS_MOUSE = 400;
 export const DOUBLE_TAP_MS_TOUCH = 320;
 export const DOUBLE_TAP_PX = 24;
 /** Opacity of the era names on the plates of the eras that are not in focus. */
-export const PLATE_NAME_DIM = 0.38;
+export const PLATE_NAME_DIM = 0.5;
 /** A theme or tone change crossfades over this long. */
 export const PALETTE_FADE_MS = 300;
 export const MAX_DPR = 2;

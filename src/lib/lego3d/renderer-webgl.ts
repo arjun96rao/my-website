@@ -21,7 +21,7 @@ export function createWebGLRenderer(
 ): HeroRenderer {
   // No preserved drawing buffer: on tile-based mobile GPUs it costs a full copy of
   // every frame. The controller repaints one frame when the tab or page comes back.
-  const renderer = new WebGLRenderer({ canvas, context, antialias: true, alpha: true, stencil: false });
+  const renderer = new WebGLRenderer({ canvas, context, antialias: true, alpha: true, depth: false, stencil: false });
   renderer.setClearColor(0x000000, 0);
   renderer.shadowMap.enabled = false;
   // The scene lists its draws back to front itself (see `sort.ts`): keep that order.

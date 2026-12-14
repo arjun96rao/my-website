@@ -226,7 +226,8 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     if (slot.dataset.state !== state) slot.dataset.state = state;
   }
 
-  const canRun = () => Boolean(renderer) && !destroyed && !suspended && inView;
+  const canRun = () =>
+    Boolean(renderer) && !destroyed && !suspended && inView && document.visibilityState === "visible";
 
   function invalidate() {
     dirty = true;
@@ -243,7 +244,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     spin.speed = 0;
   }
 
-  /** The spin turns only when nothing else wants the stage. */
+  /** The spin turns only when nothing else wants the stage (hover does not pause it). */
   function spinWanted(now: number) {
     return (
       settings.autoRotate &&
@@ -252,8 +253,6 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       st.introT < 0 &&
       st.burstT < 0 &&
       ptr.map.size === 0 &&
-      // A brick held out under a resting cursor is being read: wait for it.
-      sel.source !== "hover" &&
       !cam.anim &&
       cam.yawVel === 0 &&
       cam.pitchVel === 0 &&
@@ -360,7 +359,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   /** Wakes the stopped loop when the pause after the last interaction runs out. */
   function scheduleSpin() {
     clearTimeout(spin.timer);
-    if (!settings.autoRotate || reducedMotion()) return;
+    if (!canRun() || !settings.autoRotate || reducedMotion()) return;
     const wait = AUTO_ROTATE_RESUME_MS - (performance.now() - spin.lastInput);
     if (wait > 0) spin.timer = window.setTimeout(invalidate, wait + 30);
   }
@@ -388,7 +387,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
         failIfMajorPerformanceCaveat: true,
         alpha: true,
         antialias: true,
-        depth: true,
+        depth: false,
         stencil: false,
         premultipliedAlpha: true,
         preserveDrawingBuffer: false,
@@ -529,7 +528,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     if (on === st.exploded) return;
     // The exploded view belongs to the full-stack base view.
     if (on && st.focusEra >= 0) toBase();
-    if (on) unpin();
+    unpin();
     st.exploded = on;
     slot.dataset.exploded = String(on);
     explodeBtn?.setAttribute("aria-pressed", String(on));
@@ -948,10 +947,16 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   surface.addEventListener("keydown", onKey, { signal });
   surface.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
   surface.addEventListener("blur", () => delete surface.dataset.pointer, { signal });
-  // The loop is stopped while idle and the drawing buffer is not preserved: repaint a
-  // frame when the tab or a cached page comes back.
+  // Stop immediately when hidden; repaint one frame when the tab or cached page returns.
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") invalidate();
+    if (document.visibilityState === "visible") {
+      invalidate();
+    } else {
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      clearTimeout(spin.timer);
+      setLoopState("idle");
+    }
   }, { signal });
   window.addEventListener("pageshow", () => invalidate(), { signal });
   motionQuery.addEventListener("change", () => invalidate(), { signal });

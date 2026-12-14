@@ -19,7 +19,7 @@
  *
  * The whole sculpture is still one vertex buffer and one index buffer, uploaded once.
  * The back walls are a second copy of the shell with inward normals and no label
- * coordinates, so one front-face-culled program draws both passes and a title can
+ * coordinates, so one back-face-culled program draws both passes and a title can
  * never show mirrored through a wall. Each piece is one contiguous run of the index
  * buffer (studs, pass 1, pass 2, studs again), drawn as one range that either starts
  * after the leading studs or stops before the trailing ones. The sorted order only

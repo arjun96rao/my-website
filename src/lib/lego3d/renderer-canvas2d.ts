@@ -195,13 +195,18 @@ export function createCanvas2DRenderer(
         c.fillStyle = toCss(scale(body, f.shade));
         c.fill();
         if (f.key && p.label && p.faces.includes(f.key) && textOp > 0.01) {
-          if (p.kind === "brick") {
-            // Frosted text face: cool navy-smoked glass, flush edge to edge.
-            c.globalAlpha = 0.55 * textOp;
-            c.fillStyle = toCss(scale(mix(palette.frost, body, 0.22), 0.66 + 0.4 * f.shade));
-            c.fill();
+          const faceVis = f.key === keyX ? Math.abs(vx) : Math.abs(vz);
+          const angleFade = Math.max(0, Math.min(1, (faceVis - 0.05) / 0.25));
+          const effOp = textOp * angleFade;
+          if (effOp > 0.01) {
+            if (p.kind === "brick") {
+              // Frosted text face: cool navy-smoked glass, flush edge to edge.
+              c.globalAlpha = 0.55 * effOp;
+              c.fillStyle = toCss(scale(mix(palette.frost, body, 0.22), 0.66 + 0.4 * f.shade));
+              c.fill();
+            }
+            drawFaceLabel(b, f.key, effOp);
           }
-          drawFaceLabel(b, f.key, textOp);
         }
         path(f.pts);
         c.globalAlpha = lineAlpha;

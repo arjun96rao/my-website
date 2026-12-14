@@ -388,7 +388,8 @@ export function createCore(model: Model): Core {
     const spreadTarget = state.exploded && !busy && !sliding && minGap >= SLIDE_GATE ? 1 : 0;
     const spreadBefore = state.spread;
     state.spread = smoothDamp(spreadBefore, spreadTarget, velSpread, 0, EXPLODE_SPREAD_TIME, dt);
-    if (Math.abs(state.spread - spreadTarget) < 0.002) {
+    const spreadSnap = spreadTarget === 0 ? 0.015 : 0.002;
+    if (Math.abs(state.spread - spreadTarget) < spreadSnap) {
       state.spread = spreadTarget;
       velSpread[0] = 0;
     }
