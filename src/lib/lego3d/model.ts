@@ -12,7 +12,7 @@ import {
   type EraBlueprint,
   type FaceKey,
 } from "./blueprint";
-import { BRICK_HEIGHT, PLATE_HEIGHT, STUD_HEIGHT, STUD_PITCH, TOL } from "./constants";
+import { BRICK_HEIGHT, PLATE_HEIGHT, REVEAL_GAP, STUD_HEIGHT, STUD_PITCH, TOL } from "./constants";
 
 export const FACE_KEYS: readonly FaceKey[] = ["+z", "+x", "-x", "-z"];
 export const FACE_DIRS: Record<FaceKey, { readonly x: number; readonly z: number }> = {
@@ -27,9 +27,10 @@ export interface Piece {
   /** Stable id, e.g. `cerner/hadoop-mapreduce`, `origins/plate`, `origins/l1-b12`. */
   readonly id: string;
   readonly era: number;
-  /** Level in the stack, bottom → top (plates and brick layers each count as one). */
+  /** Slab in the stack, bottom → top (plates and brick layers each count as one). */
   readonly slab: number;
-  /** Order inside its level, for the landing stagger. */
+  /** Landing group (chronological) and the order inside it, for the landing stagger. */
+  readonly group: number;
   readonly order: number;
   readonly kind: "plate" | "brick";
   /** Min-corner stud cell on the base grid, and footprint in studs. */
@@ -38,15 +39,20 @@ export interface Piece {
   readonly w: number;
   readonly d: number;
   readonly h: number;
-  /** Seated position: centre on the floor plane and base height. */
+  /** Seated position: centre of the body on the floor plane and base height. */
   readonly cx: number;
   readonly cz: number;
   readonly y0: number;
-  /** Half extents after the moulding tolerance. */
+  /** Half extents of the body after the moulding tolerance (and a reveal, on a seam). */
   readonly hx: number;
   readonly hz: number;
+  /** Centre of the stud grid of the piece; the body may sit a hair off it beside a reveal. */
+  readonly sx: number;
+  readonly sz: number;
+  /** Brick title, or null for a structural brick and for a plate. */
   readonly title: string | null;
-  readonly hook: string | null;
+  /** Text on the label faces: the brick title, or the era name on a plate. */
+  readonly label: string | null;
   /** Exposed side faces that carry the label. */
   readonly faces: readonly FaceKey[];
   /** Label faces that the level above overhangs: their type sits lower, clear of it. */
@@ -54,16 +60,24 @@ export interface Piece {
   /** Outward axis the brick slides along, or null if it never leaves the layer. */
   readonly dir: FaceKey | null;
   readonly slideDist: number;
+  /** Colour slot inside the era's palette (labelled and structural bricks count apart). */
+  readonly tint: number;
   /** Per stud (row-major, z then x): 1 when the level above sits on it. */
   readonly covered: Uint8Array;
 }
 
 export interface Slab {
   readonly index: number;
-  readonly era: number;
+  /** Vertical tier of the blueprint this slab belongs to. */
+  readonly level: number;
+  /** Eras that stand on this slab: one, or two side by side on a shared level. */
+  readonly eras: readonly number[];
   readonly kind: "plate" | "brick";
   readonly y0: number;
   readonly h: number;
+  /** Centre of the slab's footprint: an exploded view spreads its pieces away from it. */
+  readonly cx: number;
+  readonly cz: number;
   readonly pieces: number[];
 }
 
@@ -72,10 +86,8 @@ export interface EraInfo {
   readonly id: string;
   readonly title: string;
   readonly range: string;
-  readonly hook: string;
   readonly months: number;
-  readonly color: string;
-  readonly token: string | null;
+  readonly level: number;
 }
 
 export interface ModelReport {
@@ -87,17 +99,22 @@ export interface ModelReport {
   readonly studs: number;
   readonly labelled: number;
   readonly sliding: number;
+  readonly levels: number;
+  /** Per build plate: studs of the level below it stands on, out of its own. */
+  readonly plateSupport: Record<string, string>;
 }
 
 export interface Model {
   readonly pieces: Piece[];
   readonly slabs: Slab[];
   readonly eras: EraInfo[];
+  /** Number of landing groups. */
+  readonly groups: number;
   /** Top of the seated sculpture, studs included. */
   readonly height: number;
   /**
-   * Silhouette for camera framing: (height, radius) rings that bound every level,
-   * so the fit hugs the stepped shape instead of one loose sphere.
+   * Silhouette for camera framing: per slab a (height, radius) ring at its base and at
+   * its top, so the fit hugs the stepped shape instead of one loose sphere.
    */
   readonly profile: readonly (readonly [number, number])[];
   readonly report: ModelReport;
@@ -107,7 +124,7 @@ const slug = (s: string) =>
   s
     .toLowerCase()
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
 
@@ -118,6 +135,7 @@ interface Draft {
   id: string;
   era: number;
   slab: number;
+  group: number;
   order: number;
   kind: "plate" | "brick";
   gx: number;
@@ -126,7 +144,13 @@ interface Draft {
   d: number;
   h: number;
   y0: number;
+  tint: number;
   spec: BrickSpec | null;
+}
+
+interface PlacedEra {
+  readonly index: number;
+  readonly bp: EraBlueprint;
 }
 
 export function buildModel(): Model {
@@ -134,59 +158,83 @@ export function buildModel(): Model {
   const drafts: Draft[] = [];
   const slabs: Slab[] = [];
   const eras: EraInfo[] = [];
-  let y = 0;
+  const placed: PlacedEra[] = [];
 
-  TIMELINE_ERAS.forEach((era, eraIdx) => {
-    const bp: EraBlueprint | undefined = ERA_BLUEPRINTS.find((b) => b.id === era.id);
+  TIMELINE_ERAS.forEach((era, index) => {
+    const bp = ERA_BLUEPRINTS.find((b) => b.id === era.id);
     if (!bp) {
       errors.push(`NO_BLUEPRINT ${era.id}`);
       return;
     }
-    const [ox, oz] = bp.origin;
     const [sw, sd] = bp.size;
     if (sw * sd !== bp.months) errors.push(`MONTHS ${bp.id}: ${sw}×${sd} is not ${bp.months} studs`);
-    eras.push({
-      index: eraIdx,
-      id: bp.id,
-      title: era.title,
-      range: era.range,
-      hook: bp.hook,
-      months: bp.months,
-      color: bp.color,
-      token: bp.token ?? null,
-    });
-
-    const plateSlab = slabs.length;
-    slabs.push({ index: plateSlab, era: eraIdx, kind: "plate", y0: y, h: PLATE_HEIGHT, pieces: [] });
-    drafts.push({
-      id: `${bp.id}/plate`, era: eraIdx, slab: plateSlab, order: 0, kind: "plate",
-      gx: ox, gz: oz, w: sw, d: sd, h: PLATE_HEIGHT, y0: y, spec: null,
-    });
-    y += PLATE_HEIGHT;
-
-    bp.layers.forEach((layer, li) => {
-      const slab = slabs.length;
-      slabs.push({ index: slab, era: eraIdx, kind: "brick", y0: y, h: BRICK_HEIGHT, pieces: [] });
-      layer.forEach((spec, bi) => {
-        if (spec.x < 0 || spec.z < 0 || spec.x + spec.w > sw || spec.z + spec.d > sd) {
-          errors.push(`OUT_OF_PLATE ${bp.id} layer ${li + 1} brick ${bi}`);
-        }
-        const lo = Math.min(spec.w, spec.d);
-        const hi = Math.max(spec.w, spec.d);
-        if (!STANDARD_SIZES.some(([a, b]) => a === lo && b === hi)) {
-          errors.push(`NON_STANDARD ${bp.id} layer ${li + 1} brick ${bi}: ${spec.w}×${spec.d}`);
-        }
-        drafts.push({
-          id: `${bp.id}/${spec.title ? slug(spec.title) : `l${li + 1}-b${bi + 1}`}`,
-          era: eraIdx, slab, order: bi, kind: "brick",
-          gx: ox + spec.x, gz: oz + spec.z, w: spec.w, d: spec.d, h: BRICK_HEIGHT, y0: y, spec,
-        });
-      });
-      y += BRICK_HEIGHT;
-    });
+    eras.push({ index, id: bp.id, title: era.title, range: era.range, months: bp.months, level: bp.level });
+    placed.push({ index, bp });
   });
 
-  // Occupancy per level: which piece owns each stud cell.
+  // Eras with the same level stand side by side: they share one plate slab and one
+  // slab per brick layer, and land one after the other in chronological order.
+  const levelIds = [...new Set(placed.map((e) => e.bp.level))].sort((a, b) => a - b);
+  let y = 0;
+  let group = 0;
+  /** Per landing group: the drafts it holds, to number them inside the group. */
+  const slabOf = new Map<string, number>();
+  for (const level of levelIds) {
+    const here = placed.filter((e) => e.bp.level === level);
+    const layers = here[0].bp.layers.length;
+    if (here.some((e) => e.bp.layers.length !== layers)) errors.push(`LEVEL_LAYERS level ${level}`);
+    const eraList = here.map((e) => e.index);
+    const xs = here.flatMap((e) => [e.bp.origin[0], e.bp.origin[0] + e.bp.size[0]]);
+    const zs = here.flatMap((e) => [e.bp.origin[1], e.bp.origin[1] + e.bp.size[1]]);
+    const cx = ((Math.min(...xs) + Math.max(...xs)) / 2 - GRID_X / 2) * STUD_PITCH;
+    const cz = ((Math.min(...zs) + Math.max(...zs)) / 2 - GRID_Z / 2) * STUD_PITCH;
+
+    slabOf.set(`${level}:plate`, slabs.length);
+    slabs.push({ index: slabs.length, level, eras: eraList, kind: "plate", y0: y, h: PLATE_HEIGHT, cx, cz, pieces: [] });
+    for (let li = 0; li < layers; li++) {
+      slabOf.set(`${level}:${li}`, slabs.length);
+      slabs.push({
+        index: slabs.length, level, eras: eraList, kind: "brick",
+        y0: y + PLATE_HEIGHT + li * BRICK_HEIGHT, h: BRICK_HEIGHT, cx, cz, pieces: [],
+      });
+    }
+
+    for (const { index: eraIdx, bp } of here) {
+      const [ox, oz] = bp.origin;
+      const [sw, sd] = bp.size;
+      drafts.push({
+        id: `${bp.id}/plate`, era: eraIdx, slab: slabOf.get(`${level}:plate`)!, group: group++, order: 0,
+        kind: "plate", gx: ox, gz: oz, w: sw, d: sd, h: PLATE_HEIGHT, y0: y, tint: 0, spec: null,
+      });
+      bp.layers.forEach((layer, li) => {
+        let labelled = 0;
+        layer.forEach((spec, bi) => {
+          if (spec.x < 0 || spec.z < 0 || spec.x + spec.w > sw || spec.z + spec.d > sd) {
+            errors.push(`OUT_OF_PLATE ${bp.id} layer ${li + 1} brick ${bi}`);
+          }
+          const lo = Math.min(spec.w, spec.d);
+          const hi = Math.max(spec.w, spec.d);
+          if (!STANDARD_SIZES.some(([a, b]) => a === lo && b === hi)) {
+            errors.push(`NON_STANDARD ${bp.id} layer ${li + 1} brick ${bi}: ${spec.w}×${spec.d}`);
+          }
+          drafts.push({
+            id: `${bp.id}/${spec.title ? slug(spec.title) : `l${li + 1}-b${bi + 1}`}`,
+            era: eraIdx, slab: slabOf.get(`${level}:${li}`)!, group, order: bi, kind: "brick",
+            gx: ox + spec.x, gz: oz + spec.z, w: spec.w, d: spec.d, h: BRICK_HEIGHT,
+            y0: y + PLATE_HEIGHT + li * BRICK_HEIGHT,
+            // Labelled bricks step through the era's label colours; structural ones
+            // quilt between its filler colours.
+            tint: spec.title ? labelled++ + li : (spec.x >> 1) + (spec.z >> 1) + li,
+            spec,
+          });
+        });
+        group++;
+      });
+    }
+    y += PLATE_HEIGHT + layers * BRICK_HEIGHT;
+  }
+
+  // Occupancy per slab: which piece owns each stud cell.
   const grids = slabs.map(() => new Int16Array(GRID_X * GRID_Z).fill(-1));
   drafts.forEach((p, index) => {
     slabs[p.slab].pieces.push(index);
@@ -204,15 +252,20 @@ export function buildModel(): Model {
     }
   });
 
-  // Every brick layer fills its plate exactly; every piece stands on studs below it.
+  // Every era fills its plate exactly on each of its slabs.
   let studs = 0;
   slabs.forEach((slab, s) => {
-    const cells = grids[s].reduce((n, v) => n + (v >= 0 ? 1 : 0), 0);
-    studs += cells;
-    if (cells !== eras[slab.era].months) {
-      errors.push(`LAYER_NOT_FULL ${eras[slab.era].id} level ${s}: ${cells}/${eras[slab.era].months}`);
+    for (const eraIdx of slab.eras) {
+      const cells = grids[s].reduce((n, v) => n + (v >= 0 && drafts[v].era === eraIdx ? 1 : 0), 0);
+      studs += cells;
+      if (cells !== eras[eraIdx].months) {
+        errors.push(`LAYER_NOT_FULL ${eras[eraIdx].id} slab ${s}: ${cells}/${eras[eraIdx].months}`);
+      }
     }
   });
+
+  // Every piece stands on studs of the slab below it.
+  const plateSupport: Record<string, string> = {};
   drafts.forEach((p) => {
     if (p.slab === 0) return;
     const below = grids[p.slab - 1];
@@ -222,11 +275,49 @@ export function buildModel(): Model {
     }
     // A brick rests on studs under its whole footprint; a plate may bridge an overhang.
     if (p.kind === "brick" && supported !== p.w * p.d) errors.push(`FLOATING ${p.id}`);
-    if (p.kind === "plate" && supported < 2) errors.push(`UNSUPPORTED ${p.id}`);
+    if (p.kind === "plate") {
+      plateSupport[p.id] = `${supported}/${p.w * p.d}`;
+      if (supported < 2) errors.push(`UNSUPPORTED ${p.id}`);
+    }
   });
 
-  /** True when nothing in the same level stands between the piece and the grid edge. */
+  /**
+   * Sides of an era's footprint that touch another era of the same level. Nothing of
+   * the era slides or is labelled across such a seam, and its faces there step back
+   * for the reveal.
+   */
+  const seams = new Map<number, Set<FaceKey>>();
+  for (const a of placed) {
+    const sides = new Set<FaceKey>();
+    const [ax, az] = a.bp.origin;
+    const [aw, ad] = a.bp.size;
+    for (const b of placed) {
+      if (b === a || b.bp.level !== a.bp.level) continue;
+      const [bx, bz] = b.bp.origin;
+      const [bw, bd] = b.bp.size;
+      const overlapX = ax < bx + bw && bx < ax + aw;
+      const overlapZ = az < bz + bd && bz < az + ad;
+      if (overlapX && overlapZ) errors.push(`ERA_OVERLAP ${a.bp.id} ${b.bp.id}`);
+      if (overlapX && bz + bd <= az) sides.add("-z");
+      if (overlapX && bz >= az + ad) sides.add("+z");
+      if (overlapZ && bx + bw <= ax) sides.add("-x");
+      if (overlapZ && bx >= ax + aw) sides.add("+x");
+    }
+    seams.set(a.index, sides);
+  }
+  const bpOf = (eraIdx: number) => placed.find((e) => e.index === eraIdx)!.bp;
+  /** True when the piece lies on the edge of its era's footprint on that side. */
+  const onEraEdge = (p: Draft, key: FaceKey): boolean => {
+    const bp = bpOf(p.era);
+    if (key === "-z") return p.gz === bp.origin[1];
+    if (key === "+z") return p.gz + p.d === bp.origin[1] + bp.size[1];
+    if (key === "-x") return p.gx === bp.origin[0];
+    return p.gx + p.w === bp.origin[0] + bp.size[0];
+  };
+
+  /** True when the piece may leave its slab that way: no seam, and nothing in between. */
   const sweepFree = (p: Draft, key: FaceKey): boolean => {
+    if (seams.get(p.era)?.has(key)) return false;
     const dir = FACE_DIRS[key];
     const grid = grids[p.slab];
     if (dir.x !== 0) {
@@ -251,10 +342,16 @@ export function buildModel(): Model {
         else errors.push(`LABEL_FACE_BLOCKED ${p.id} ${key}`);
       }
       dir = faces[0] ?? FACE_KEYS.find((key) => sweepFree(p, key)) ?? null;
+    } else {
+      // A plate never slides; its name goes on the faces nothing stands against.
+      for (const key of bpOf(p.era).plateFaces) {
+        if (sweepFree(p, key)) faces.push(key);
+        else errors.push(`PLATE_FACE_BLOCKED ${p.id} ${key}`);
+      }
     }
     const extent = dir ? (FACE_DIRS[dir].x !== 0 ? p.w : p.d) * STUD_PITCH : 0;
     const above = grids[p.slab + 1];
-    // A label face is overhung when the level above reaches out past it.
+    // A label face is overhung when the slab above reaches out past it.
     const overhung = faces.filter((key) => {
       if (!above) return false;
       const d = FACE_DIRS[key];
@@ -272,11 +369,16 @@ export function buildModel(): Model {
         for (let i = 0; i < p.w; i++) covered[j * p.w + i] = above[cell(p.gx + i, p.gz + j)] >= 0 ? 1 : 0;
       }
     }
+    // Each side gives up the moulding tolerance, or half the reveal on a seam.
+    const inset = (key: FaceKey) => (seams.get(p.era)?.has(key) && onEraEdge(p, key) ? REVEAL_GAP / 2 : TOL);
+    const sx = (p.gx + p.w / 2 - GRID_X / 2) * STUD_PITCH;
+    const sz = (p.gz + p.d / 2 - GRID_Z / 2) * STUD_PITCH;
     return {
       index,
       id: p.id,
       era: p.era,
       slab: p.slab,
+      group: p.group,
       order: p.order,
       kind: p.kind,
       gx: p.gx,
@@ -284,17 +386,20 @@ export function buildModel(): Model {
       w: p.w,
       d: p.d,
       h: p.h,
-      cx: (p.gx + p.w / 2 - GRID_X / 2) * STUD_PITCH,
-      cz: (p.gz + p.d / 2 - GRID_Z / 2) * STUD_PITCH,
+      cx: sx + (inset("-x") - inset("+x")) / 2,
+      cz: sz + (inset("-z") - inset("+z")) / 2,
       y0: p.y0,
-      hx: (p.w * STUD_PITCH) / 2 - TOL,
-      hz: (p.d * STUD_PITCH) / 2 - TOL,
+      hx: (p.w * STUD_PITCH - inset("-x") - inset("+x")) / 2,
+      hz: (p.d * STUD_PITCH - inset("-z") - inset("+z")) / 2,
+      sx,
+      sz,
       title: spec?.title ?? null,
-      hook: spec?.hook ?? null,
+      label: p.kind === "plate" ? eras[p.era].title : (spec?.title ?? null),
       faces,
       overhung,
       dir,
       slideDist: dir ? Math.min(1.75, Math.max(1.0, extent * 0.62)) : 0,
+      tint: p.tint,
       covered,
     };
   });
@@ -310,14 +415,14 @@ export function buildModel(): Model {
     pieces,
     slabs,
     eras,
+    groups: group,
     height: y + STUD_HEIGHT,
     profile: slabs.flatMap((slab) => {
-      // Farthest footprint corner of the level from the sculpture's axis.
+      // Farthest footprint corner of the slab from the sculpture's axis.
       const r = Math.max(
         ...slab.pieces.map((i) => Math.hypot(Math.abs(pieces[i].cx) + pieces[i].hx, Math.abs(pieces[i].cz) + pieces[i].hz)),
       );
-      const y0 = pieces[slab.pieces[0]].y0;
-      return [[y0, r], [y0 + slab.h + STUD_HEIGHT, r]] as const;
+      return [[slab.y0, r], [slab.y0 + slab.h + STUD_HEIGHT, r]] as const;
     }),
     report: {
       ok: errors.length === 0,
@@ -328,6 +433,8 @@ export function buildModel(): Model {
       studs,
       labelled: bricks.filter((p) => p.title).length,
       sliding: bricks.filter((p) => p.dir).length,
+      levels: levelIds.length,
+      plateSupport,
     },
   };
 }

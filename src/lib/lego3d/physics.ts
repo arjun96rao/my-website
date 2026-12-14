@@ -2,16 +2,30 @@
  * Renderer-independent motion core.
  *
  * Landing: every piece falls fast, decelerates to a stop just above the studs it will
- * engage, then seats with a short second click and a hair of rebound. Levels land
- * bottom → top, bricks of one level a few hundredths apart.
+ * engage, then seats with a short second click and a hair of rebound. Landing groups
+ * follow the timeline bottom → top (on the shared level Cerner lands first, then the
+ * COVID transition behind it), bricks of one group a few hundredths apart.
  *
  * Inspecting: a brick never moves sideways while studs are engaged. The gaps below
- * and above its level open first, the slide is gated on real clearance, and the way
+ * and above its slab open first, the slide is gated on real clearance, and the way
  * back runs strictly in reverse (slide home, then seat). A brick boxed in on every
  * side cannot slide, so it rises a little inside the opened gaps instead.
+ *
+ * Exploding obeys the same rule at full scale: every gap opens past the stud
+ * clearance, only then do the pieces spread away from the centre of their slab, and
+ * the way back slides everything home before the gaps close.
+ *
+ * Re-seating is mapped to distance, not to time: a closing gap approaches briskly,
+ * slows right above the studs to line up, then accelerates onto them and gives a hair
+ * of rebound. It can turn round at any point.
  */
 import {
-  HOVER_GHOST,
+  BURST_RISE,
+  BURST_TIME,
+  EXPLODE_CASCADE,
+  EXPLODE_GAP,
+  EXPLODE_SPREAD,
+  EXPLODE_SPREAD_TIME,
   INTRO_BRICK_STAGGER,
   INTRO_DROP,
   INTRO_FALL,
@@ -23,9 +37,17 @@ import {
   INTRO_REBOUND_TIME,
   INTRO_SEAT,
   LIFT,
-  LIFT_CLOSE_TIME,
   LIFT_OPEN_TIME,
+  PLATE_NAME_DIM,
   POP_LIFT,
+  SEAT_ALIGN_SPEED,
+  SEAT_APPROACH_GAP,
+  SEAT_APPROACH_SPEED,
+  SEAT_BRAKE,
+  SEAT_CLICK_SPEED,
+  SEAT_RAMP,
+  SEAT_REBOUND,
+  SEAT_REBOUND_TIME,
   SLIDE_GATE,
   SLIDE_TIME,
   STUD_CLEARANCE,
@@ -37,21 +59,33 @@ import type { Ray } from "./types";
 export interface CoreState {
   /** Inspected piece (hovered or pinned), or -1. */
   active: number;
-  /** Era lit by the scrubber or a tap; the others ghost. -1 shows every era solid. */
+  /** Era lit by the scrubber or a tap. -1 is the full-stack base view. */
   focusEra: number;
-  /** Era of the hovered brick: the others recede a little. -1 when nothing is hovered. */
+  /** Era of the hovered brick; it takes the focus while the hover lasts. -1 when nothing is hovered. */
   hoverEra: number;
-  /** Per level: gap below it, and the accumulated lift of the level. */
+  /** Target of the holdable exploded view. */
+  exploded: boolean;
+  /** Per slab: gap below it, and the accumulated lift of the slab. */
   readonly gap: Float32Array;
   readonly slabLift: Float32Array;
   /** Per piece. `slide` is the 0..1 progress of the slide-out (or of the pop, with no free axis). */
   readonly slide: Float32Array;
+  /** 0..1 progress of the exploded spread. */
+  spread: number;
+  /** 0..1 share of the full exploded rise, beyond what an inspection lifts (for the camera fit). */
+  rise: number;
+  /** Per piece: highlight of the inspected brick (and the flash of a landing). */
   readonly glow: Float32Array;
-  readonly dim: Float32Array;
+  /** Per piece: 1 while its era is the one in focus. */
+  readonly focus: Float32Array;
+  /** Per piece: opacity of its face label (brick title or era name). */
+  readonly textOp: Float32Array;
   readonly off: Float32Array;
   readonly visible: Uint8Array;
   /** Seconds into the landing, or -1 when it is not playing. */
   introT: number;
+  /** Seconds into the lift-off that precedes a rebuild, or -1. */
+  burstT: number;
   /** Frames in which a piece was off-axis with less than the hard stud clearance. */
   violations: number;
   minClearWhileSliding: number;
@@ -63,11 +97,16 @@ export interface Core {
   step(dt: number): boolean;
   startIntro(): void;
   endIntro(): void;
+  /** Lifts the sculpture off the stage, then lands it again from scratch. */
+  rebuild(animate: boolean): void;
+  /** Runs the motion to rest at once (reduced motion). */
+  settle(): void;
 }
 
 const clamp01 = (t: number) => (t < 0 ? 0 : t > 1 ? 1 : t);
 const easeOutCubic = (t: number) => 1 - (1 - clamp01(t)) ** 3;
 const easeInQuad = (t: number) => clamp01(t) ** 2;
+const easeInCubic = (t: number) => clamp01(t) ** 3;
 
 /** Critically damped smoothing: starts gently, lands gently, never overshoots. */
 function smoothDamp(cur: number, target: number, vel: Float32Array, i: number, time: number, dt: number): number {
@@ -85,6 +124,21 @@ function smoothDamp(cur: number, target: number, vel: Float32Array, i: number, t
   return out;
 }
 
+/**
+ * Closing speed of a gap at a given height above the seat: brisk on the approach,
+ * braking into a slow line-up just above the studs, then a constant-acceleration
+ * push onto them.
+ */
+export function seatSpeed(gap: number): number {
+  if (gap > SEAT_APPROACH_GAP) {
+    const t = clamp01((gap - SEAT_APPROACH_GAP) / SEAT_BRAKE);
+    return SEAT_ALIGN_SPEED + (SEAT_APPROACH_SPEED - SEAT_ALIGN_SPEED) * t * t * (3 - 2 * t);
+  }
+  if (gap > STUD_HEIGHT) return SEAT_ALIGN_SPEED;
+  const t = 1 - gap / STUD_HEIGHT;
+  return Math.sqrt(SEAT_ALIGN_SPEED ** 2 + (SEAT_CLICK_SPEED ** 2 - SEAT_ALIGN_SPEED ** 2) * t);
+}
+
 export function createCore(model: Model): Core {
   const n = model.pieces.length;
   const levels = model.slabs.length;
@@ -92,41 +146,83 @@ export function createCore(model: Model): Core {
     active: -1,
     focusEra: -1,
     hoverEra: -1,
+    exploded: false,
     gap: new Float32Array(levels),
     slabLift: new Float32Array(levels),
     slide: new Float32Array(n),
+    spread: 0,
+    rise: 0,
     glow: new Float32Array(n),
-    dim: new Float32Array(n),
+    focus: new Float32Array(n),
+    textOp: new Float32Array(n).fill(1),
     off: new Float32Array(n * 3),
     visible: new Uint8Array(n).fill(1),
     introT: -1,
+    burstT: -1,
     violations: 0,
     minClearWhileSliding: Number.POSITIVE_INFINITY,
   };
+  /** Per gap: its true height, the smoothing velocity of an opening, and the seat rebound clock. */
+  const seat = new Float32Array(levels);
   const velGap = new Float32Array(levels);
+  const closeT = new Float32Array(levels);
+  const rebound = new Float32Array(levels).fill(-1);
   const velSlide = new Float32Array(n);
+  const velSpread = new Float32Array(1);
   const want = new Uint8Array(levels + 1);
   const introY = new Float32Array(n);
   const flash = new Float32Array(n);
   const seated = new Uint8Array(n).fill(1);
+  /** Seconds since an exploded view began to collapse, or -1: its gaps close bottom → top. */
+  let cascadeT = -1;
+  let wasExploded = false;
 
-  // Landing schedule: levels bottom → top, bricks of a level slightly apart.
+  // Where each piece goes in an exploded view: away from the centre of its slab.
+  const spreadX = new Float32Array(n);
+  const spreadZ = new Float32Array(n);
+  for (const p of model.pieces) {
+    const slab = model.slabs[p.slab];
+    spreadX[p.index] = (p.cx - slab.cx) * EXPLODE_SPREAD;
+    spreadZ[p.index] = (p.cz - slab.cz) * EXPLODE_SPREAD;
+  }
+
+  // Landing schedule: groups follow the timeline, bricks of a group slightly apart.
   const delay = new Float32Array(n);
+  const groupSize = new Uint16Array(model.groups);
+  for (const p of model.pieces) groupSize[p.group]++;
   let introDur = 0;
   for (const p of model.pieces) {
-    const count = model.slabs[p.slab].pieces.length;
+    const count = groupSize[p.group];
     const stagger = count > 1 ? Math.min(INTRO_BRICK_STAGGER, INTRO_LEVEL_SPREAD / (count - 1)) : 0;
-    delay[p.index] = p.slab * INTRO_LEVEL_STAGGER + p.order * stagger;
+    delay[p.index] = p.group * INTRO_LEVEL_STAGGER + p.order * stagger;
     introDur = Math.max(introDur, delay[p.index] + INTRO_FALL + INTRO_HOLD + INTRO_SEAT + INTRO_REBOUND_TIME);
+  }
+
+  /** Seats everything on the grid at once: no gap, no slide, no spread. */
+  function resetMotion() {
+    state.exploded = false;
+    wasExploded = false;
+    cascadeT = -1;
+    state.spread = 0;
+    state.rise = 0;
+    velSpread[0] = 0;
+    seat.fill(0);
+    velGap.fill(0);
+    closeT.fill(0);
+    rebound.fill(-1);
+    state.gap.fill(0);
+    state.slabLift.fill(0);
+    state.slide.fill(0);
+    velSlide.fill(0);
   }
 
   function startIntro() {
     state.introT = 0;
+    state.burstT = -1;
     state.active = -1;
+    resetMotion();
     for (let k = 0; k < n; k++) {
       state.visible[k] = 0;
-      state.slide[k] = 0;
-      velSlide[k] = 0;
       introY[k] = INTRO_DROP;
       seated[k] = 0;
       flash[k] = 0;
@@ -135,6 +231,7 @@ export function createCore(model: Model): Core {
 
   function endIntro() {
     state.introT = -1;
+    state.burstT = -1;
     for (let k = 0; k < n; k++) {
       state.visible[k] = 1;
       introY[k] = 0;
@@ -142,15 +239,102 @@ export function createCore(model: Model): Core {
     }
   }
 
-  /** A brick needs the gap below its level and the gap above it. */
+  function rebuild(animate: boolean) {
+    state.active = -1;
+    if (animate) {
+      // Straight up: nothing moves sideways, so no stud is ever dragged across another.
+      state.exploded = false;
+      state.introT = -1;
+      state.burstT = 0;
+    } else {
+      resetMotion();
+      endIntro();
+    }
+  }
+
+  /** A brick needs the gap below its slab and the gap above it. */
   const mark = (slab: number) => {
     if (slab > 0) want[slab] = 1;
     if (slab + 1 < levels) want[slab + 1] = 1;
   };
 
+  function stepGaps(dt: number): boolean {
+    let moving = false;
+    const holdOpen = state.exploded || state.spread > 0;
+    if (state.exploded) cascadeT = -1;
+    else if (wasExploded) cascadeT = 0;
+    else if (cascadeT >= 0 && !holdOpen) cascadeT += dt;
+    wasExploded = state.exploded;
+
+    let anyOpen = false;
+    let lift = 0;
+    for (let s = 1; s < levels; s++) {
+      const target = holdOpen ? EXPLODE_GAP : want[s] ? LIFT : 0;
+      const before = seat[s];
+      if (target > before) {
+        closeT[s] = 0;
+        seat[s] = smoothDamp(before, target, velGap, s, LIFT_OPEN_TIME, dt);
+        if (target - seat[s] < 0.0008) {
+          seat[s] = target;
+          velGap[s] = 0;
+        }
+      } else if (target < before) {
+        velGap[s] = 0;
+        if (target > 0) {
+          // Down to an inspection lift: there are no studs to meet yet.
+          seat[s] = Math.max(target, before - SEAT_APPROACH_SPEED * dt);
+          moving = true;
+        } else if (cascadeT >= 0 && cascadeT < (s - 1) * EXPLODE_CASCADE) {
+          // Waiting for its turn in a collapse.
+          moving = true;
+        } else {
+          // Approach, line up, click in. Small steps, so no zone is ever skipped.
+          const steps = Math.max(1, Math.ceil(dt / 0.004));
+          const h = dt / steps;
+          let g = before;
+          for (let i = 0; i < steps && g > 0; i++) {
+            closeT[s] += h;
+            g -= seatSpeed(g) * Math.min(1, 0.12 + closeT[s] / SEAT_RAMP) * h;
+          }
+          if (g <= 0) {
+            g = 0;
+            closeT[s] = 0;
+            rebound[s] = 0;
+          }
+          seat[s] = g;
+        }
+      }
+      if (seat[s] !== before) moving = true;
+      if (seat[s] > 0) anyOpen = true;
+
+      // The click: the studs give a hair and settle. One small half-wave, then rest.
+      let bounce = 0;
+      if (rebound[s] >= 0) {
+        rebound[s] += dt;
+        if (rebound[s] < SEAT_REBOUND_TIME) bounce = SEAT_REBOUND * Math.sin((Math.PI * rebound[s]) / SEAT_REBOUND_TIME);
+        else rebound[s] = -1;
+        moving = true;
+      }
+      state.gap[s] = seat[s] + bounce;
+      lift += state.gap[s];
+      state.slabLift[s] = lift;
+    }
+    if (!anyOpen && !holdOpen) cascadeT = -1;
+    const full = (levels - 1) * EXPLODE_GAP - 2 * LIFT;
+    state.rise = clamp01((lift - 2 * LIFT) / full);
+    return moving;
+  }
+
   function step(dt: number): boolean {
     let moving = false;
+
+    if (state.burstT >= 0) {
+      state.burstT += dt;
+      moving = true;
+      if (state.burstT >= BURST_TIME) startIntro();
+    }
     const intro = state.introT >= 0;
+    const busy = intro || state.burstT >= 0;
 
     if (intro) {
       state.introT += dt;
@@ -186,22 +370,36 @@ export function createCore(model: Model): Core {
     // Which gaps must be open: the inspected brick, and any brick still off its grid.
     want.fill(0);
     const active = state.active >= 0 ? model.pieces[state.active] : null;
-    if (active && active.kind === "brick" && !intro) mark(active.slab);
-    for (let k = 0; k < n; k++) if (state.slide[k] > 0) mark(model.pieces[k].slab);
-
-    let lift = 0;
-    for (let s = 1; s < levels; s++) {
-      const target = want[s] ? LIFT : 0;
-      const before = state.gap[s];
-      state.gap[s] = smoothDamp(before, target, velGap, s, target > before ? LIFT_OPEN_TIME : LIFT_CLOSE_TIME, dt);
-      if (Math.abs(state.gap[s] - target) < 0.0008) {
-        state.gap[s] = target;
-        velGap[s] = 0;
+    const inspecting = active !== null && active.kind === "brick" && !busy && !state.exploded;
+    if (inspecting) mark(active.slab);
+    let sliding = false;
+    for (let k = 0; k < n; k++) {
+      if (state.slide[k] > 0) {
+        mark(model.pieces[k].slab);
+        sliding = true;
       }
-      if (state.gap[s] !== before) moving = true;
-      lift += state.gap[s];
-      state.slabLift[s] = lift;
     }
+
+    if (stepGaps(dt)) moving = true;
+
+    // The spread waits for every gap to clear the studs, and for any slide to come home.
+    let minGap = Number.POSITIVE_INFINITY;
+    for (let s = 1; s < levels; s++) minGap = Math.min(minGap, state.gap[s]);
+    const spreadTarget = state.exploded && !busy && !sliding && minGap >= SLIDE_GATE ? 1 : 0;
+    const spreadBefore = state.spread;
+    state.spread = smoothDamp(spreadBefore, spreadTarget, velSpread, 0, EXPLODE_SPREAD_TIME, dt);
+    if (Math.abs(state.spread - spreadTarget) < 0.002) {
+      state.spread = spreadTarget;
+      velSpread[0] = 0;
+    }
+    if (state.spread !== spreadBefore) moving = true;
+
+    // Lift-off before a rebuild: the higher the slab, the faster it leaves.
+    const burst = state.burstT >= 0 ? easeInCubic(state.burstT / BURST_TIME) : 0;
+
+    // Whoever holds the focus: a hovered brick's era for as long as the hover lasts.
+    const era = state.hoverEra >= 0 ? state.hoverEra : state.focusEra;
+    const fade = 1 - Math.exp(-9 * dt);
 
     for (let k = 0; k < n; k++) {
       const p = model.pieces[k];
@@ -210,7 +408,7 @@ export function createCore(model: Model): Core {
       const clear = Math.min(below, above);
 
       // Phase gate: sideways (or up, for a boxed-in brick) only once the studs are really clear.
-      const target = k === state.active && p.kind === "brick" && !intro && clear >= SLIDE_GATE ? 1 : 0;
+      const target = inspecting && k === state.active && state.spread === 0 && clear >= SLIDE_GATE ? 1 : 0;
       const before = state.slide[k];
       state.slide[k] = smoothDamp(before, target, velSlide, k, SLIDE_TIME, dt);
       if (Math.abs(state.slide[k] - target) < 0.003) {
@@ -221,46 +419,58 @@ export function createCore(model: Model): Core {
 
       const dir = p.dir ? FACE_DIRS[p.dir] : null;
       const horiz = dir ? state.slide[k] * p.slideDist : 0;
-      if (horiz > 1e-5) {
+      const ox = (dir ? dir.x * horiz : 0) + spreadX[k] * state.spread;
+      const oz = (dir ? dir.z * horiz : 0) + spreadZ[k] * state.spread;
+      if (Math.abs(ox) + Math.abs(oz) > 1e-5) {
         if (clear < state.minClearWhileSliding) state.minClearWhileSliding = clear;
         if (clear < STUD_CLEARANCE) state.violations++;
       }
-      // No free axis: a small rise inside the gap above, well short of the level over it.
+      // No free axis: a small rise inside the gap above, well short of the slab over it.
       const pop = dir ? 0 : state.slide[k] * POP_LIFT;
-      state.off[k * 3] = dir ? dir.x * horiz : 0;
-      state.off[k * 3 + 1] = state.slabLift[p.slab] + introY[k] + pop;
-      state.off[k * 3 + 2] = dir ? dir.z * horiz : 0;
+      state.off[k * 3] = ox;
+      state.off[k * 3 + 1] = state.slabLift[p.slab] + introY[k] + pop + burst * (BURST_RISE + p.slab * 1.1);
+      state.off[k * 3 + 2] = oz;
 
-      // Ghost every era but the focused one; while a brick is only hovered the other
-      // eras recede part of the way. An inspected brick is always solid.
-      let dimTarget = 0;
-      if (k !== state.active) {
-        if (state.focusEra >= 0) dimTarget = p.era !== state.focusEra ? 1 : 0;
-        else if (state.hoverEra >= 0 && p.era !== state.hoverEra) dimTarget = HOVER_GHOST;
-      }
-      const dimBefore = state.dim[k];
-      state.dim[k] += (dimTarget - dimBefore) * (1 - Math.exp(-7 * dt));
-      if (Math.abs(state.dim[k] - dimTarget) < 0.004) state.dim[k] = dimTarget;
-      if (state.dim[k] !== dimBefore) moving = true;
+      // Focus speaks through the type: titles of the other eras fade out, their plate
+      // names stay as dim landmarks, and the era in focus lifts a little.
+      const mine = era < 0 || p.era === era;
+      const textTarget = p.kind === "plate" ? (mine ? 1 : PLATE_NAME_DIM) : mine || k === state.active ? 1 : 0;
+      const textBefore = state.textOp[k];
+      state.textOp[k] += (textTarget - textBefore) * fade;
+      if (Math.abs(state.textOp[k] - textTarget) < 0.004) state.textOp[k] = textTarget;
+      if (state.textOp[k] !== textBefore) moving = true;
 
-      // Calm highlight: the inspected brick lifts, its neighbours step back a little.
+      const focusTarget = era >= 0 && p.era === era ? 1 : 0;
+      const focusBefore = state.focus[k];
+      state.focus[k] += (focusTarget - focusBefore) * fade;
+      if (Math.abs(state.focus[k] - focusTarget) < 0.004) state.focus[k] = focusTarget;
+      if (state.focus[k] !== focusBefore) moving = true;
+
+      // Calm highlight for the inspected brick, and a brief one as a piece lands.
       if (flash[k] > 0) {
         flash[k] *= Math.exp(-6.5 * dt);
         if (flash[k] < 0.01) flash[k] = 0;
         moving = true;
       }
-      let glowTarget = 0;
-      if (state.active >= 0) glowTarget = k === state.active ? 1 : -0.5;
-      glowTarget = Math.max(glowTarget, flash[k] * 0.7);
+      const glowTarget = Math.max(k === state.active ? 1 : 0, flash[k] * 0.7);
       const glowBefore = state.glow[k];
-      state.glow[k] += (glowTarget - glowBefore) * (1 - Math.exp(-9 * dt));
+      state.glow[k] += (glowTarget - glowBefore) * fade;
       if (Math.abs(state.glow[k] - glowTarget) < 0.004) state.glow[k] = glowTarget;
       if (state.glow[k] !== glowBefore) moving = true;
     }
     return moving;
   }
 
-  return { state, step, startIntro, endIntro };
+  function settle() {
+    if (state.burstT >= 0) {
+      resetMotion();
+      endIntro();
+    }
+    if (state.introT >= 0) endIntro();
+    for (let i = 0; i < 600 && step(1 / 30); i++);
+  }
+
+  return { state, step, startIntro, endIntro, rebuild, settle };
 }
 
 /**

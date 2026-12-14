@@ -3,42 +3,93 @@ import { TIMELINE_ERAS } from "../data/timeline";
 
 /**
  * Home hero: the interactive 3D LEGO sculpture (one stud is one month).
- * This component only owns the stage markup and its minimal chrome. The model,
+ * This component only owns the stage markup and its minimal chrome: a small glass
+ * control cluster, the settings pop-up and a visually hidden live region. The model,
  * physics and renderers live in `src/lib/lego3d/` and load on the client; WebGL is
  * fetched on demand and a Canvas 2D view takes over where WebGL is unavailable.
  */
-const defaultIndex = TIMELINE_ERAS.length - 1;
 const eraNames = TIMELINE_ERAS.map((era) => era.title).join(", ");
 const stageLabel =
   `Interactive LEGO sculpture of ${TIMELINE_ERAS.length} life eras, one stud per month: ${eraNames}. ` +
   "Drag or use the arrow keys to orbit, scroll or pinch to zoom, tap a brick to inspect it, " +
-  "double-tap to open its era in the timeline, Escape to clear.";
+  "double-tap to open its era in the timeline, Escape to step back.";
 ---
 
-<div id="heroLegoSlot" class="hero-lego" data-active-index={defaultIndex}>
+<div id="heroLegoSlot" class="hero-lego" data-active-index="-1">
   <div class="hero-surface" data-hero-surface tabindex="0" role="application" aria-label={stageLabel}></div>
 
-  <button type="button" class="hero-reset" data-hero-reset aria-label="Reset view" title="Reset view">
-    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-      <path d="M2.5 8a5.5 5.5 0 1 0 1.7-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-      <path d="M2.2 2.2v3h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-    </svg>
-  </button>
+  <div class="hero-controls" role="toolbar" aria-label="Sculpture controls">
+    <button type="button" class="hero-btn hero-btn--reset" data-hero-reset aria-label="Reset view" title="Reset view">
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <circle cx="8" cy="8" r="2.75" fill="none" stroke="currentColor" stroke-width="1.5" />
+        <path d="M8 1.75v2.5M8 11.75v2.5M1.75 8h2.5M11.75 8h2.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+      </svg>
+    </button>
+    <button
+      type="button" class="hero-btn hero-btn--base" data-hero-explode
+      aria-pressed="false" aria-label="Explode view" title="Explode view"
+    >
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <path d="M6 2.25H2.25V6M10 2.25h3.75V6M6 13.75H2.25V10M10 13.75h3.75V10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+        <rect x="6.25" y="6.25" width="3.5" height="3.5" rx="0.6" fill="currentColor" />
+      </svg>
+    </button>
+    <button type="button" class="hero-btn hero-btn--base" data-hero-rebuild aria-label="Rebuild" title="Rebuild">
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <path d="M2.5 8a5.5 5.5 0 1 0 1.7-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+        <path d="M2.2 2.2v3h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </button>
+    <button
+      type="button" class="hero-btn" data-hero-settings
+      aria-haspopup="dialog" aria-expanded="false" aria-controls="heroSettings" aria-label="Settings" title="Settings"
+    >
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <path d="M2 4.5h12M2 11.5h12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+        <circle cx="10.5" cy="4.5" r="1.9" fill="var(--graphite)" stroke="currentColor" stroke-width="1.5" />
+        <circle cx="5.5" cy="11.5" r="1.9" fill="var(--graphite)" stroke="currentColor" stroke-width="1.5" />
+      </svg>
+    </button>
+  </div>
+
+  <div class="hero-panel" id="heroSettings" data-hero-panel role="dialog" aria-label="Sculpture settings" hidden>
+    <button type="button" class="panel-close" data-hero-panel-close aria-label="Close settings">
+      <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+        <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+      </svg>
+    </button>
+    <div class="panel-row" role="radiogroup" aria-labelledby="heroSetTheme">
+      <span class="panel-label" id="heroSetTheme">Theme</span>
+      <span class="seg">
+        <button type="button" role="radio" aria-checked="true" data-setting="theme" data-value="reef">Bioluminescent Reef</button>
+        <button type="button" role="radio" aria-checked="false" data-setting="theme" data-value="tokyo">Tokyo Synth Glass</button>
+      </span>
+    </div>
+    <div class="panel-row" role="radiogroup" aria-labelledby="heroSetTone">
+      <span class="panel-label" id="heroSetTone">Tone</span>
+      <span class="seg">
+        <button type="button" role="radio" aria-checked="true" data-setting="tone" data-value="tonal">Subtle Tonal</button>
+        <button type="button" role="radio" aria-checked="false" data-setting="tone" data-value="multi">Multi-Hue</button>
+      </span>
+    </div>
+    <div class="panel-row" role="radiogroup" aria-labelledby="heroSetRotate">
+      <span class="panel-label" id="heroSetRotate">Auto-Rotate</span>
+      <span class="seg">
+        <button type="button" role="radio" aria-checked="true" data-setting="rotate" data-value="on">On</button>
+        <button type="button" role="radio" aria-checked="false" data-setting="rotate" data-value="off">Off</button>
+      </span>
+    </div>
+  </div>
 
   <p class="hero-hint" aria-hidden="true">
-    <span class="hint-fine">Drag to orbit · Scroll to zoom · Tap a brick</span>
-    <span class="hint-coarse">Drag · Pinch · Tap a brick</span>
+    <span class="hint-fine">Drag to orbit · Scroll to zoom · Double-tap a brick</span>
+    <span class="hint-coarse">Drag · Pinch · Double-tap a brick</span>
   </p>
 
-  <div class="hero-pill" data-hero-pill aria-live="polite">
-    <span class="pill-dot" aria-hidden="true"></span>
-    <span class="pill-head">
-      <strong class="pill-title" data-pill-title></strong>
-      <span class="pill-range" data-pill-range></span>
-    </span>
-    <span class="pill-hook" data-pill-hook></span>
-    <a class="pill-link" data-pill-link href="/timeline/">Timeline <span aria-hidden="true">↗</span></a>
-  </div>
+  {/* Screen readers hear the selected brick's title; nothing is shown. */}
+  <p class="sr-only" data-hero-live aria-live="polite"></p>
+  {/* A double-tap follows this link, so the persistent client router handles it. */}
+  <a class="sr-only" data-hero-link href="/timeline/" tabindex="-1" aria-hidden="true">Timeline</a>
 </div>
 
 <style>
@@ -82,11 +133,37 @@ const stageLabel =
     outline: none;
   }
 
-  .hero-reset {
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  /* Control cluster: small dark-glass icon buttons, top right. */
+  .hero-controls {
     position: absolute;
     top: 10px;
     right: 10px;
     z-index: 3;
+    display: flex;
+    gap: 6px;
+    opacity: 0;
+    transition: opacity 240ms ease;
+  }
+
+  /* Shown once the sculpture is mounted. */
+  .hero-lego[data-state] .hero-controls {
+    opacity: 1;
+  }
+
+  .hero-btn {
     width: 34px;
     height: 34px;
     display: grid;
@@ -94,29 +171,143 @@ const stageLabel =
     padding: 0;
     border: 1px solid var(--line);
     border-radius: var(--radius);
-    background: color-mix(in srgb, var(--graphite) 72%, transparent);
+    background: color-mix(in srgb, var(--graphite) 66%, transparent);
+    -webkit-backdrop-filter: blur(10px) saturate(1.2);
+    backdrop-filter: blur(10px) saturate(1.2);
     color: var(--muted);
     cursor: pointer;
-    opacity: 0;
-    visibility: hidden;
-    transition: opacity 180ms ease, visibility 0s linear 180ms, color 160ms ease, border-color 160ms ease;
+    transition: color 160ms ease, border-color 160ms ease, background-color 160ms ease;
   }
 
-  .hero-lego[data-view-dirty="true"] .hero-reset {
-    opacity: 1;
-    visibility: visible;
-    transition-delay: 0s;
-  }
-
-  .hero-reset:hover {
+  .hero-btn:hover {
     color: var(--text);
     border-color: var(--muted);
+  }
+
+  /* Explode holds: lit while the exploded view is open. Settings is lit while its pop-up is. */
+  .hero-btn[aria-pressed="true"],
+  .hero-btn[aria-expanded="true"] {
+    color: var(--orange-bright);
+    border-color: color-mix(in srgb, var(--orange-bright) 62%, var(--line));
+    background: color-mix(in srgb, var(--orange) 14%, var(--graphite));
+  }
+
+  /* Explode and Rebuild belong to the full-stack base view; Reset to a moved camera. */
+  .hero-btn--base,
+  .hero-btn--reset {
+    display: none;
+  }
+
+  .hero-lego[data-era="-1"] .hero-btn--base,
+  .hero-lego[data-view-dirty="true"] .hero-btn--reset {
+    display: grid;
+  }
+
+  /* Settings pop-up: three toggles, nothing else. */
+  .hero-panel {
+    position: absolute;
+    top: 52px;
+    right: 10px;
+    z-index: 4;
+    width: min(296px, calc(100% - 20px));
+    display: grid;
+    gap: 10px;
+    padding: 12px 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--navy) 78%, transparent);
+    -webkit-backdrop-filter: blur(16px) saturate(1.25);
+    backdrop-filter: blur(16px) saturate(1.25);
+    box-shadow: 0 14px 34px rgba(3, 9, 20, 0.5);
+    color: var(--text);
+    animation: hero-panel-in 160ms ease;
+  }
+
+  .hero-panel[hidden] {
+    display: none;
+  }
+
+  @keyframes hero-panel-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+  }
+
+  .panel-close {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .panel-close:hover {
+    color: var(--text);
+    background: color-mix(in srgb, var(--text) 9%, transparent);
+  }
+
+  .panel-row {
+    display: grid;
+    gap: 6px;
+  }
+
+  .panel-label {
+    font-size: 0.625rem;
+    font-weight: 600;
+    line-height: 1.4;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .seg {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3px;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: calc(var(--radius) - 2px);
+    background: color-mix(in srgb, var(--graphite) 55%, transparent);
+  }
+
+  .seg button {
+    min-height: 30px;
+    padding: 0.3rem 0.4rem;
+    border: 0;
+    border-radius: calc(var(--radius) - 5px);
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.2;
+    cursor: pointer;
+    transition: color 140ms ease, background-color 140ms ease;
+  }
+
+  .seg button:hover {
+    color: var(--text);
+  }
+
+  .seg button[aria-checked="true"] {
+    color: var(--text);
+    background: color-mix(in srgb, var(--text) 13%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 16%, transparent);
   }
 
   .hero-hint {
     position: absolute;
     left: 50%;
-    bottom: 20px;
+    bottom: 16px;
     z-index: 2;
     margin: 0;
     transform: translateX(-50%);
@@ -148,140 +339,34 @@ const stageLabel =
     .hint-coarse {
       display: inline;
     }
-  }
-
-  .hero-pill {
-    position: absolute;
-    left: 12px;
-    right: 12px;
-    bottom: 10px;
-    z-index: 3;
-    display: flex;
-    align-items: center;
-    gap: 0.65rem;
-    width: fit-content;
-    max-width: min(780px, calc(100% - 24px));
-    margin-inline: auto;
-    padding: 0.4rem 0.45rem 0.4rem 0.8rem;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: color-mix(in srgb, var(--graphite) 80%, transparent);
-    -webkit-backdrop-filter: blur(12px) saturate(1.2);
-    backdrop-filter: blur(12px) saturate(1.2);
-    color: var(--text);
-    font-size: 0.8125rem;
-    line-height: 1.35;
-    opacity: 0;
-    visibility: hidden;
-    transform: translateY(6px);
-    transition: opacity 180ms ease, transform 180ms ease, visibility 0s linear 180ms;
-  }
-
-  .hero-pill.is-open {
-    opacity: 1;
-    visibility: visible;
-    transform: translateY(0);
-    transition-delay: 0s;
-  }
-
-  .pill-dot {
-    flex: none;
-    width: 8px;
-    height: 8px;
-    border-radius: 2px;
-    background: var(--era-color, var(--orange));
-  }
-
-  .pill-head {
-    flex: none;
-    display: inline-flex;
-    align-items: baseline;
-    gap: 0.5rem;
-    white-space: nowrap;
-  }
-
-  .pill-title {
-    font-weight: 600;
-  }
-
-  .pill-title[data-kind="era"] {
-    letter-spacing: 0.08em;
-  }
-
-  .pill-range {
-    color: var(--muted);
-    font-variant-numeric: tabular-nums;
-  }
-
-  /* One line when it fits, two when the stage is narrow. */
-  .pill-hook {
-    flex: 1 1 auto;
-    min-width: 0;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    overflow: hidden;
-    color: var(--muted);
-  }
-
-  .pill-link {
-    flex: none;
-    padding: 0.3rem 0.6rem;
-    border-radius: calc(var(--radius) - 4px);
-    color: var(--orange-bright);
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-decoration: none;
-    white-space: nowrap;
-    transition: background-color 160ms ease;
-  }
-
-  .pill-link:hover {
-    background: color-mix(in srgb, var(--orange) 18%, transparent);
+    /* Finger-sized targets. */
+    .hero-btn {
+      width: 40px;
+      height: 40px;
+    }
+    .hero-panel {
+      top: 58px;
+    }
+    .seg button {
+      min-height: 36px;
+    }
   }
 
   @media (max-width: 640px) {
     .hero-hint {
-      letter-spacing: 0.12em;
-    }
-
-    .hero-pill {
-      display: grid;
-      grid-template-columns: auto minmax(0, 1fr) auto;
-      grid-template-areas:
-        "dot head link"
-        "hook hook hook";
-      row-gap: 0.15rem;
-      width: auto;
-      padding: 0.35rem 0.4rem 0.5rem 0.75rem;
-    }
-
-    .pill-dot {
-      grid-area: dot;
-    }
-
-    .pill-head {
-      grid-area: head;
-      min-width: 0;
-      overflow: hidden;
-    }
-
-    .pill-link {
-      grid-area: link;
-    }
-
-    .pill-hook {
-      grid-area: hook;
-      padding-right: 0.35rem;
+      letter-spacing: 0.1em;
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .hero-reset,
+    .hero-controls,
+    .hero-btn,
     .hero-hint,
-    .hero-pill {
+    .seg button {
       transition: none;
+    }
+    .hero-panel {
+      animation: none;
     }
   }
 </style>

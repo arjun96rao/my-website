@@ -1,15 +1,16 @@
 /**
- * Canvas 2D fallback for browsers without WebGL: the same model, physics and
- * typography drawn as an orthographic (isometric-style) picture. It orbits and
- * inspects like the WebGL view, but stays above the horizon because a painter's
- * algorithm cannot show the undersides.
+ * Canvas 2D fallback for browsers without WebGL: the same model, physics, palette
+ * and typography drawn as an orthographic (isometric-style) picture. It orbits,
+ * inspects, explodes and changes theme like the WebGL view, but stays above the
+ * horizon because a painter's algorithm cannot show the undersides.
  */
 import { mix, scale, toCss, type Rgb } from "./color";
 import { STUD_HEIGHT, STUD_PITCH, STUD_RADIUS } from "./constants";
 import type { FaceKey } from "./blueprint";
-import { drawLabel } from "./labels";
+import { drawBrickLabel, drawPlateLabel } from "./labels";
 import type { Model, Piece } from "./model";
 import type { CoreState } from "./physics";
+import { createSorter } from "./sort";
 import type { HeroRenderer, Palette, Ray, ViewState } from "./types";
 import { frameFor } from "./view";
 
@@ -18,6 +19,9 @@ const PITCH_CEIL = 1.3;
 /** Label drawing resolution (pixels per world unit before the face transform). */
 const LABEL_SCALE = 160;
 const LIGHT = [0.2046, 0.7774, 0.5947];
+const WHITE: Rgb = [1, 1, 1];
+/** Glass in two dimensions: each face lets a little of what is behind it through. */
+const FACE_ALPHA = 0.84;
 
 /** Same studio light as the WebGL shader, per face normal. */
 const lightFor = (nx: number, ny: number, nz: number) =>
@@ -48,6 +52,8 @@ export function createCanvas2DRenderer(
   // Projection of the last frame, reused for picking.
   let cy = 1, sy = 0, cp = 1, sp = 0, px = 1, ox = 0, oy = 0, ty = 0;
   let shown: ViewState | null = null;
+  const sorter = createSorter(model);
+  const rgb = (list: Float32Array, k: number): Rgb => [list[k * 3], list[k * 3 + 1], list[k * 3 + 2]];
 
   function resize(w: number, h: number, ratio: number) {
     width = w;
@@ -94,16 +100,6 @@ export function createCanvas2DRenderer(
     return ray;
   }
 
-  /** True when `a` must be painted before `b` (both in one level). */
-  function behind(a: Box, b: Box, vx: number, vz: number): boolean {
-    const e = 1e-4;
-    if (a.x1 <= b.x0 + e) return vx > 0;
-    if (b.x1 <= a.x0 + e) return vx < 0;
-    if (a.z1 <= b.z0 + e) return vz > 0;
-    if (b.z1 <= a.z0 + e) return vz < 0;
-    return false;
-  }
-
   function render(view: ViewState) {
     aim(view);
     shown = { ...view };
@@ -145,12 +141,6 @@ export function createCanvas2DRenderer(
       const p0 = project(o[0], o[1], o[2]);
       const pu = project(o[0] + r[0], o[1], o[2] + r[1]);
       const pv = project(o[0], o[1] - 1, o[2]);
-      // Dark ink turns light as the brick ghosts, exactly as in the WebGL shader.
-      const dim = state.dim[p.index];
-      const toLight = Math.min(1, Math.max(0, (dim - 0.45) / 0.4));
-      const ink = palette.inkDark[p.index]
-        ? mix(palette.inkNavy, palette.inkLight, toLight * toLight * (3 - 2 * toLight))
-        : palette.inkLight;
       c.save();
       c.globalAlpha = alpha;
       c.transform(
@@ -158,11 +148,11 @@ export function createCanvas2DRenderer(
         (pv[0] - p0[0]) / LABEL_SCALE, (pv[1] - p0[1]) / LABEL_SCALE,
         p0[0], p0[1],
       );
-      drawLabel(
-        c, 0, 0, wu * LABEL_SCALE, p.h * LABEL_SCALE,
-        { title: p.title ?? "", sub: model.eras[p.era].title, drop: p.overhung.includes(key) },
-        { title: toCss(ink, 0.95), sub: toCss(ink, 0.62) },
-      );
+      const ink = toCss(rgb(palette.ink, p.index));
+      const w = wu * LABEL_SCALE;
+      const h = p.h * LABEL_SCALE;
+      if (p.kind === "plate") drawPlateLabel(c, 0, 0, w, h, p.label ?? "", ink);
+      else drawBrickLabel(c, 0, 0, w, h, p.label ?? "", p.overhung.includes(key), { title: ink, rule: toCss(rgb(palette.edge, p.index), 0.82) });
       c.restore();
     };
 
@@ -170,12 +160,13 @@ export function createCanvas2DRenderer(
       const p = b.p;
       const k = p.index;
       const glow = state.glow[k];
-      const dim = state.dim[k];
-      const lift = 1 + 0.16 * Math.max(0, glow) + 0.22 * Math.min(0, glow);
-      const body: Rgb = scale(palette.body[k], lift);
-      const edge = mix(palette.edge[k], [1, 1, 1], Math.max(0, glow) * 0.5);
-      const fillAlpha = 1 - 0.8 * dim;
-      const lineAlpha = 0.9 - 0.4 * dim;
+      const focus = state.focus[k];
+      const textOp = state.textOp[k];
+      // The era in focus lifts a little; the inspected brick a little more.
+      const body: Rgb = scale(rgb(palette.body, k), 1 + 0.1 * focus + 0.14 * glow);
+      const edge = mix(rgb(palette.edge, k), WHITE, 0.16 * focus + 0.34 * glow);
+      const fillAlpha = Math.min(1, FACE_ALPHA * (0.4 + 0.6 * palette.quiet[k]) + 0.07 * focus + 0.05 * glow);
+      const lineAlpha = 0.8 + 0.12 * focus + 0.08 * glow;
 
       const xf = vx > 0 ? b.x1 : b.x0;
       const zf = vz > 0 ? b.z1 : b.z0;
@@ -203,7 +194,15 @@ export function createCanvas2DRenderer(
         c.globalAlpha = fillAlpha;
         c.fillStyle = toCss(scale(body, f.shade));
         c.fill();
-        if (f.key && p.title && p.faces.includes(f.key)) drawFaceLabel(b, f.key, 1 - 0.55 * dim);
+        if (f.key && p.label && p.faces.includes(f.key) && textOp > 0.01) {
+          if (p.kind === "brick") {
+            // Frosted text face: cool navy-smoked glass, flush edge to edge.
+            c.globalAlpha = 0.55 * textOp;
+            c.fillStyle = toCss(scale(mix(palette.frost, body, 0.22), 0.66 + 0.4 * f.shade));
+            c.fill();
+          }
+          drawFaceLabel(b, f.key, textOp);
+        }
         path(f.pts);
         c.globalAlpha = lineAlpha;
         c.strokeStyle = toCss(edge);
@@ -214,8 +213,8 @@ export function createCanvas2DRenderer(
       // Studs, far → near. A stud under a seated level is hidden, so skip it.
       const seatedAbove = p.slab + 1 < model.slabs.length && state.gap[p.slab + 1] < 0.02;
       const studs: [number, number, number][] = [];
-      const cx = (b.x0 + b.x1) / 2;
-      const cz = (b.z0 + b.z1) / 2;
+      const cx = p.sx + state.off[k * 3];
+      const cz = p.sz + state.off[k * 3 + 2];
       for (let j = 0; j < p.d; j++) {
         for (let i = 0; i < p.w; i++) {
           if (seatedAbove && p.covered[j * p.w + i]) continue;
@@ -252,24 +251,17 @@ export function createCanvas2DRenderer(
       c.globalAlpha = 1;
     };
 
-    // The camera is always above the horizon, so levels paint bottom → top; inside a
-    // level the boxes are ordered by which one stands behind the other.
-    for (const slab of model.slabs) {
-      const boxes: Box[] = [];
-      for (const k of slab.pieces) {
-        if (!state.visible[k]) continue;
-        const p = model.pieces[k];
-        const x = p.cx + state.off[k * 3];
-        const y = p.y0 + state.off[k * 3 + 1];
-        const z = p.cz + state.off[k * 3 + 2];
-        boxes.push({ p, x0: x - p.hx, x1: x + p.hx, y0: y, y1: y + p.h, z0: z - p.hz, z1: z + p.hz });
-      }
-      const pending = boxes.slice();
-      while (pending.length) {
-        let pick = pending.findIndex((a) => !pending.some((b) => b !== a && behind(b, a, vx, vz)));
-        if (pick < 0) pick = 0;
-        drawPiece(pending.splice(pick, 1)[0]);
-      }
+    // Exact back-to-front order from the planes that separate the piece boxes, as in
+    // the WebGL view; an orthographic camera is simply one that stands very far away.
+    const FAR_AWAY = 1e5;
+    sorter.update(sy * cp * FAR_AWAY, sp * FAR_AWAY, cy * cp * FAR_AWAY, state.off, state.visible);
+    for (let slot = 0; slot < sorter.count; slot++) {
+      const k = sorter.order[slot];
+      const p = model.pieces[k];
+      const x = p.cx + state.off[k * 3];
+      const y = p.y0 + state.off[k * 3 + 1];
+      const z = p.cz + state.off[k * 3 + 2];
+      drawPiece({ p, x0: x - p.hx, x1: x + p.hx, y0: y, y1: y + p.h, z0: z - p.hz, z1: z + p.hz });
     }
   }
 

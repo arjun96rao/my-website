@@ -19,13 +19,13 @@ export function createWebGLRenderer(
   smallAtlas: boolean,
   createScene: SceneFactory,
 ): HeroRenderer {
-  // The loop stops when the scene settles, so the last frame has to survive in the
-  // drawing buffer: Safari otherwise blanks a canvas that is not redrawn.
-  const renderer = new WebGLRenderer({
-    canvas, context, antialias: true, alpha: true, stencil: false, preserveDrawingBuffer: true,
-  });
+  // No preserved drawing buffer: on tile-based mobile GPUs it costs a full copy of
+  // every frame. The controller repaints one frame when the tab or page comes back.
+  const renderer = new WebGLRenderer({ canvas, context, antialias: true, alpha: true, stencil: false });
   renderer.setClearColor(0x000000, 0);
   renderer.shadowMap.enabled = false;
+  // The scene lists its draws back to front itself (see `sort.ts`): keep that order.
+  renderer.sortObjects = false;
 
   const stage = createScene(model, state, palette, {
     maxTextureSize: renderer.capabilities.maxTextureSize,

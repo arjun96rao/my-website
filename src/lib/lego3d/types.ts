@@ -7,9 +7,12 @@ export interface ViewState {
   zoom: number;
   /** Vertical shift of the orbit target, so a zoom can stay on what the pointer is over. */
   pan: number;
-  /** Pixels of the stage kept clear of the sculpture (pill and hint live at the bottom). */
+  /** Pixels of the stage kept clear of the sculpture (the hint lives at the bottom). */
   insetTop: number;
   insetBottom: number;
+  /** 0..1 progress of an exploded view (its rise and its spread): the fit makes room for it. */
+  rise: number;
+  spread: number;
 }
 
 export interface Ray {
@@ -21,15 +24,21 @@ export interface Ray {
   readonly dz: number;
 }
 
-/** Colours resolved once per mount (design tokens first, blueprint values as fallback). */
+/**
+ * Live colours of the sculpture. The per-piece arrays are rewritten in place while a
+ * theme or tone change crossfades, so no renderer ever rebuilds anything for it.
+ */
 export interface Palette {
-  /** Per piece: body colour and the slightly brighter edge of the same hue. */
-  readonly body: Rgb[];
-  readonly edge: Rgb[];
-  /** Per piece: 1 when the label ink is dark (light bricks), 0 when it is light. */
-  readonly inkDark: number[];
-  readonly inkLight: Rgb;
-  readonly inkNavy: Rgb;
+  /** Per piece × 3 (sRGB 0..1): glass body, luminous edge, and the ink of its face label. */
+  readonly body: Float32Array;
+  readonly edge: Float32Array;
+  readonly ink: Float32Array;
+  /** Per piece: opacity multiplier (structural bricks are a little quieter). */
+  readonly quiet: Float32Array;
+  /** Bumped every time the arrays change. */
+  version: number;
+  /** Cool navy behind a title: the frosted text face. */
+  readonly frost: Rgb;
   readonly floor: Rgb;
 }
 

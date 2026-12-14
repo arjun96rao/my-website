@@ -1,5 +1,5 @@
 /** Camera framing shared by the WebGL camera and the Canvas 2D projection. */
-import { FOV_DEG, LIFT } from "./constants";
+import { EXPLODE_GAP, EXPLODE_SPREAD, FOV_DEG, LIFT } from "./constants";
 import type { Model } from "./model";
 import type { ViewState } from "./types";
 
@@ -21,6 +21,8 @@ export interface Frame {
  * Fits the sculpture's silhouette (plus headroom for a lift and a slide-out) into the
  * free part of the stage. The fit depends on the pitch only, never on the yaw, so
  * nothing pumps while the visitor spins the model, and tilting re-frames smoothly.
+ * An exploded view grows the silhouette with its own progress, so the camera backs
+ * away in step with the pieces.
  */
 export function frameFor(width: number, height: number, view: ViewState, model: Pick<Model, "height" | "profile">): Frame {
   const tanV = Math.tan((FOV_DEG * Math.PI) / 360);
@@ -30,16 +32,19 @@ export function frameFor(width: number, height: number, view: ViewState, model: 
   const cp = Math.cos(view.pitch);
   const reach = tanV * free;
   const top = model.profile.length - 1;
+  const wide = 1 + EXPLODE_SPREAD * view.spread;
 
-  let targetY = model.height / 2;
+  let targetY = (model.height + ((top >> 1) * EXPLODE_GAP * view.rise)) / 2;
   let fit = 0;
   for (let pass = 0; pass < 3; pass++) {
     let needTop = 0;
     let needBottom = 0;
     let needSide = 0;
-    model.profile.forEach(([y, r], i) => {
-      // The topmost ring carries the headroom for the layers an inspection lifts.
-      const yy = y + (i === top ? LIFT * 1.25 : 0) - targetY;
+    model.profile.forEach(([y, r0], i) => {
+      // Two rings per slab; an exploded view lifts each slab by the gaps below it. The
+      // topmost ring carries the headroom for the layers an inspection lifts.
+      const r = r0 * wide;
+      const yy = y + (i >> 1) * EXPLODE_GAP * view.rise + (i === top ? LIFT * 1.25 : 0) - targetY;
       for (const h of [r, -r]) {
         // Screen-up offset and depth towards the camera of the ring's near / far point.
         const up = yy * cp - h * sp;

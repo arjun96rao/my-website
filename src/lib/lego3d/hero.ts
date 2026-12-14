@@ -1,20 +1,28 @@
 /**
- * Home hero controller: owns the stage, the on-demand render loop, the orbit / zoom /
- * inspect gestures, the inspect pill and the two-way link with the timeline scrubber.
+ * Home hero controller: owns the stage, the render loop, the orbit / zoom / inspect
+ * gestures, the control cluster with its settings pop-up, and the two-way link with
+ * the timeline scrubber.
  *
- * Idle cost is zero: `requestAnimationFrame` only runs while something moves, and is
- * cancelled outright once the scene has settled. Any pointer, wheel, key, scrubber or
- * resize event wakes it for exactly as long as it is needed.
+ * The loop runs on demand: `requestAnimationFrame` only runs while something moves
+ * and is cancelled outright once the scene has settled. The one thing that keeps it
+ * alive is the slow idle spin, which is held to 30 frames a second and stops with the
+ * tab, with the hero scrolled out of view, with reduced motion and with its toggle.
  */
-import { hexToRgb, luminance, mix, toCss, type Rgb } from "./color";
+import { hexToRgb, mix, type Rgb } from "./color";
 import {
+  AUTO_ROTATE_EASE,
+  AUTO_ROTATE_RESUME_MS,
+  AUTO_ROTATE_SPEED,
   DEFAULT_PITCH,
   DEFAULT_YAW,
   DOUBLE_TAP_MS_MOUSE,
   DOUBLE_TAP_MS_TOUCH,
   DOUBLE_TAP_PX,
+  EXPLODE_GAP,
+  IDLE_FRAME_MS,
   LIFT,
   MAX_DPR,
+  PALETTE_FADE_MS,
   PITCH_MAX,
   PITCH_MIN,
   SLIDE_GATE,
@@ -25,13 +33,15 @@ import {
   ZOOM_MIN,
 } from "./constants";
 import { LABEL_FONT_PROBE } from "./labels";
-import { buildModel, FACE_DIRS, FACE_KEYS, type Model, type Piece } from "./model";
+import { buildModel, FACE_DIRS, FACE_KEYS, type Model } from "./model";
+import { DEFAULT_THEME, DEFAULT_TONE, FILLER_QUIET, pieceColors, THEMES, type PieceColors, type ThemeId, type ToneId } from "./palettes";
 import { createCore, pickPiece } from "./physics";
 import type { HeroRenderer, Palette, ViewState } from "./types";
 import { frameFor, maxPan } from "./view";
 
 /** Typed in `TimelineScrubber.astro`; read loosely here so neither side imports the other. */
 interface ScrubberAdapter {
+  /** -1 is the pre-era zone: the full-stack base view. */
   selectEra(index: number): void;
 }
 
@@ -41,6 +51,8 @@ export interface HeroStats {
   state: "active" | "idle";
   rafActive: boolean;
   framesRendered: number;
+  /** Milliseconds between the last two rendered frames. */
+  frameMs: number;
   drawCalls: number;
   triangles: number;
   dpr: number;
@@ -49,31 +61,56 @@ export interface HeroStats {
   bricks: number;
   plates: number;
   studs: number;
+  levels: number;
+  /** Per build plate: studs of the level below it stands on, out of its own. */
+  plateSupport: Record<string, string>;
   layoutErrors: string[];
-  /** Frames in which a brick was off-axis with less than the hard stud clearance. */
+  /** Frames in which a piece was off-axis with less than the hard stud clearance. */
   physicsViolations: number;
   minClearanceWhileSliding: number | null;
-  gates: { studHeight: number; hardGate: number; slideGate: number; lift: number };
+  gates: { studHeight: number; hardGate: number; slideGate: number; lift: number; explodeGap: number };
   activePiece: string | null;
   selection: "hover" | "tap" | null;
+  /** Era in focus, or -1 for the full-stack base view. */
   focusEra: number;
+  theme: ThemeId;
+  tone: ToneId;
+  autoRotate: boolean;
+  /** True while the idle spin is actually turning the sculpture. */
+  rotating: boolean;
+  exploded: boolean;
+  /** 0..1 progress of the exploded spread. */
+  spread: number;
+  inView: boolean;
+  /** Brick titles currently readable, out of all of them. */
+  titlesShown: number;
+  titles: number;
   orbit: { yaw: number; pitch: number; zoom: number };
   meta: Record<string, string | number>;
 }
 
 export interface HeroApi {
   getStats(): HeroStats;
-  /** Lights one era and ghosts the rest; -1 shows every era solid again. */
+  /** Focuses one era (moving the scrubber with it); -1 returns to the full-stack base view. */
   focusEra(index: number): void;
   /** Pins a piece by id (as a tap would), or clears the selection with null. */
   selectPiece(id: string | null): boolean;
   resetView(): void;
   setOrbit(yawDeg: number, pitchDeg: number, zoom?: number): void;
+  setTheme(theme: ThemeId): void;
+  setTone(tone: ToneId): void;
+  setAutoRotate(on: boolean): void;
+  /** Holds the exploded view open, or collapses it. */
+  setExploded(on: boolean): void;
+  /** Clears the sculpture and lands it again from scratch. */
+  rebuild(): void;
   /** Stage pixel where the piece can currently be picked, or null if it is hidden. */
   locate(id: string): { x: number; y: number } | null;
   pickAt(x: number, y: number): string | null;
   /** Live lift and slide of one piece, to assert lift-then-slide ordering. */
   motionOf(id: string): { slide: number; horizontal: number; lift: number; clearance: number } | null;
+  /** Live opacity of the label on a piece (brick title or era name), or null. */
+  labelOpacity(id: string): number | null;
   pieceIds(): string[];
 }
 
@@ -93,40 +130,24 @@ declare global {
 }
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
-const WHITE: Rgb = [1, 1, 1];
 
-function resolvePalette(slot: HTMLElement, model: Model): Palette {
+/** Live palette: the per-piece colours of one theme and tone, ready to crossfade in place. */
+function createPalette(slot: HTMLElement, model: Model, colors: PieceColors): Palette {
   const css = getComputedStyle(slot);
   const token = (name: string, fallback: string): Rgb => {
     const value = css.getPropertyValue(name).trim();
     return hexToRgb(/^#[0-9a-f]{3,8}$/i.test(value) ? value : fallback);
   };
-  const graphite = token("--graphite", "#1C2B40");
+  const navy = token("--navy", "#0B1B33");
   const line = token("--line", "#2C3E57");
-  const plate = mix(graphite, line, 0.55);
-  const eraColor = model.eras.map((era) => (era.token ? token(era.token, era.color) : hexToRgb(era.color)));
-  const body: Rgb[] = [];
-  const edge: Rgb[] = [];
-  const inkDark: number[] = [];
-  for (const p of model.pieces) {
-    const c = eraColor[p.era];
-    if (p.kind === "plate") {
-      // Dark architectural separator with a hairline in the era's own colour.
-      body.push(plate);
-      edge.push(mix(c, WHITE, 0.1));
-      inkDark.push(0);
-    } else {
-      body.push(c);
-      edge.push(mix(c, WHITE, 0.42));
-      inkDark.push(luminance(c) > 0.27 ? 1 : 0);
-    }
-  }
   return {
-    body,
-    edge,
-    inkDark,
-    inkLight: token("--text", "#E8EEF6"),
-    inkNavy: token("--navy", "#0B1B33"),
+    body: colors.body.slice(),
+    edge: colors.edge.slice(),
+    ink: colors.ink.slice(),
+    quiet: Float32Array.from(model.pieces, (p) => (p.kind === "brick" && !p.title ? FILLER_QUIET : 1)),
+    version: 0,
+    // Cool navy-smoked glass behind a title: the page navy, lifted a touch towards blue.
+    frost: mix(navy, [0.2, 0.33, 0.56], 0.2),
     floor: mix(line, [0.34, 0.58, 0.98], 0.55),
   };
 }
@@ -136,41 +157,58 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   if (!model.report.ok) console.warn("[hero-lego] blueprint problems:", model.report.errors);
   const core = createCore(model);
   const st = core.state;
-  const palette = resolvePalette(slot, model);
+  const settings = { theme: DEFAULT_THEME as ThemeId, tone: DEFAULT_TONE as ToneId, autoRotate: true };
+  const palette = createPalette(slot, model, pieceColors(model, settings.theme, settings.tone));
+  /** A theme or tone change in flight: where the colours came from and where they go. */
+  let fade: { from: PieceColors; to: PieceColors; t0: number } | null = null;
 
   const surfaceEl = slot.querySelector<HTMLElement>("[data-hero-surface]");
   if (!surfaceEl) throw new Error("hero-lego: stage markup missing");
   const surface: HTMLElement = surfaceEl;
-  const pill = slot.querySelector<HTMLElement>("[data-hero-pill]");
-  const pillTitle = slot.querySelector<HTMLElement>("[data-pill-title]");
-  const pillRange = slot.querySelector<HTMLElement>("[data-pill-range]");
-  const pillHook = slot.querySelector<HTMLElement>("[data-pill-hook]");
-  const pillLink = slot.querySelector<HTMLAnchorElement>("[data-pill-link]");
+  const live = slot.querySelector<HTMLElement>("[data-hero-live]");
+  const timelineLink = slot.querySelector<HTMLAnchorElement>("[data-hero-link]");
   const resetBtn = slot.querySelector<HTMLButtonElement>("[data-hero-reset]");
+  const explodeBtn = slot.querySelector<HTMLButtonElement>("[data-hero-explode]");
+  const rebuildBtn = slot.querySelector<HTMLButtonElement>("[data-hero-rebuild]");
+  const settingsBtn = slot.querySelector<HTMLButtonElement>("[data-hero-settings]");
+  const panel = slot.querySelector<HTMLElement>("[data-hero-panel]");
+  const panelClose = slot.querySelector<HTMLButtonElement>("[data-hero-panel-close]");
+  const optionButtons = Array.from(slot.querySelectorAll<HTMLButtonElement>("[data-setting]"));
 
   const controller = new AbortController();
   const { signal } = controller;
   const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
   const reducedMotion = () => motionQuery.matches;
 
-  const view: ViewState = { yaw: DEFAULT_YAW, pitch: DEFAULT_PITCH, zoom: 1, pan: 0, insetTop: 6, insetBottom: 60 };
+  const view: ViewState = {
+    yaw: DEFAULT_YAW, pitch: DEFAULT_PITCH, zoom: 1, pan: 0, insetTop: 8, insetBottom: 44, rise: 0, spread: 0,
+  };
   const cam = {
     yawVel: 0,
     pitchVel: 0,
     zoomTarget: 1,
     panTarget: 0,
     anim: null as { yaw: number; pitch: number; rate: number } | null,
+    /** True once the visitor has turned the sculpture themselves (the idle spin does not count). */
+    orbitDirty: false,
   };
   const sel = { source: null as "hover" | "tap" | null, anchor: null as [number, number] | null };
+  /** Idle spin: its live speed, and when the visitor last drove the stage. */
+  const spin = { speed: 0, lastInput: Number.NEGATIVE_INFINITY, turning: false, timer: 0 };
 
   let renderer: HeroRenderer | null = null;
   let destroyed = false;
   let suspended = false;
+  let inView = true;
   let raf = 0;
   let lastT = 0;
+  let lastRenderT = 0;
+  let frameMs = 0;
   let dirty = false;
   let quiet = 0;
   let frames = 0;
+  /** True when the last frame moved nothing but the idle spin: such frames run at 30 fps. */
+  let spinOnly = false;
   let W = 1;
   let H = 1;
   let DPR = 1;
@@ -181,7 +219,6 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     W = Math.max(1, Math.round(r.width));
     H = Math.max(1, Math.round(r.height));
     DPR = Math.min(window.devicePixelRatio || 1, MAX_DPR);
-    view.insetBottom = W <= 640 ? 84 : 60;
     renderer?.resize(W, H, DPR);
   }
 
@@ -189,18 +226,49 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     if (slot.dataset.state !== state) slot.dataset.state = state;
   }
 
+  const canRun = () => Boolean(renderer) && !destroyed && !suspended && inView;
+
   function invalidate() {
     dirty = true;
-    if (!raf && renderer && !destroyed && !suspended) {
+    if (!raf && canRun()) {
       lastT = 0;
       setLoopState("active");
       raf = requestAnimationFrame(tick);
     }
   }
 
+  /** A drag, tap, zoom, key or scrub: the idle spin stops at once and waits out its pause. */
+  function noteInteraction() {
+    spin.lastInput = performance.now();
+    spin.speed = 0;
+  }
+
+  /** The spin turns only when nothing else wants the stage. */
+  function spinWanted(now: number) {
+    return (
+      settings.autoRotate &&
+      !reducedMotion() &&
+      document.visibilityState === "visible" &&
+      st.introT < 0 &&
+      st.burstT < 0 &&
+      ptr.map.size === 0 &&
+      // A brick held out under a resting cursor is being read: wait for it.
+      sel.source !== "hover" &&
+      !cam.anim &&
+      cam.yawVel === 0 &&
+      cam.pitchVel === 0 &&
+      now - spin.lastInput >= AUTO_ROTATE_RESUME_MS
+    );
+  }
+
   function tick(now: number) {
     raf = 0;
-    if (destroyed || suspended || !renderer) return;
+    if (!canRun() || !renderer) return;
+    // Pure idle spin: let display frames pass until a 30 fps interval has gone by.
+    if (spinOnly && !dirty && lastT && now - lastT < IDLE_FRAME_MS - 1.5) {
+      raf = requestAnimationFrame(tick);
+      return;
+    }
     const dt = lastT ? Math.min(0.05, (now - lastT) / 1000) : 1 / 60;
     lastT = now;
     let moving = false;
@@ -237,12 +305,43 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       moving = true;
     }
     if (core.step(dt)) moving = true;
+    view.rise = st.rise;
+    view.spread = st.spread;
+
+    if (fade) {
+      // Theme or tone crossfade: the live colours glide; nothing is rebuilt.
+      const k = clamp((performance.now() - fade.t0) / PALETTE_FADE_MS, 0, 1);
+      const e = k * k * (3 - 2 * k);
+      for (let i = 0; i < palette.body.length; i++) {
+        palette.body[i] = fade.from.body[i] + (fade.to.body[i] - fade.from.body[i]) * e;
+        palette.edge[i] = fade.from.edge[i] + (fade.to.edge[i] - fade.from.edge[i]) * e;
+        palette.ink[i] = fade.from.ink[i] + (fade.to.ink[i] - fade.from.ink[i]) * e;
+      }
+      palette.version++;
+      if (k >= 1) fade = null;
+      moving = true;
+    }
+
+    // Idle spin, last: it only turns while everything above is at rest with the visitor.
+    const others = moving || dirty;
+    spin.turning = spinWanted(now);
+    if (spin.turning) {
+      spin.speed += (AUTO_ROTATE_SPEED - spin.speed) * (1 - Math.exp((-3 * dt) / AUTO_ROTATE_EASE));
+      view.yaw += spin.speed * dt;
+      if (view.yaw > Math.PI) view.yaw -= 2 * Math.PI;
+      moving = true;
+    } else {
+      spin.speed = 0;
+    }
+    spinOnly = spin.turning && !others;
 
     const wasDirty = dirty;
     dirty = false;
     if (moving || wasDirty) {
       renderer.render(view);
       frames++;
+      if (lastRenderT) frameMs = now - lastRenderT;
+      lastRenderT = now;
       quiet = 0;
     } else {
       quiet++;
@@ -252,9 +351,18 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     if (quiet < 2) {
       raf = requestAnimationFrame(tick);
     } else {
-      // Settled: stop the loop completely until the next event.
+      // Settled: stop the loop completely until the next event, or until the spin is due.
       setLoopState("idle");
+      scheduleSpin();
     }
+  }
+
+  /** Wakes the stopped loop when the pause after the last interaction runs out. */
+  function scheduleSpin() {
+    clearTimeout(spin.timer);
+    if (!settings.autoRotate || reducedMotion()) return;
+    const wait = AUTO_ROTATE_RESUME_MS - (performance.now() - spin.lastInput);
+    if (wait > 0) spin.timer = window.setTimeout(invalidate, wait + 30);
   }
 
   // --------------------------------------------------------------- renderer
@@ -274,6 +382,8 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     canvas.setAttribute("aria-hidden", "true");
     if (preferWebGL) {
       // Probe the context ourselves so a missing GPU falls back without console noise.
+      // The drawing buffer is not preserved (that costs a copy per frame on mobile
+      // GPUs); one frame is repainted when the tab or a cached page comes back.
       const gl = canvas.getContext("webgl2", {
         failIfMajorPerformanceCaveat: true,
         alpha: true,
@@ -281,8 +391,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
         depth: true,
         stencil: false,
         premultipliedAlpha: true,
-        // The frame loop stops when idle; Safari blanks a stopped canvas without this.
-        preserveDrawingBuffer: true,
+        preserveDrawingBuffer: false,
         powerPreference: "default",
       });
       if (gl && isSoftwareGL(gl)) {
@@ -343,29 +452,13 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     invalidate();
   }
 
-  // -------------------------------------------------------- selection & pill
+  // ------------------------------------------------- selection, focus, modes
   const eraOf = (index: number) => model.eras[index];
+  const scrubber = () => (window as unknown as { HOME_HERO_ADAPTER?: ScrubberAdapter }).HOME_HERO_ADAPTER;
 
-  function showPill(piece: Piece | null, eraIndex: number) {
-    if (!pill || !pillTitle || !pillHook || !pillLink || !pillRange) return;
-    const era = eraOf(eraIndex);
-    if (!era) return;
-    const labelled = piece?.title ? piece : null;
-    pillTitle.textContent = labelled ? labelled.title : era.title;
-    pillTitle.dataset.kind = labelled ? "brick" : "era";
-    pillRange.textContent = labelled ? "" : era.range;
-    pillRange.hidden = Boolean(labelled);
-    pillHook.textContent = labelled?.hook ?? era.hook;
-    pillLink.href = `/timeline/#${era.id}`;
-    pillLink.setAttribute("aria-label", `Open ${era.title} in the timeline`);
-    const brick = model.pieces.find((p) => p.era === eraIndex && p.kind === "brick");
-    if (brick) pill.style.setProperty("--era-color", toCss(palette.body[brick.index]));
-    pill.classList.add("is-open");
-    slot.dataset.hint = "off";
-  }
-
-  function hidePill() {
-    pill?.classList.remove("is-open");
+  /** Screen readers hear the selected brick's title, and nothing else. */
+  function announce(text: string | null) {
+    if (live) live.textContent = text ?? "";
   }
 
   function select(index: number, source: "hover" | "tap", x = 0, y = 0) {
@@ -373,53 +466,162 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     st.active = index;
     sel.source = index >= 0 ? source : null;
     sel.anchor = index >= 0 && source === "hover" ? [x, y] : null;
-    // While a brick is only hovered, the other eras recede a little.
-    st.hoverEra = index >= 0 && source === "hover" ? model.pieces[index].era : -1;
+    // While a brick is hovered its era takes the focus: the other titles fade out.
+    // An exploded view is for looking at everything, so there it stays as it is.
+    st.hoverEra = index >= 0 && source === "hover" && !st.exploded ? model.pieces[index].era : -1;
     invalidate();
   }
 
-  function clearSelection() {
+  /** Lets go of the inspected brick; the era in focus stays. */
+  function unpin() {
     st.active = -1;
     sel.source = null;
     sel.anchor = null;
-    st.focusEra = -1;
     st.hoverEra = -1;
     lastTap = null;
-    hidePill();
+    announce(null);
     invalidate();
   }
 
-  /** A tap: pin the piece, light its era, move the scrubber there and show the pill. */
+  /** The era in focus (-1 is the full-stack base view). Focusing an era ends an exploded view. */
+  function setFocusEra(index: number) {
+    st.focusEra = index;
+    slot.dataset.era = String(index);
+    if (index >= 0 && st.exploded) setExploded(false);
+    invalidate();
+  }
+
+  /** Back to the full-stack base view, taking the scrubber to its pre-era zone. */
+  function toBase() {
+    unpin();
+    setFocusEra(-1);
+    scrubber()?.selectEra(-1);
+  }
+
+  /** A tap: pin the piece, focus its era and move the scrubber there. */
   function pin(index: number) {
     const piece = model.pieces[index];
     select(index, "tap");
-    st.focusEra = piece.era;
-    showPill(piece, piece.era);
-    (window as unknown as { HOME_HERO_ADAPTER?: ScrubberAdapter }).HOME_HERO_ADAPTER?.selectEra(piece.era);
-    invalidate();
+    announce(piece.label);
+    // In an exploded view a tap only picks the piece out: the view holds.
+    if (st.exploded) return;
+    setFocusEra(piece.era);
+    scrubber()?.selectEra(piece.era);
   }
 
   /** Double-tap: go to the era on the timeline through the persistent client router. */
   function openTimeline(eraIndex: number) {
     const era = eraOf(eraIndex);
-    if (!era || !pillLink) return;
-    pillLink.href = `/timeline/#${era.id}`;
-    pillLink.click();
+    if (!era || !timelineLink) return;
+    timelineLink.href = `/timeline/#${era.id}`;
+    timelineLink.click();
   }
 
+  /** The scrubber moved to another era, or back before the first one (-1). */
   function onEraChange(event: Event) {
     const index = (event as CustomEvent<{ index?: number }>).detail?.index;
-    if (typeof index !== "number" || !eraOf(index)) return;
-    const pinned = sel.source === "tap" && st.active >= 0 ? model.pieces[st.active] : null;
-    if (st.active >= 0 && model.pieces[st.active].era !== index) {
-      st.active = -1;
-      sel.source = null;
-      sel.anchor = null;
-      st.hoverEra = -1;
-    }
-    st.focusEra = index;
-    if (!pinned || pinned.era !== index) showPill(null, index);
+    if (typeof index !== "number" || (index !== -1 && !eraOf(index))) return;
+    if (st.active >= 0 && (index < 0 || model.pieces[st.active].era !== index)) unpin();
+    setFocusEra(index);
+  }
+
+  function setExploded(on: boolean) {
+    if (on === st.exploded) return;
+    // The exploded view belongs to the full-stack base view.
+    if (on && st.focusEra >= 0) toBase();
+    if (on) unpin();
+    st.exploded = on;
+    slot.dataset.exploded = String(on);
+    explodeBtn?.setAttribute("aria-pressed", String(on));
+    if (reducedMotion()) core.settle();
+    noteInteraction();
     invalidate();
+  }
+
+  function rebuild() {
+    unpin();
+    core.rebuild(!reducedMotion());
+    slot.dataset.exploded = "false";
+    explodeBtn?.setAttribute("aria-pressed", "false");
+    noteInteraction();
+    invalidate();
+  }
+
+  // ---------------------------------------------------------------- settings
+  function syncOptions() {
+    const current: Record<string, string> = {
+      theme: settings.theme,
+      tone: settings.tone,
+      rotate: settings.autoRotate ? "on" : "off",
+    };
+    for (const button of optionButtons) {
+      const on = current[button.dataset.setting ?? ""] === button.dataset.value;
+      button.setAttribute("aria-checked", String(on));
+    }
+    slot.dataset.theme = settings.theme;
+    slot.dataset.tone = settings.tone;
+    slot.dataset.autoRotate = settings.autoRotate ? "on" : "off";
+  }
+
+  /** Crossfades every piece to the colours of the current theme and tone. */
+  function applyColors() {
+    const to = pieceColors(model, settings.theme, settings.tone);
+    if (reducedMotion()) {
+      palette.body.set(to.body);
+      palette.edge.set(to.edge);
+      palette.ink.set(to.ink);
+      palette.version++;
+      fade = null;
+    } else {
+      fade = {
+        from: { body: palette.body.slice(), edge: palette.edge.slice(), ink: palette.ink.slice() },
+        to,
+        t0: performance.now(),
+      };
+    }
+    syncOptions();
+    invalidate();
+  }
+
+  function setTheme(theme: ThemeId) {
+    if (!THEMES[theme] || theme === settings.theme) return;
+    settings.theme = theme;
+    applyColors();
+  }
+
+  function setTone(tone: ToneId) {
+    if ((tone !== "tonal" && tone !== "multi") || tone === settings.tone) return;
+    settings.tone = tone;
+    applyColors();
+  }
+
+  function setAutoRotate(on: boolean) {
+    settings.autoRotate = on;
+    // Switched on by hand: start turning now rather than after the usual pause.
+    if (on) spin.lastInput = Number.NEGATIVE_INFINITY;
+    clearTimeout(spin.timer);
+    syncOptions();
+    invalidate();
+  }
+
+  const panelOpen = () => Boolean(panel && !panel.hidden);
+
+  function openPanel(open: boolean) {
+    if (!panel || open === panelOpen()) return;
+    const hadFocus = panel.contains(document.activeElement);
+    panel.hidden = !open;
+    slot.dataset.settings = open ? "open" : "closed";
+    settingsBtn?.setAttribute("aria-expanded", String(open));
+    if (open) panelClose?.focus({ preventScroll: true });
+    else if (hadFocus) settingsBtn?.focus({ preventScroll: true });
+  }
+
+  function onOption(event: Event) {
+    const button = event.currentTarget as HTMLButtonElement;
+    const value = button.dataset.value ?? "";
+    if (button.dataset.setting === "theme") setTheme(value as ThemeId);
+    else if (button.dataset.setting === "tone") setTone(value as ToneId);
+    else if (button.dataset.setting === "rotate") setAutoRotate(value === "on");
   }
 
   // ------------------------------------------------------------------ camera
@@ -455,21 +657,21 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     invalidate();
   }
 
+  /** Back to the opening orbit and zoom; lets go of an inspected brick on the way. */
   function resetView() {
-    clearSelection();
+    if (st.active >= 0) unpin();
     cam.zoomTarget = 1;
     cam.panTarget = 0;
+    cam.orbitDirty = false;
+    noteInteraction();
     setOrbit(DEFAULT_YAW, DEFAULT_PITCH);
   }
 
   function syncViewDirty() {
-    const yawOff = Math.abs(Math.atan2(Math.sin(view.yaw - DEFAULT_YAW), Math.cos(view.yaw - DEFAULT_YAW)));
     const changed =
-      yawOff > 0.03 ||
-      Math.abs(view.pitch - DEFAULT_PITCH) > 0.03 ||
-      Math.abs(cam.zoomTarget - 1) > 0.01 ||
-      sel.source === "tap" ||
-      st.focusEra >= 0;
+      cam.orbitDirty ||
+      Math.abs((cam.anim?.pitch ?? view.pitch) - DEFAULT_PITCH) > 0.03 ||
+      Math.abs(cam.zoomTarget - 1) > 0.01;
     const flag = changed && st.introT < 0 ? "true" : "false";
     if (slot.dataset.viewDirty !== flag) slot.dataset.viewDirty = flag;
   }
@@ -548,6 +750,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   function onDown(e: PointerEvent) {
     if (e.button > 0) return;
     slot.dataset.hint = "off";
+    noteInteraction();
     // A stage focused from the keyboard keeps matching :focus-visible when it is then
     // clicked; flag pointer use so the ring goes until the keyboard is used again.
     surface.dataset.pointer = "true";
@@ -574,6 +777,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       ptr.pinch0 = pinchDistance();
       ptr.zoom0 = cam.zoomTarget;
     }
+    invalidate();
   }
 
   function onMove(e: PointerEvent) {
@@ -582,6 +786,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       return;
     }
     ptr.map.set(e.pointerId, [e.clientX, e.clientY]);
+    noteInteraction();
     if (ptr.map.size >= 2) {
       const d = pinchDistance();
       if (ptr.pinch0 > 0 && d > 0) {
@@ -599,6 +804,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       // A drag is never half of a double tap.
       lastTap = null;
       cam.anim = null;
+      cam.orbitDirty = true;
       surface.style.cursor = "grabbing";
       dx = 0;
       dy = 0;
@@ -622,6 +828,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   function onUp(e: PointerEvent) {
     if (!ptr.map.has(e.pointerId)) return;
     ptr.map.delete(e.pointerId);
+    noteInteraction();
     try {
       surface.releasePointerCapture(e.pointerId);
     } catch {
@@ -660,6 +867,12 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     return pickPiece(model, lastTap.scene, renderer.rayAt(p[0], p[1], lastTap.view)) === lastTap.piece;
   }
 
+  /** One step back: let go of the brick, else leave the era for the full-stack base view. */
+  function stepBack() {
+    if (st.active >= 0) unpin();
+    else if (st.focusEra >= 0) toBase();
+  }
+
   /** `now` is the event's own time, so a busy main thread cannot stretch a double tap. */
   function onTap(p: [number, number], now: number, mouse: boolean) {
     if (lastTap && isSecondTap(p, now, mouse)) {
@@ -675,7 +888,8 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       lastTap = { t: now, piece: hit, p, scene: { off: st.off.slice(), visible: st.visible.slice() }, view: { ...view } };
       pin(hit);
     } else {
-      clearSelection();
+      lastTap = null;
+      stepBack();
     }
   }
 
@@ -689,6 +903,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   function onWheel(e: WheelEvent) {
     e.preventDefault();
     slot.dataset.hint = "off";
+    noteInteraction();
     // Trackpad pinches arrive as ctrl+wheel with small deltas.
     zoomBy(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0014)), local(e)[1]);
   }
@@ -703,14 +918,16 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     else if (e.key === "+" || e.key === "=") zoomBy(1.15, null);
     else if (e.key === "-" || e.key === "_") zoomBy(1 / 1.15, null);
     else if (e.key === "Enter" && st.focusEra >= 0) openTimeline(st.focusEra);
-    else if (e.key === "Escape") clearSelection();
+    else if (e.key === "Escape") stepBack();
     else if (e.key === "0") resetView();
     else used = false;
     if (!used) return;
     e.preventDefault();
     slot.dataset.hint = "off";
+    noteInteraction();
     if (e.key.startsWith("Arrow")) {
       cam.anim = null;
+      cam.orbitDirty = true;
       if (reducedMotion()) {
         // No coasting: take one fixed step instead.
         view.yaw += cam.yawVel * 0.12;
@@ -731,14 +948,38 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   surface.addEventListener("keydown", onKey, { signal });
   surface.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
   surface.addEventListener("blur", () => delete surface.dataset.pointer, { signal });
-  // The loop is stopped while idle: repaint when the tab or a cached page comes back,
-  // in case the browser dropped the canvas backing store meanwhile.
+  // The loop is stopped while idle and the drawing buffer is not preserved: repaint a
+  // frame when the tab or a cached page comes back.
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") invalidate();
   }, { signal });
   window.addEventListener("pageshow", () => invalidate(), { signal });
-  resetBtn?.addEventListener("click", resetView, { signal });
+  motionQuery.addEventListener("change", () => invalidate(), { signal });
   window.addEventListener("home:era-change", onEraChange, { signal });
+  // Any move of the scrubber, even inside one era, is the visitor driving the stage.
+  window.addEventListener("home:scrub", () => {
+    slot.dataset.hint = "off";
+    noteInteraction();
+  }, { signal });
+
+  resetBtn?.addEventListener("click", resetView, { signal });
+  explodeBtn?.addEventListener("click", () => setExploded(!st.exploded), { signal });
+  rebuildBtn?.addEventListener("click", rebuild, { signal });
+  settingsBtn?.addEventListener("click", () => openPanel(!panelOpen()), { signal });
+  panelClose?.addEventListener("click", () => openPanel(false), { signal });
+  for (const button of optionButtons) button.addEventListener("click", onOption, { signal });
+  // The pop-up closes on a click anywhere outside it, and on Escape.
+  document.addEventListener("pointerdown", (e) => {
+    if (!panelOpen() || !(e.target instanceof Node)) return;
+    if (panel?.contains(e.target) || settingsBtn?.contains(e.target)) return;
+    openPanel(false);
+  }, { capture: true, signal });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !panelOpen()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openPanel(false);
+  }, { capture: true, signal });
 
   const resizeObserver = new ResizeObserver(() => {
     measure();
@@ -746,8 +987,24 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   });
   resizeObserver.observe(slot);
 
+  // Scrolled out of view: stop rendering altogether.
+  const viewObserver = new IntersectionObserver((entries) => {
+    const visible = entries[entries.length - 1]?.isIntersecting ?? true;
+    if (visible === inView) return;
+    inView = visible;
+    if (!visible) {
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      setLoopState("idle");
+    } else {
+      invalidate();
+    }
+  });
+  viewObserver.observe(slot);
+
   // ------------------------------------------------------------- public API
   const byId = (id: string) => model.pieces.findIndex((p) => p.id === id);
+  const titled = model.pieces.filter((p) => p.title);
 
   const api: HeroApi = {
     getStats: () => ({
@@ -755,6 +1012,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       state: raf ? "active" : "idle",
       rafActive: raf !== 0,
       framesRendered: frames,
+      frameMs: +frameMs.toFixed(2),
       drawCalls: renderer?.info.calls ?? 0,
       triangles: renderer?.info.triangles ?? 0,
       dpr: DPR,
@@ -763,23 +1021,39 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       bricks: model.report.bricks,
       plates: model.report.plates,
       studs: model.report.studs,
+      levels: model.report.levels,
+      plateSupport: model.report.plateSupport,
       layoutErrors: model.report.errors,
       physicsViolations: st.violations,
       minClearanceWhileSliding: Number.isFinite(st.minClearWhileSliding) ? +st.minClearWhileSliding.toFixed(4) : null,
-      gates: { studHeight: STUD_HEIGHT, hardGate: STUD_CLEARANCE, slideGate: SLIDE_GATE, lift: LIFT },
+      gates: { studHeight: STUD_HEIGHT, hardGate: STUD_CLEARANCE, slideGate: SLIDE_GATE, lift: LIFT, explodeGap: EXPLODE_GAP },
       activePiece: st.active >= 0 ? model.pieces[st.active].id : null,
       selection: sel.source,
       focusEra: st.focusEra,
+      theme: settings.theme,
+      tone: settings.tone,
+      autoRotate: settings.autoRotate,
+      rotating: raf !== 0 && spin.turning,
+      exploded: st.exploded,
+      spread: +st.spread.toFixed(4),
+      inView,
+      titlesShown: titled.filter((p) => st.textOp[p.index] > 0.5).length,
+      titles: titled.length,
       orbit: { yaw: +((view.yaw * 180) / Math.PI).toFixed(2), pitch: +((view.pitch * 180) / Math.PI).toFixed(2), zoom: +view.zoom.toFixed(3) },
       meta: renderer?.meta ?? {},
     }),
     focusEra: (index) => {
-      if (index < 0 || !eraOf(index)) clearSelection();
-      else onEraChange(new CustomEvent("home:era-change", { detail: { index } }));
+      if (index < 0 || !eraOf(index)) {
+        toBase();
+        return;
+      }
+      if (st.active >= 0 && model.pieces[st.active].era !== index) unpin();
+      setFocusEra(index);
+      scrubber()?.selectEra(index);
     },
     selectPiece: (id) => {
       if (id === null) {
-        clearSelection();
+        unpin();
         return true;
       }
       const index = byId(id);
@@ -792,8 +1066,15 @@ export function mountHero(slot: HTMLElement): HeroHandle {
         cam.zoomTarget = clamp(zoom, ZOOM_MIN, ZOOM_MAX);
         cam.panTarget = clamp(cam.panTarget, -maxPan(cam.zoomTarget, model.height), maxPan(cam.zoomTarget, model.height));
       }
+      cam.orbitDirty = true;
+      noteInteraction();
       setOrbit((yawDeg * Math.PI) / 180, (pitchDeg * Math.PI) / 180);
     },
+    setTheme,
+    setTone,
+    setAutoRotate,
+    setExploded,
+    rebuild,
     locate: (id) => {
       const index = byId(id);
       if (index < 0 || !renderer) return null;
@@ -829,6 +1110,10 @@ export function mountHero(slot: HTMLElement): HeroHandle {
         clearance: +Math.min(below, above).toFixed(4),
       };
     },
+    labelOpacity: (id) => {
+      const index = byId(id);
+      return index >= 0 && model.pieces[index].label ? +st.textOp[index].toFixed(3) : null;
+    },
     pieceIds: () => model.pieces.map((p) => p.id),
   };
   window.HOME_HERO_LEGO = api;
@@ -837,9 +1122,13 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   slot.dataset.renderer = "pending";
   slot.dataset.state = "idle";
   slot.dataset.viewDirty = "false";
+  slot.dataset.era = "-1";
+  slot.dataset.exploded = "false";
+  slot.dataset.settings = "closed";
+  syncOptions();
 
   void (async () => {
-    // Give the label font a moment so the first paint already uses it.
+    // Give Michroma a moment so the label atlas is painted in it the first time.
     const fonts = document.fonts;
     let fontReady = false;
     const fontLoad = fonts.load(LABEL_FONT_PROBE).then(
@@ -874,6 +1163,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       suspended = true;
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
+      clearTimeout(spin.timer);
       setLoopState("idle");
     },
     resume() {
@@ -887,18 +1177,21 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
       clearTimeout(hoverTimer);
+      clearTimeout(spin.timer);
       controller.abort();
       resizeObserver.disconnect();
+      viewObserver.disconnect();
       if (renderer) {
         renderer.canvas.removeEventListener("webglcontextlost", onContextLost);
         renderer.destroy();
         renderer = null;
       }
-      hidePill();
+      if (panel) panel.hidden = true;
+      announce(null);
       if (window.HOME_HERO_LEGO === api) delete window.HOME_HERO_LEGO;
-      delete slot.dataset.renderer;
-      delete slot.dataset.state;
-      delete slot.dataset.viewDirty;
+      for (const key of ["renderer", "state", "viewDirty", "era", "exploded", "settings", "theme", "tone", "autoRotate"]) {
+        delete slot.dataset[key];
+      }
       delete surface.dataset.pointer;
     },
   };
