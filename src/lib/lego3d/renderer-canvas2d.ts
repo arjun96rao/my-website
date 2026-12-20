@@ -5,7 +5,15 @@
  * horizon because a painter's algorithm cannot show the undersides.
  */
 import { mix, scale, toCss, type Rgb } from "./color";
-import { STUD_HEIGHT, STUD_PITCH, STUD_RADIUS } from "./constants";
+import {
+  STUD_HEIGHT,
+  STUD_PITCH,
+  STUD_RADIUS,
+  UNFOCUSED_ALPHA_DIM,
+  UNFOCUSED_BODY_DIM,
+  UNFOCUSED_EDGE_ALPHA_DIM,
+  UNFOCUSED_EDGE_DIM,
+} from "./constants";
 import type { FaceKey } from "./blueprint";
 import { drawBrickLabel, drawPlateLabel } from "./labels";
 import type { Model, Piece } from "./model";
@@ -161,12 +169,17 @@ export function createCanvas2DRenderer(
       const k = p.index;
       const glow = state.glow[k];
       const focus = state.focus[k];
+      const dim = state.dim[k];
       const textOp = state.textOp[k];
-      // The era in focus lifts a little; the inspected brick a little more.
-      const body: Rgb = scale(rgb(palette.body, k), 1 + 0.1 * focus + 0.14 * glow);
-      const edge = mix(rgb(palette.edge, k), WHITE, 0.16 * focus + 0.34 * glow);
-      const fillAlpha = Math.min(0.96, (FACE_ALPHA + palette.opacityBoost * 0.5) * (0.4 + 0.6 * palette.quiet[k]) + 0.07 * focus + 0.05 * glow);
-      const lineAlpha = 0.8 + 0.12 * focus + 0.08 * glow;
+      // The era in focus lifts a little; non-focused layers recede very slightly; the inspected brick lifts more.
+      const body: Rgb = scale(rgb(palette.body, k), (1 + 0.1 * focus + 0.14 * glow) * (1 - UNFOCUSED_BODY_DIM * dim));
+      const edge = scale(mix(rgb(palette.edge, k), WHITE, 0.16 * focus + 0.34 * glow), 1 - UNFOCUSED_EDGE_DIM * dim);
+      const fillAlpha = Math.min(
+        0.96,
+        ((FACE_ALPHA + palette.opacityBoost * 0.5) * (0.4 + 0.6 * palette.quiet[k]) + 0.07 * focus + 0.05 * glow) *
+          (1 - UNFOCUSED_ALPHA_DIM * dim),
+      );
+      const lineAlpha = (0.8 + 0.12 * focus + 0.08 * glow) * (1 - UNFOCUSED_EDGE_ALPHA_DIM * dim);
 
       const xf = vx > 0 ? b.x1 : b.x0;
       const zf = vz > 0 ? b.z1 : b.z0;

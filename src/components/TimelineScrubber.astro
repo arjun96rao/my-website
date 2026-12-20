@@ -416,10 +416,23 @@ const baseLogoSvg = readFileSync(
     let norm = 0;
     let activeGroup = -1;
     let activeEra = -1;
+    let lastNearIdx = -1;
     let dragging = false;
     let pointerId: number | null = null;
+    let trackLeft = 0;
+    let trackWidth = 1;
     let currentTheme: ThemeId = isThemeId(slot?.dataset.theme) ? slot.dataset.theme : DEFAULT_THEME;
     let palette: Readonly<Record<string, ScrubberEraColors>> = scrubberThemeColors(currentTheme);
+
+    function measureTrack() {
+      const rect = track.getBoundingClientRect();
+      trackLeft = rect.left;
+      trackWidth = Math.max(1, rect.width);
+    }
+    measureTrack();
+    const trackResizeObserver = new ResizeObserver(measureTrack);
+    trackResizeObserver.observe(track);
+    signal.addEventListener("abort", () => trackResizeObserver.disconnect(), { once: true });
 
     /** Applies single-era or dual-color grouped gradient tokens to the active rail span. */
     function applySpanColors(group: TimelineGroup) {
@@ -504,7 +517,11 @@ const baseLogoSvg = readFileSync(
           }
         }
       }
-      momentStems.forEach((el, i) => el.classList.toggle("is-near", i === nearIdx));
+      if (nearIdx !== lastNearIdx) {
+        if (lastNearIdx >= 0) momentStems[lastNearIdx]?.classList.remove("is-near");
+        if (nearIdx >= 0) momentStems[nearIdx]?.classList.add("is-near");
+        lastNearIdx = nearIdx;
+      }
 
       if (groupIdx !== activeGroup || forceEmit) {
         activeGroup = groupIdx;
@@ -554,12 +571,11 @@ const baseLogoSvg = readFileSync(
       applyNorm(era.current ? 1.0 : yearToNorm(era.start), forceEmit, safe);
     }
 
-    /** Tells the hero the visitor is driving the rail, even inside one era. */
+    /** Announces the start of a scrubber interaction so the hero can dismiss its hint. */
     const noteScrub = () => window.dispatchEvent(new CustomEvent("home:scrub"));
 
     function normFromClientX(clientX: number) {
-      const rect = track.getBoundingClientRect();
-      return clamp((clientX - rect.left) / Math.max(1, rect.width), 0, 1);
+      return clamp((clientX - trackLeft) / trackWidth, 0, 1);
     }
 
     rail.addEventListener(
@@ -568,6 +584,7 @@ const baseLogoSvg = readFileSync(
         if (dragging) return;
         if (e.pointerType === "mouse" && e.button !== 0) return;
         e.preventDefault();
+        measureTrack();
         thumb.focus({ preventScroll: true });
         dragging = true;
         pointerId = e.pointerId;
@@ -583,7 +600,6 @@ const baseLogoSvg = readFileSync(
       "pointermove",
       (e) => {
         if (!dragging || (pointerId !== null && e.pointerId !== pointerId)) return;
-        noteScrub();
         applyNorm(normFromClientX(e.clientX));
       },
       { signal },

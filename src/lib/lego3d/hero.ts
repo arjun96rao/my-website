@@ -237,7 +237,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     }
   }
 
-  /** A drag, tap, zoom, key or scrub: the idle spin stops at once and waits out its pause. */
+  /** A direct drag, tap, zoom or key on the stage pauses the idle spin for AUTO_ROTATE_RESUME_MS. */
   function noteInteraction() {
     spin.lastInput = performance.now();
     spin.speed = 0;
@@ -949,10 +949,9 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   window.addEventListener("pageshow", () => invalidate(), { signal });
   motionQuery.addEventListener("change", () => invalidate(), { signal });
   window.addEventListener("home:era-change", onEraChange, { signal });
-  // Any move of the scrubber, even inside one era, is the visitor driving the stage.
+  // Dismiss the stage hint when the visitor uses the scrubber, while letting the idle spin continue.
   window.addEventListener("home:scrub", () => {
-    slot.dataset.hint = "off";
-    noteInteraction();
+    if (slot.dataset.hint !== "off") slot.dataset.hint = "off";
   }, { signal });
 
   explodeBtn?.addEventListener("click", () => setExploded(!st.exploded), { signal });

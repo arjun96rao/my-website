@@ -78,10 +78,14 @@ export interface CoreState {
   readonly glow: Float32Array;
   /** Per piece: 1 while its era is the one in focus. */
   readonly focus: Float32Array;
+  /** Per piece: 1 when another era is in focus (subtle dim on non-focused layers). */
+  readonly dim: Float32Array;
   /** Per piece: opacity of its face label (brick title or era name). */
   readonly textOp: Float32Array;
   readonly off: Float32Array;
   readonly visible: Uint8Array;
+  /** Bumped whenever any piece transform, visibility, or highlight state changes. */
+  version: number;
   /** Seconds into the landing, or -1 when it is not playing. */
   introT: number;
   /** Seconds into the lift-off that precedes a rebuild, or -1. */
@@ -154,9 +158,11 @@ export function createCore(model: Model): Core {
     rise: 0,
     glow: new Float32Array(n),
     focus: new Float32Array(n),
+    dim: new Float32Array(n),
     textOp: new Float32Array(n).fill(1),
     off: new Float32Array(n * 3),
     visible: new Uint8Array(n).fill(1),
+    version: 0,
     introT: -1,
     burstT: -1,
     violations: 0,
@@ -214,6 +220,7 @@ export function createCore(model: Model): Core {
     state.slabLift.fill(0);
     state.slide.fill(0);
     velSlide.fill(0);
+    state.version++;
   }
 
   function startIntro() {
@@ -237,6 +244,7 @@ export function createCore(model: Model): Core {
       introY[k] = 0;
       seated[k] = 1;
     }
+    state.version++;
   }
 
   function rebuild(animate: boolean) {
@@ -322,6 +330,7 @@ export function createCore(model: Model): Core {
     if (!anyOpen && !holdOpen) cascadeT = -1;
     const full = (levels - 1) * EXPLODE_GAP - 2 * LIFT;
     state.rise = clamp01((lift - 2 * LIFT) / full);
+    if (moving) state.version++;
     return moving;
   }
 
@@ -458,6 +467,12 @@ export function createCore(model: Model): Core {
       if (Math.abs(state.focus[k] - focusTarget) < 0.004) state.focus[k] = focusTarget;
       if (state.focus[k] !== focusBefore) moving = true;
 
+      const dimTarget = focusLevel >= 0 && !inFocus && !state.exploded ? 1 : 0;
+      const dimBefore = state.dim[k];
+      state.dim[k] += (dimTarget - dimBefore) * fade;
+      if (Math.abs(state.dim[k] - dimTarget) < 0.004) state.dim[k] = dimTarget;
+      if (state.dim[k] !== dimBefore) moving = true;
+
       // Calm highlight for the inspected brick, and a brief one as a piece lands.
       if (flash[k] > 0) {
         flash[k] *= Math.exp(-6.5 * dt);
@@ -470,6 +485,7 @@ export function createCore(model: Model): Core {
       if (Math.abs(state.glow[k] - glowTarget) < 0.004) state.glow[k] = glowTarget;
       if (state.glow[k] !== glowBefore) moving = true;
     }
+    if (moving) state.version++;
     return moving;
   }
 
