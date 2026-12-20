@@ -616,6 +616,7 @@ export const createScene: SceneFactory = (model, state, palette, caps) => {
   dataTex.minFilter = NearestFilter;
   dataTex.magFilter = NearestFilter;
   dataTex.generateMipmaps = false;
+  let stateVersion = -1;
   let paletteVersion = -1;
 
   // One vertex buffer and one index buffer for everything. Per piece the index run is
@@ -742,19 +743,25 @@ export const createScene: SceneFactory = (model, state, palette, caps) => {
     aim(view);
     shown = { ...view };
 
-    // Live state of every piece.
-    for (let k = 0; k < n; k++) {
-      const o = k * 4;
-      data[o] = state.off[k * 3];
-      data[o + 1] = state.off[k * 3 + 1];
-      data[o + 2] = state.off[k * 3 + 2];
-      data[o + 3] = state.textOp[k];
-      data[n * 4 + o] = state.glow[k];
-      data[n * 4 + o + 1] = state.focus[k];
+    // Live state of every piece (skip GPU upload on pure idle-spin frames).
+    let upload = false;
+    if (stateVersion !== state.version) {
+      stateVersion = state.version;
+      upload = true;
+      for (let k = 0; k < n; k++) {
+        const o = k * 4;
+        data[o] = state.off[k * 3];
+        data[o + 1] = state.off[k * 3 + 1];
+        data[o + 2] = state.off[k * 3 + 2];
+        data[o + 3] = state.textOp[k];
+        data[n * 4 + o] = state.glow[k];
+        data[n * 4 + o + 1] = state.focus[k];
+      }
     }
     if (paletteVersion !== palette.version) {
       // Colours & opacity boost: also every frame of a theme crossfade, and never otherwise.
       paletteVersion = palette.version;
+      upload = true;
       uniforms.uOpacityBoost.value = palette.opacityBoost;
       for (let k = 0; k < n; k++) {
         const o = k * 4;
@@ -767,7 +774,7 @@ export const createScene: SceneFactory = (model, state, palette, caps) => {
         }
       }
     }
-    dataTex.needsUpdate = true;
+    if (upload) dataTex.needsUpdate = true;
 
     // Draw order: exact, back to front. Each piece is one range of the index buffer;
     // which of its two ranges depends on the side of its top the camera is on.

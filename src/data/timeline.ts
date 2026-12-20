@@ -260,3 +260,39 @@ export function normToYear(norm: number): number {
 export function yearToPct(year: number): string {
   return `${(yearToNorm(year) * 100).toFixed(3)}%`;
 }
+
+const smoothstep01 = (t: number) => {
+  const x = t < 0 ? 0 : t > 1 ? 1 : t;
+  return x * x * (3 - 2 * x);
+};
+
+/**
+ * Normalized 0..1 open factor for a dragged thumb inside `group`:
+ * - Ramps open across the entry edge (pixel-clamped so narrow eras stay usable).
+ * - Holds at 1.0 across the middle plateau.
+ * - For non-current eras, smoothly closes across the trailing edge so the layer
+ *   folds back home as you approach the end of the era. `current` eras stay open
+ *   all the way to the right edge (`norm = 1.0`).
+ */
+export function scrubOpenEnvelope(
+  group: TimelineGroup,
+  norm: number,
+  trackPx: number,
+  rampInPx = 18,
+  rampOutPx = 28,
+): number {
+  const spanL = yearToNorm(group.start);
+  const spanR = yearToNorm(group.end);
+  const span = Math.max(1e-6, spanR - spanL);
+  const u = (norm - spanL) / span;
+  if (u <= 0) return 0;
+  if (u >= 1) return group.current ? 1 : 0;
+
+  const safePx = Math.max(1, trackPx);
+  const inShare = Math.min(rampInPx / safePx / span, 0.22);
+  const outShare = group.current ? 0 : Math.min(rampOutPx / safePx / span, 0.32);
+
+  const openIn = inShare > 1e-6 ? smoothstep01(u / inShare) : 1;
+  const closeOut = outShare > 1e-6 ? 1 - smoothstep01((u - (1 - outShare)) / outShare) : 1;
+  return openIn * closeOut;
+}

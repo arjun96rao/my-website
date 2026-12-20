@@ -36,6 +36,10 @@ import {
   INTRO_REBOUND,
   INTRO_REBOUND_TIME,
   INTRO_SEAT,
+  LAYER_REACH_BUDGET,
+  LAYER_SPREAD_MAX,
+  LAYER_SPREAD_MIN,
+  LAYER_SPREAD_TIME,
   LIFT,
   LIFT_OPEN_TIME,
   PLATE_NAME_DIM,
@@ -72,6 +76,9 @@ export interface CoreState {
   readonly slide: Float32Array;
   /** 0..1 progress of the exploded spread. */
   spread: number;
+  /** Per blueprint tier: 0..1 target and smoothed live progress of single-layer lateral spread. */
+  readonly tierTarget: Float32Array;
+  readonly tierSpread: Float32Array;
   /** 0..1 share of the full exploded rise, beyond what an inspection lifts (for the camera fit). */
   rise: number;
   /** Per piece: highlight of the inspected brick (and the flash of a landing). */
@@ -82,6 +89,8 @@ export interface CoreState {
   readonly textOp: Float32Array;
   readonly off: Float32Array;
   readonly visible: Uint8Array;
+  /** Bumped whenever any piece transform, visibility, or highlight state changes. */
+  version: number;
   /** Seconds into the landing, or -1 when it is not playing. */
   introT: number;
   /** Seconds into the lift-off that precedes a rebuild, or -1. */
@@ -93,6 +102,10 @@ export interface CoreState {
 
 export interface Core {
   readonly state: CoreState;
+  /** Per blueprint tier: extra silhouette radius (world units) at full single-layer spread. */
+  readonly tierGrow: Float32Array;
+  /** Sets the 0..1 lateral-spread target for one blueprint tier. */
+  setTierTarget(tier: number, value: number): void;
   /** Advances the motion; returns true while anything is still moving. */
   step(dt: number): boolean;
   startIntro(): void;
@@ -142,6 +155,7 @@ export function seatSpeed(gap: number): number {
 export function createCore(model: Model): Core {
   const n = model.pieces.length;
   const levels = model.slabs.length;
+  const numTiers = model.slabs.reduce((m, s) => Math.max(m, s.level), -1) + 1;
   const state: CoreState = {
     active: -1,
     focusEra: -1,
@@ -151,12 +165,15 @@ export function createCore(model: Model): Core {
     slabLift: new Float32Array(levels),
     slide: new Float32Array(n),
     spread: 0,
+    tierTarget: new Float32Array(numTiers),
+    tierSpread: new Float32Array(numTiers),
     rise: 0,
     glow: new Float32Array(n),
     focus: new Float32Array(n),
     textOp: new Float32Array(n).fill(1),
     off: new Float32Array(n * 3),
     visible: new Uint8Array(n).fill(1),
+    version: 0,
     introT: -1,
     burstT: -1,
     violations: 0,
@@ -169,6 +186,8 @@ export function createCore(model: Model): Core {
   const rebound = new Float32Array(levels).fill(-1);
   const velSlide = new Float32Array(n);
   const velSpread = new Float32Array(1);
+  const velTier = new Float32Array(numTiers);
+  const slabClear = new Float32Array(levels);
   const want = new Uint8Array(levels + 1);
   const introY = new Float32Array(n);
   const flash = new Float32Array(n);
@@ -177,13 +196,43 @@ export function createCore(model: Model): Core {
   let cascadeT = -1;
   let wasExploded = false;
 
-  // Where each piece goes in an exploded view: away from the centre of its slab.
-  const spreadX = new Float32Array(n);
-  const spreadZ = new Float32Array(n);
+  // Per blueprint tier: brick slabs that belong to it, and uniform radial spread factors.
+  const tierBrickSlabs: number[][] = Array.from({ length: numTiers }, () => []);
+  for (const s of model.slabs) {
+    if (s.kind === "brick") tierBrickSlabs[s.level].push(s.index);
+  }
+
+  // Unit offset of each piece away from the centre of its slab.
+  const ux = new Float32Array(n);
+  const uz = new Float32Array(n);
+  const tierReach = new Float32Array(numTiers);
   for (const p of model.pieces) {
     const slab = model.slabs[p.slab];
-    spreadX[p.index] = (p.cx - slab.cx) * EXPLODE_SPREAD;
-    spreadZ[p.index] = (p.cz - slab.cz) * EXPLODE_SPREAD;
+    ux[p.index] = p.cx - slab.cx;
+    uz[p.index] = p.cz - slab.cz;
+    if (p.kind === "brick") {
+      tierReach[slab.level] = Math.max(tierReach[slab.level], Math.hypot(ux[p.index], uz[p.index]));
+    }
+  }
+
+  const baseRadius = model.profile.reduce((m, [, r]) => Math.max(m, r), 0);
+  const tierFactor = new Float32Array(numTiers);
+  const tierGrow = new Float32Array(numTiers);
+  for (let t = 0; t < numTiers; t++) {
+    let tierRadius = 0;
+    for (const s of tierBrickSlabs[t]) {
+      const ring = model.profile[s * 2];
+      if (ring) tierRadius = Math.max(tierRadius, ring[1]);
+    }
+    const reach = tierReach[t];
+    const raw = reach > 1e-4 ? (baseRadius + LAYER_REACH_BUDGET - tierRadius) / reach : LAYER_SPREAD_MAX;
+    tierFactor[t] = Math.max(LAYER_SPREAD_MIN, Math.min(LAYER_SPREAD_MAX, raw));
+    tierGrow[t] = tierFactor[t] * reach;
+  }
+
+  function setTierTarget(tier: number, value: number) {
+    if (tier < 0 || tier >= numTiers) return;
+    state.tierTarget[tier] = clamp01(value);
   }
 
   // Landing schedule: groups follow the timeline, bricks of a group slightly apart.
@@ -204,8 +253,11 @@ export function createCore(model: Model): Core {
     wasExploded = false;
     cascadeT = -1;
     state.spread = 0;
+    state.tierTarget.fill(0);
+    state.tierSpread.fill(0);
     state.rise = 0;
     velSpread[0] = 0;
+    velTier.fill(0);
     seat.fill(0);
     velGap.fill(0);
     closeT.fill(0);
@@ -214,6 +266,7 @@ export function createCore(model: Model): Core {
     state.slabLift.fill(0);
     state.slide.fill(0);
     velSlide.fill(0);
+    state.version++;
   }
 
   function startIntro() {
@@ -237,6 +290,7 @@ export function createCore(model: Model): Core {
       introY[k] = 0;
       seated[k] = 1;
     }
+    state.version++;
   }
 
   function rebuild(animate: boolean) {
@@ -386,13 +440,51 @@ export function createCore(model: Model): Core {
         sliding = true;
       }
     }
+    // Hold gaps open around any tier whose bricks are still spread laterally.
+    for (let t = 0; t < numTiers; t++) {
+      if (state.tierSpread[t] > 0) {
+        for (const s of tierBrickSlabs[t]) mark(s);
+      }
+    }
 
     if (stepGaps(dt)) moving = true;
 
-    // The spread waits for every gap to clear the studs, and for any slide to come home.
+    // Per-slab clearance for both single-layer and full-stack lateral spread gates.
     let minGap = Number.POSITIVE_INFINITY;
     for (let s = 1; s < levels; s++) minGap = Math.min(minGap, state.gap[s]);
-    const spreadTarget = state.exploded && !busy && !sliding && minGap >= SLIDE_GATE ? 1 : 0;
+    for (let s = 0; s < levels; s++) {
+      const below = s > 0 ? state.gap[s] : Number.POSITIVE_INFINITY;
+      const above = s + 1 < levels ? state.gap[s + 1] : Number.POSITIVE_INFINITY;
+      slabClear[s] = Math.min(below, above);
+    }
+
+    // Active-layer lateral spread: gated per tier on real stud clearance for every brick slab.
+    const focusTier = state.focusEra >= 0 ? (model.eras[state.focusEra]?.level ?? -1) : -1;
+    let tierSpreading = false;
+    for (let t = 0; t < numTiers; t++) {
+      const brickSlabs = tierBrickSlabs[t];
+      let tierClear = brickSlabs.length > 0;
+      for (let i = 0; i < brickSlabs.length; i++) {
+        if (slabClear[brickSlabs[i]] < SLIDE_GATE) {
+          tierClear = false;
+          break;
+        }
+      }
+      const target =
+        !busy && !state.exploded && state.spread === 0 && t === focusTier && tierClear ? state.tierTarget[t] : 0;
+      const before = state.tierSpread[t];
+      state.tierSpread[t] = smoothDamp(before, target, velTier, t, LAYER_SPREAD_TIME, dt);
+      const snap = target === 0 ? 0.008 : 0.002;
+      if (Math.abs(state.tierSpread[t] - target) < snap) {
+        state.tierSpread[t] = target;
+        velTier[t] = 0;
+      }
+      if (state.tierSpread[t] !== before) moving = true;
+      if (state.tierSpread[t] > 0) tierSpreading = true;
+    }
+
+    // The full-stack spread waits for every gap to clear the studs, and for slides & tier spreads to come home.
+    const spreadTarget = state.exploded && !busy && !sliding && !tierSpreading && minGap >= SLIDE_GATE ? 1 : 0;
     const spreadBefore = state.spread;
     state.spread = smoothDamp(spreadBefore, spreadTarget, velSpread, 0, EXPLODE_SPREAD_TIME, dt);
     const spreadSnap = spreadTarget === 0 ? 0.015 : 0.002;
@@ -430,8 +522,10 @@ export function createCore(model: Model): Core {
 
       const dir = p.dir ? FACE_DIRS[p.dir] : null;
       const horiz = dir ? state.slide[k] * p.slideDist : 0;
-      const ox = (dir ? dir.x * horiz : 0) + spreadX[k] * state.spread;
-      const oz = (dir ? dir.z * horiz : 0) + spreadZ[k] * state.spread;
+      const tier = model.slabs[p.slab].level;
+      const f = EXPLODE_SPREAD * state.spread + (p.kind === "brick" ? tierFactor[tier] * state.tierSpread[tier] : 0);
+      const ox = (dir ? dir.x * horiz : 0) + ux[k] * f;
+      const oz = (dir ? dir.z * horiz : 0) + uz[k] * f;
       if (Math.abs(ox) + Math.abs(oz) > 1e-5) {
         if (clear < state.minClearWhileSliding) state.minClearWhileSliding = clear;
         if (clear < STUD_CLEARANCE) state.violations++;
@@ -470,6 +564,7 @@ export function createCore(model: Model): Core {
       if (Math.abs(state.glow[k] - glowTarget) < 0.004) state.glow[k] = glowTarget;
       if (state.glow[k] !== glowBefore) moving = true;
     }
+    if (moving) state.version++;
     return moving;
   }
 
@@ -482,7 +577,7 @@ export function createCore(model: Model): Core {
     for (let i = 0; i < 600 && step(1 / 30); i++);
   }
 
-  return { state, step, startIntro, endIntro, rebuild, settle };
+  return { state, tierGrow, setTierTarget, step, startIntro, endIntro, rebuild, settle };
 }
 
 /**

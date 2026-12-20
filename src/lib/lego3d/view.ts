@@ -24,7 +24,12 @@ export interface Frame {
  * An exploded view grows the silhouette with its own progress, so the camera backs
  * away in step with the pieces.
  */
-export function frameFor(width: number, height: number, view: ViewState, model: Pick<Model, "height" | "profile">): Frame {
+export function frameFor(
+  width: number,
+  height: number,
+  view: ViewState,
+  model: Pick<Model, "height" | "profile" | "slabs">,
+): Frame {
   const tanV = Math.tan((FOV_DEG * Math.PI) / 360);
   const tanH = tanV * (width / height);
   const free = Math.max(0.35, (height - view.insetTop - view.insetBottom) / height);
@@ -43,7 +48,9 @@ export function frameFor(width: number, height: number, view: ViewState, model: 
     model.profile.forEach(([y, r0], i) => {
       // Two rings per slab; an exploded view lifts each slab by the gaps below it. The
       // topmost ring carries the headroom for the layers an inspection lifts.
-      const r = r0 * wide;
+      const slab = model.slabs[i >> 1];
+      const grow = view.layerTier >= 0 && slab?.level === view.layerTier && slab.kind === "brick" ? view.layerGrow : 0;
+      const r = r0 * wide + grow;
       const yy = y + (i >> 1) * EXPLODE_GAP * view.rise + (i === top ? LIFT * 1.25 : 0) - targetY;
       for (const h of [r, -r]) {
         // Screen-up offset and depth towards the camera of the ring's near / far point.

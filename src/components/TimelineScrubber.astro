@@ -350,10 +350,12 @@ const baseLogoSvg = readFileSync(
     TIMELINE_GROUPS,
     TIMELINE_MOMENTS,
     normToYear,
+    scrubOpenEnvelope,
     yearToNorm,
     type TimelineEra,
     type TimelineGroup,
   } from "../data/timeline";
+  import { publishScrub } from "../lib/scrub-channel";
   import {
     DEFAULT_THEME,
     THEMES,
@@ -416,10 +418,85 @@ const baseLogoSvg = readFileSync(
     let norm = 0;
     let activeGroup = -1;
     let activeEra = -1;
+    let lastNearIdx = -1;
+    let lastAriaYr = -1;
+    let lastAriaGroup = -2;
     let dragging = false;
+    let dragMoved = false;
+    let clickedGroup = -1;
     let pointerId: number | null = null;
+    let trackLeft = 0;
+    let trackWidth = 1;
+    let downX = 0;
+    let lastMoveX = 0;
+    let lastMoveT = 0;
+    let velPxMs = 0;
+    let layerEngaged = false;
+    let dwellTimer = 0;
     let currentTheme: ThemeId = isThemeId(slot?.dataset.theme) ? slot.dataset.theme : DEFAULT_THEME;
     let palette: Readonly<Record<string, ScrubberEraColors>> = scrubberThemeColors(currentTheme);
+
+    /** Fast flicks above this speed (px/ms) skip flashing intermediate layers open. */
+    const FAST_SCRUB_VEL = 0.35;
+    /** Once a flick slows below this speed (px/ms), engage the current era's layer spread. */
+    const SLOW_SCRUB_VEL = 0.2;
+    /** Brief pause inside an era after a fast flick before opening its layer. */
+    const DWELL_MS = 100;
+
+    function measureTrack() {
+      const rect = track.getBoundingClientRect();
+      trackLeft = rect.left;
+      trackWidth = Math.max(1, rect.width);
+    }
+    measureTrack();
+    const trackResizeObserver = new ResizeObserver(measureTrack);
+    trackResizeObserver.observe(track);
+    signal.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(dwellTimer);
+        dwellTimer = 0;
+        trackResizeObserver.disconnect();
+        publishScrub(-1, 0);
+      },
+      { once: true },
+    );
+
+    function clearDwell() {
+      if (dwellTimer) {
+        clearTimeout(dwellTimer);
+        dwellTimer = 0;
+      }
+    }
+
+    function syncScrubChannel(discrete: boolean) {
+      if (activeGroup < 0) {
+        clearDwell();
+        layerEngaged = false;
+        publishScrub(-1, 0);
+        return;
+      }
+      const group = TIMELINE_GROUPS[activeGroup];
+      if (discrete) {
+        clearDwell();
+        layerEngaged = true;
+        publishScrub(group.primaryEraIndex, 1);
+        return;
+      }
+      if (!layerEngaged) {
+        publishScrub(group.primaryEraIndex, 0);
+        return;
+      }
+      let open = scrubOpenEnvelope(group, norm, trackWidth);
+      // If a drag started via click inside this same group's entry ramp, don't dip shut on the first move.
+      if (activeGroup === clickedGroup) {
+        const spanL = yearToNorm(group.start);
+        const spanR = yearToNorm(group.end);
+        const u = (norm - spanL) / Math.max(1e-6, spanR - spanL);
+        if (u < 0.5) open = 1;
+      }
+      publishScrub(group.primaryEraIndex, open);
+    }
 
     /** Applies single-era or dual-color grouped gradient tokens to the active rail span. */
     function applySpanColors(group: TimelineGroup) {
@@ -478,7 +555,12 @@ const baseLogoSvg = readFileSync(
      * sides cannot echo each other. Before the first era `groupIdx` is -1: nothing is lit
      * on the rail and the hero returns to its full-stack base view.
      */
-    function applyNorm(nextNorm: number, forceEmit = false, preferredEraIdx?: number) {
+    function applyNorm(
+      nextNorm: number,
+      forceEmit = false,
+      preferredEraIdx?: number,
+      mode: "discrete" | "drag" = "discrete",
+    ) {
       norm = clamp(nextNorm, 0, 1);
       const yr = normToYear(norm);
       const displayYr = Math.min(2026, Math.max(1996, Math.floor(yr + 0.05)));
@@ -504,9 +586,14 @@ const baseLogoSvg = readFileSync(
           }
         }
       }
-      momentStems.forEach((el, i) => el.classList.toggle("is-near", i === nearIdx));
+      if (nearIdx !== lastNearIdx) {
+        if (lastNearIdx >= 0) momentStems[lastNearIdx]?.classList.remove("is-near");
+        if (nearIdx >= 0) momentStems[nearIdx]?.classList.add("is-near");
+        lastNearIdx = nearIdx;
+      }
 
-      if (groupIdx !== activeGroup || forceEmit) {
+      const groupChanged = groupIdx !== activeGroup;
+      if (groupChanged || forceEmit) {
         activeGroup = groupIdx;
         activeEra = eraIdx;
         eraSpan.classList.toggle("is-off", !group);
@@ -530,8 +617,38 @@ const baseLogoSvg = readFileSync(
         if (slot) slot.dataset.activeIndex = String(preferredEraIdx);
       }
 
-      thumb.setAttribute("aria-valuenow", String(displayYr));
-      thumb.setAttribute("aria-valuetext", `${displayYr} — ${group ? group.title : "All eras"}`);
+      if (mode === "drag") {
+        if (groupChanged) {
+          clickedGroup = -1;
+          clearDwell();
+          if (groupIdx < 0) {
+            layerEngaged = false;
+          } else if (velPxMs > FAST_SCRUB_VEL) {
+            layerEngaged = false;
+            const targetGroup = groupIdx;
+            dwellTimer = window.setTimeout(() => {
+              dwellTimer = 0;
+              if (dragging && activeGroup === targetGroup) {
+                layerEngaged = true;
+                syncScrubChannel(false);
+              }
+            }, DWELL_MS);
+          } else {
+            layerEngaged = true;
+          }
+        } else if (!layerEngaged && activeGroup >= 0 && velPxMs <= SLOW_SCRUB_VEL) {
+          clearDwell();
+          layerEngaged = true;
+        }
+      }
+      syncScrubChannel(mode === "discrete");
+
+      if (displayYr !== lastAriaYr || activeGroup !== lastAriaGroup) {
+        lastAriaYr = displayYr;
+        lastAriaGroup = activeGroup;
+        thumb.setAttribute("aria-valuenow", String(displayYr));
+        thumb.setAttribute("aria-valuetext", `${displayYr} — ${group ? group.title : "All eras"}`);
+      }
     }
 
     function selectGroup(groupIdx: number, forceEmit = false) {
@@ -554,12 +671,11 @@ const baseLogoSvg = readFileSync(
       applyNorm(era.current ? 1.0 : yearToNorm(era.start), forceEmit, safe);
     }
 
-    /** Tells the hero the visitor is driving the rail, even inside one era. */
+    /** Announces the start of a scrubber interaction so the hero can dismiss its hint. */
     const noteScrub = () => window.dispatchEvent(new CustomEvent("home:scrub"));
 
     function normFromClientX(clientX: number) {
-      const rect = track.getBoundingClientRect();
-      return clamp((clientX - rect.left) / Math.max(1, rect.width), 0, 1);
+      return clamp((clientX - trackLeft) / trackWidth, 0, 1);
     }
 
     rail.addEventListener(
@@ -568,13 +684,20 @@ const baseLogoSvg = readFileSync(
         if (dragging) return;
         if (e.pointerType === "mouse" && e.button !== 0) return;
         e.preventDefault();
+        measureTrack();
         thumb.focus({ preventScroll: true });
         dragging = true;
+        dragMoved = false;
+        downX = e.clientX;
+        lastMoveX = e.clientX;
+        lastMoveT = e.timeStamp;
+        velPxMs = 0;
         pointerId = e.pointerId;
         rail.classList.add("is-dragging");
         try { rail.setPointerCapture(e.pointerId); } catch {}
         noteScrub();
-        applyNorm(normFromClientX(e.clientX), true);
+        applyNorm(normFromClientX(e.clientX), true, undefined, "discrete");
+        clickedGroup = activeGroup;
       },
       { signal },
     );
@@ -583,19 +706,29 @@ const baseLogoSvg = readFileSync(
       "pointermove",
       (e) => {
         if (!dragging || (pointerId !== null && e.pointerId !== pointerId)) return;
-        noteScrub();
-        applyNorm(normFromClientX(e.clientX));
+        const dt = Math.max(1, e.timeStamp - lastMoveT);
+        const instV = Math.abs(e.clientX - lastMoveX) / dt;
+        velPxMs = velPxMs * 0.65 + instV * 0.35;
+        lastMoveX = e.clientX;
+        lastMoveT = e.timeStamp;
+        if (!dragMoved && Math.abs(e.clientX - downX) >= 4) dragMoved = true;
+        applyNorm(normFromClientX(e.clientX), false, undefined, dragMoved ? "drag" : "discrete");
       },
       { signal },
     );
 
     const endDrag = (e: PointerEvent) => {
       if (!dragging || (pointerId !== null && e.pointerId !== pointerId)) return;
+      clearDwell();
       dragging = false;
+      dragMoved = false;
+      clickedGroup = -1;
+      velPxMs = 0;
       rail.classList.remove("is-dragging");
       try { rail.releasePointerCapture(e.pointerId); } catch {}
       pointerId = null;
-      applyNorm(norm);
+      // Settle cleanly open on the resting era (or closed in pre-era) when released.
+      applyNorm(norm, false, undefined, "discrete");
     };
 
     window.addEventListener("pointerup", endDrag, { signal });

@@ -38,6 +38,7 @@ import { DEFAULT_THEME, FILLER_QUIET, pieceColors, THEMES, type PieceColors, typ
 import { createCore, pickPiece } from "./physics";
 import type { HeroRenderer, Palette, ViewState } from "./types";
 import { frameFor, maxPan } from "./view";
+import { scrubChannel } from "../scrub-channel";
 
 /** Typed in `TimelineScrubber.astro`; read loosely here so neither side imports the other. */
 interface ScrubberAdapter {
@@ -81,6 +82,8 @@ export interface HeroStats {
   exploded: boolean;
   /** 0..1 progress of the exploded spread. */
   spread: number;
+  /** Per blueprint tier: 0..1 live lateral spread progress. */
+  tierSpread: number[];
   inView: boolean;
   /** Brick titles currently readable, out of all of them. */
   titlesShown: number;
@@ -181,6 +184,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
 
   const view: ViewState = {
     yaw: DEFAULT_YAW, pitch: DEFAULT_PITCH, zoom: 1, pan: 0, insetTop: 8, insetBottom: 44, rise: 0, spread: 0,
+    layerTier: -1, layerGrow: 0,
   };
   const cam = {
     yawVel: 0,
@@ -206,6 +210,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   let dirty = false;
   let quiet = 0;
   let frames = 0;
+  let lastScrubSeq = -1;
   /** True when the last frame moved nothing but the idle spin: such frames run at 30 fps. */
   let spinOnly = false;
   let W = 1;
@@ -237,7 +242,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     }
   }
 
-  /** A drag, tap, zoom, key or scrub: the idle spin stops at once and waits out its pause. */
+  /** A direct drag, tap, zoom or key on the stage pauses the idle spin for AUTO_ROTATE_RESUME_MS. */
   function noteInteraction() {
     spin.lastInput = performance.now();
     spin.speed = 0;
@@ -302,9 +307,48 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       if (Math.abs(view.pan - cam.panTarget) < 0.0008) view.pan = cam.panTarget;
       moving = true;
     }
+    if (scrubChannel.seq !== lastScrubSeq) {
+      lastScrubSeq = scrubChannel.seq;
+      syncTierTargets();
+      if (reducedMotion()) core.settle();
+    }
     if (core.step(dt)) moving = true;
     view.rise = st.rise;
     view.spread = st.spread;
+
+    // Smooth camera framing for an actively spreading layer: hold on any outgoing spread tier
+    // until it finishes closing so switching eras never causes a one-frame distance jump.
+    const focusTier = !st.exploded && st.focusEra >= 0 ? (eraOf(st.focusEra)?.level ?? -1) : -1;
+    let activeSpreadTier = -1;
+    let bestSpread = 0.05;
+    for (let t = 0; t < st.tierSpread.length; t++) {
+      if (st.tierSpread[t] > bestSpread) {
+        bestSpread = st.tierSpread[t];
+        activeSpreadTier = t;
+      }
+    }
+    let growTarget = 0;
+    if (activeSpreadTier >= 0) {
+      growTarget =
+        activeSpreadTier === focusTier && (st.tierTarget[focusTier] > 0 || st.tierSpread[focusTier] > 0)
+          ? core.tierGrow[activeSpreadTier]
+          : core.tierGrow[activeSpreadTier] * st.tierSpread[activeSpreadTier];
+    } else if (focusTier >= 0 && st.tierTarget[focusTier] > 0) {
+      activeSpreadTier = focusTier;
+      growTarget = core.tierGrow[focusTier];
+    }
+    if (activeSpreadTier >= 0) view.layerTier = activeSpreadTier;
+    if (view.layerGrow !== growTarget) {
+      if (reducedMotion()) {
+        view.layerGrow = growTarget;
+      } else {
+        const k = 1 - Math.exp(-6 * dt);
+        view.layerGrow += (growTarget - view.layerGrow) * k;
+        if (Math.abs(view.layerGrow - growTarget) < 0.002) view.layerGrow = growTarget;
+      }
+      moving = true;
+    }
+    if (view.layerGrow === 0 && growTarget === 0) view.layerTier = -1;
 
     if (fade) {
       // Theme crossfade: live colours & opacity density glide; nothing is rebuilt.
@@ -482,11 +526,30 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     invalidate();
   }
 
+  /** Syncs per-tier lateral spread targets from the focused era and the zero-alloc scrub channel. */
+  function syncTierTargets() {
+    const focusTier = !st.exploded && st.focusEra >= 0 ? (eraOf(st.focusEra)?.level ?? -1) : -1;
+    const scrubTier = scrubChannel.era >= 0 ? (eraOf(scrubChannel.era)?.level ?? -1) : -1;
+    for (let t = 0; t < st.tierTarget.length; t++) {
+      const open =
+        focusTier >= 0 && t === focusTier
+          ? reducedMotion()
+            ? 1
+            : scrubTier === focusTier
+              ? scrubChannel.open
+              : 1
+          : 0;
+      core.setTierTarget(t, open);
+    }
+  }
+
   /** The era in focus (-1 is the full-stack base view). Focusing an era ends an exploded view. */
   function setFocusEra(index: number) {
     st.focusEra = index;
     slot.dataset.era = String(index);
     if (index >= 0 && st.exploded) setExploded(false);
+    syncTierTargets();
+    if (reducedMotion()) core.settle();
     invalidate();
   }
 
@@ -533,6 +596,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     st.exploded = on;
     slot.dataset.exploded = String(on);
     explodeBtn?.setAttribute("aria-pressed", String(on));
+    syncTierTargets();
     if (reducedMotion()) core.settle();
     noteInteraction();
     invalidate();
@@ -949,11 +1013,11 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   window.addEventListener("pageshow", () => invalidate(), { signal });
   motionQuery.addEventListener("change", () => invalidate(), { signal });
   window.addEventListener("home:era-change", onEraChange, { signal });
-  // Any move of the scrubber, even inside one era, is the visitor driving the stage.
+  // Dismiss the stage hint when the visitor uses the scrubber, while letting the idle spin continue.
   window.addEventListener("home:scrub", () => {
-    slot.dataset.hint = "off";
-    noteInteraction();
+    if (slot.dataset.hint !== "off") slot.dataset.hint = "off";
   }, { signal });
+  scrubChannel.wake = invalidate;
 
   explodeBtn?.addEventListener("click", () => setExploded(!st.exploded), { signal });
   rebuildBtn?.addEventListener("click", rebuild, { signal });
@@ -1028,6 +1092,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       rotating: raf !== 0 && spin.turning,
       exploded: st.exploded,
       spread: +st.spread.toFixed(4),
+      tierSpread: Array.from(st.tierSpread, (v) => +v.toFixed(4)),
       inView,
       titlesShown: titled.filter((p) => st.textOp[p.index] > 0.5).length,
       titles: titled.length,
@@ -1169,6 +1234,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       raf = 0;
       clearTimeout(hoverTimer);
       clearTimeout(spin.timer);
+      if (scrubChannel.wake === invalidate) scrubChannel.wake = null;
       controller.abort();
       resizeObserver.disconnect();
       viewObserver.disconnect();

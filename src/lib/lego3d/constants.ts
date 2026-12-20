@@ -64,6 +64,16 @@ export const EXPLODE_SPREAD_TIME = 0.26;
 /** Delay between the levels when an exploded view collapses, bottom → top. */
 export const EXPLODE_CASCADE = 0.035;
 
+// --- Active-layer lateral spread ---------------------------------------------
+/** Max radial spread factor for a focused layer (upper tiers). */
+export const LAYER_SPREAD_MAX = 0.42;
+/** Floor on the radial spread factor so wide base layers (Origins) still fan out clearly. */
+export const LAYER_SPREAD_MIN = 0.24;
+/** Critically damped smooth time for single-layer lateral spread. */
+export const LAYER_SPREAD_TIME = 0.2;
+/** Extra silhouette radius (world units) before tapering upper-tier spread toward the floor. */
+export const LAYER_REACH_BUDGET = 0.5;
+
 // --- Brick-laying landing ----------------------------------------------------
 /** Start height above the seat: high enough to enter from above the stage. */
 export const INTRO_DROP = 11.5;
@@ -93,7 +103,7 @@ export const ZOOM_MIN = 0.6;
 export const ZOOM_MAX = 2.6;
 /** Idle spin: one revolution in about 45 seconds. */
 export const AUTO_ROTATE_SPEED = (2 * Math.PI) / 45;
-/** The spin resumes this long after the last drag, tap, zoom, key or scrub. */
+/** The spin resumes this long after the last drag, tap, zoom or key on the stage. */
 export const AUTO_ROTATE_RESUME_MS = 4_000;
 /** The spin picks its speed up (and lets it go) over about this long. */
 export const AUTO_ROTATE_EASE = 1.1;

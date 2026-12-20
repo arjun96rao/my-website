@@ -13,6 +13,9 @@ export interface ViewState {
   /** 0..1 progress of an exploded view (its rise and its spread): the fit makes room for it. */
   rise: number;
   spread: number;
+  /** Blueprint tier currently spreading laterally (-1 when none) and its extra silhouette radius. */
+  layerTier: number;
+  layerGrow: number;
 }
 
 export interface Ray {
