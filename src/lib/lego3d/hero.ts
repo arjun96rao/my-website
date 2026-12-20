@@ -487,6 +487,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     st.focusEra = index;
     slot.dataset.era = String(index);
     if (index >= 0 && st.exploded) setExploded(false);
+    if (reducedMotion()) core.settle();
     invalidate();
   }
 
@@ -534,7 +535,6 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     slot.dataset.exploded = String(on);
     explodeBtn?.setAttribute("aria-pressed", String(on));
     if (reducedMotion()) core.settle();
-    noteInteraction();
     invalidate();
   }
 
@@ -954,7 +954,10 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     if (slot.dataset.hint !== "off") slot.dataset.hint = "off";
   }, { signal });
 
-  explodeBtn?.addEventListener("click", () => setExploded(!st.exploded), { signal });
+  explodeBtn?.addEventListener("click", () => {
+    noteInteraction();
+    setExploded(!st.exploded);
+  }, { signal });
   rebuildBtn?.addEventListener("click", rebuild, { signal });
   settingsBtn?.addEventListener("click", () => openPanel(!panelOpen()), { signal });
   panelClose?.addEventListener("click", () => openPanel(false), { signal });
@@ -1063,7 +1066,10 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     },
     setTheme,
     setAutoRotate,
-    setExploded,
+    setExploded: (on) => {
+      noteInteraction();
+      setExploded(on);
+    },
     rebuild,
     locate: (id) => {
       const index = byId(id);

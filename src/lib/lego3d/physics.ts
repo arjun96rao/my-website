@@ -330,7 +330,6 @@ export function createCore(model: Model): Core {
     if (!anyOpen && !holdOpen) cascadeT = -1;
     const full = (levels - 1) * EXPLODE_GAP - 2 * LIFT;
     state.rise = clamp01((lift - 2 * LIFT) / full);
-    if (moving) state.version++;
     return moving;
   }
 
