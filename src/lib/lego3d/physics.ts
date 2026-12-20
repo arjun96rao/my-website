@@ -253,7 +253,6 @@ export function createCore(model: Model): Core {
     wasExploded = false;
     cascadeT = -1;
     state.spread = 0;
-    state.tierTarget.fill(0);
     state.tierSpread.fill(0);
     state.rise = 0;
     velSpread[0] = 0;

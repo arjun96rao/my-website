@@ -102,7 +102,7 @@ export function createCanvas2DRenderer(
 
   function render(view: ViewState) {
     aim(view);
-    shown = { ...view };
+    shown = { ...view, layerGrow: view.layerGrow.slice() };
     const c = ctx!;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, width, height);

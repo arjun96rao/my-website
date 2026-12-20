@@ -184,7 +184,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
 
   const view: ViewState = {
     yaw: DEFAULT_YAW, pitch: DEFAULT_PITCH, zoom: 1, pan: 0, insetTop: 8, insetBottom: 44, rise: 0, spread: 0,
-    layerTier: -1, layerGrow: 0,
+    layerGrow: new Float32Array(st.tierSpread.length),
   };
   const cam = {
     yawVel: 0,
@@ -316,39 +316,25 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     view.rise = st.rise;
     view.spread = st.spread;
 
-    // Smooth camera framing for an actively spreading layer: hold on any outgoing spread tier
-    // until it finishes closing so switching eras never causes a one-frame distance jump.
+    // Smooth camera framing per blueprint tier so outgoing & incoming spread tiers ease
+    // independently with zero one-frame distance jumps.
     const focusTier = !st.exploded && st.focusEra >= 0 ? (eraOf(st.focusEra)?.level ?? -1) : -1;
-    let activeSpreadTier = -1;
-    let bestSpread = 0.05;
     for (let t = 0; t < st.tierSpread.length; t++) {
-      if (st.tierSpread[t] > bestSpread) {
-        bestSpread = st.tierSpread[t];
-        activeSpreadTier = t;
+      const growTarget =
+        t === focusTier && (st.tierTarget[t] > 0 || st.tierSpread[t] > 0)
+          ? core.tierGrow[t]
+          : core.tierGrow[t] * st.tierSpread[t];
+      if (view.layerGrow[t] !== growTarget) {
+        if (reducedMotion()) {
+          view.layerGrow[t] = growTarget;
+        } else {
+          const k = 1 - Math.exp(-6 * dt);
+          view.layerGrow[t] += (growTarget - view.layerGrow[t]) * k;
+          if (Math.abs(view.layerGrow[t] - growTarget) < 0.002) view.layerGrow[t] = growTarget;
+        }
+        moving = true;
       }
     }
-    let growTarget = 0;
-    if (activeSpreadTier >= 0) {
-      growTarget =
-        activeSpreadTier === focusTier && (st.tierTarget[focusTier] > 0 || st.tierSpread[focusTier] > 0)
-          ? core.tierGrow[activeSpreadTier]
-          : core.tierGrow[activeSpreadTier] * st.tierSpread[activeSpreadTier];
-    } else if (focusTier >= 0 && st.tierTarget[focusTier] > 0) {
-      activeSpreadTier = focusTier;
-      growTarget = core.tierGrow[focusTier];
-    }
-    if (activeSpreadTier >= 0) view.layerTier = activeSpreadTier;
-    if (view.layerGrow !== growTarget) {
-      if (reducedMotion()) {
-        view.layerGrow = growTarget;
-      } else {
-        const k = 1 - Math.exp(-6 * dt);
-        view.layerGrow += (growTarget - view.layerGrow) * k;
-        if (Math.abs(view.layerGrow - growTarget) < 0.002) view.layerGrow = growTarget;
-      }
-      moving = true;
-    }
-    if (view.layerGrow === 0 && growTarget === 0) view.layerTier = -1;
 
     if (fade) {
       // Theme crossfade: live colours & opacity density glide; nothing is rebuilt.
@@ -598,7 +584,6 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     explodeBtn?.setAttribute("aria-pressed", String(on));
     syncTierTargets();
     if (reducedMotion()) core.settle();
-    noteInteraction();
     invalidate();
   }
 
@@ -938,7 +923,13 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     const hit = pick(p[0], p[1]);
     if (hit >= 0) {
       // Snapshot before pin() starts moving anything.
-      lastTap = { t: now, piece: hit, p, scene: { off: st.off.slice(), visible: st.visible.slice() }, view: { ...view } };
+      lastTap = {
+        t: now,
+        piece: hit,
+        p,
+        scene: { off: st.off.slice(), visible: st.visible.slice() },
+        view: { ...view, layerGrow: view.layerGrow.slice() },
+      };
       pin(hit);
     } else {
       lastTap = null;
@@ -1019,7 +1010,10 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   }, { signal });
   scrubChannel.wake = invalidate;
 
-  explodeBtn?.addEventListener("click", () => setExploded(!st.exploded), { signal });
+  explodeBtn?.addEventListener("click", () => {
+    noteInteraction();
+    setExploded(!st.exploded);
+  }, { signal });
   rebuildBtn?.addEventListener("click", rebuild, { signal });
   settingsBtn?.addEventListener("click", () => openPanel(!panelOpen()), { signal });
   panelClose?.addEventListener("click", () => openPanel(false), { signal });
@@ -1129,7 +1123,10 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     },
     setTheme,
     setAutoRotate,
-    setExploded,
+    setExploded: (on) => {
+      noteInteraction();
+      setExploded(on);
+    },
     rebuild,
     locate: (id) => {
       const index = byId(id);

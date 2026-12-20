@@ -469,6 +469,20 @@ const baseLogoSvg = readFileSync(
       }
     }
 
+    function scheduleDwell(targetGroup: number) {
+      clearDwell();
+      dwellTimer = window.setTimeout(() => {
+        dwellTimer = 0;
+        if (!dragging || activeGroup !== targetGroup || layerEngaged) return;
+        if (performance.now() - lastMoveT >= DWELL_MS - 10 || velPxMs <= SLOW_SCRUB_VEL) {
+          layerEngaged = true;
+          syncScrubChannel(false);
+        } else {
+          scheduleDwell(targetGroup);
+        }
+      }, DWELL_MS);
+    }
+
     function syncScrubChannel(discrete: boolean) {
       if (activeGroup < 0) {
         clearDwell();
@@ -487,14 +501,8 @@ const baseLogoSvg = readFileSync(
         publishScrub(group.primaryEraIndex, 0);
         return;
       }
-      let open = scrubOpenEnvelope(group, norm, trackWidth);
-      // If a drag started via click inside this same group's entry ramp, don't dip shut on the first move.
-      if (activeGroup === clickedGroup) {
-        const spanL = yearToNorm(group.start);
-        const spanR = yearToNorm(group.end);
-        const u = (norm - spanL) / Math.max(1e-6, spanR - spanL);
-        if (u < 0.5) open = 1;
-      }
+      // If a drag started via a click inside this group, keep it cleanly open without dipping on pixel 4.
+      const open = activeGroup === clickedGroup ? 1 : scrubOpenEnvelope(group, norm, trackWidth);
       publishScrub(group.primaryEraIndex, open);
     }
 
@@ -625,14 +633,7 @@ const baseLogoSvg = readFileSync(
             layerEngaged = false;
           } else if (velPxMs > FAST_SCRUB_VEL) {
             layerEngaged = false;
-            const targetGroup = groupIdx;
-            dwellTimer = window.setTimeout(() => {
-              dwellTimer = 0;
-              if (dragging && activeGroup === targetGroup) {
-                layerEngaged = true;
-                syncScrubChannel(false);
-              }
-            }, DWELL_MS);
+            scheduleDwell(groupIdx);
           } else {
             layerEngaged = true;
           }

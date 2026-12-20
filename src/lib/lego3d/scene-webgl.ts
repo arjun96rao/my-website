@@ -741,7 +741,7 @@ export const createScene: SceneFactory = (model, state, palette, caps) => {
 
   function update(view: ViewState) {
     aim(view);
-    shown = { ...view };
+    shown = { ...view, layerGrow: view.layerGrow.slice() };
 
     // Live state of every piece (skip GPU upload on pure idle-spin frames).
     let upload = false;

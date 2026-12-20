@@ -49,7 +49,7 @@ export function frameFor(
       // Two rings per slab; an exploded view lifts each slab by the gaps below it. The
       // topmost ring carries the headroom for the layers an inspection lifts.
       const slab = model.slabs[i >> 1];
-      const grow = view.layerTier >= 0 && slab?.level === view.layerTier && slab.kind === "brick" ? view.layerGrow : 0;
+      const grow = slab && slab.kind === "brick" ? (view.layerGrow[slab.level] ?? 0) : 0;
       const r = r0 * wide + grow;
       const yy = y + (i >> 1) * EXPLODE_GAP * view.rise + (i === top ? LIFT * 1.25 : 0) - targetY;
       for (const h of [r, -r]) {
