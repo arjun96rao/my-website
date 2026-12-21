@@ -61,7 +61,7 @@ import {
   WALL,
 } from "./constants";
 import type { FaceKey } from "./blueprint";
-import { drawBrickLabel, drawPlateLabel } from "./labels";
+import { drawBrickLabel, drawPlateLabel, invalidateLabelMetrics } from "./labels";
 import type { Model, Piece } from "./model";
 import type { CoreState } from "./physics";
 import { createSorter } from "./sort";
@@ -149,6 +149,8 @@ function buildAtlas(model: Model, width: number, height: number): Atlas {
   const paint = () => {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+    // Every paint measures afresh, in the font that is loaded now.
+    invalidateLabelMetrics();
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, width, height);
     for (const e of entries) {
@@ -446,10 +448,11 @@ void main() {
   int id = int(aMeta.x + 0.5);
   vec4 motion = texelFetch(uPieces, ivec2(id, 0), 0); // offset xyz, label opacity
   vec4 state = texelFetch(uPieces, ivec2(id, 1), 0);  // glow, focus, quiet, plate
+  vec4 body = texelFetch(uPieces, ivec2(id, 2), 0);   // body colour, dim
   vec3 world = position + motion.xyz;
   vN = normal;
   vW = world;
-  vColor = texelFetch(uPieces, ivec2(id, 2), 0).rgb;
+  vColor = body.rgb;
   vEdgeCol = texelFetch(uPieces, ivec2(id, 3), 0).rgb;
   vInk = texelFetch(uPieces, ivec2(id, 4), 0).rgb;
   vFace = aFace;
@@ -468,7 +471,7 @@ void main() {
   else if (kind > 0.5) { wall = 0.19 + uOpacityBoost * 0.60; }        // far wall of the shell
   // A plate is a thin band of era-tinted glass: a little denser, so it reads as one.
   wall *= mix(state.z, 1.18, state.w);
-  vGlass = vec4(wall, rim, mix(state.z, 1.0, 0.45), 0.0);
+  vGlass = vec4(wall, rim, mix(state.z, 1.0, 0.45), body.a);
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
 }
 `;
@@ -496,8 +499,10 @@ void main() {
   float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
   float textOp = vFx.x;
   float glow = vFx.y;
-  float focus = max(vFx.z, 0.0);
-  float dim = max(-vFx.z, 0.0);
+  // Focus and dim travel apart: while the focus moves from one level to another a
+  // piece is part lit and part dimmed, exactly as the Canvas 2D renderer draws it.
+  float focus = vFx.z;
+  float dim = vGlass.w;
   float plate = vFx.w;
 
   // Soft studio light: a wrapped key, sky fill and the floor's bounce, which only
@@ -614,8 +619,8 @@ export const createScene: SceneFactory = (model, state, palette, caps) => {
   atlasTex.magFilter = LinearFilter;
   atlasTex.anisotropy = Math.min(8, caps.maxAnisotropy);
 
-  // Per-piece rows: 0 offset + label opacity, 1 glow + signed focus/dim + quiet + plate,
-  // 2 body colour, 3 edge colour, 4 label ink.
+  // Per-piece rows: 0 offset + label opacity, 1 glow + focus + quiet + plate,
+  // 2 body colour + dim, 3 edge colour, 4 label ink.
   const n = model.pieces.length;
   const data = new Float32Array(n * ROWS * 4);
   const dataTex = new DataTexture(data, n, ROWS, RGBAFormat, FloatType);
@@ -707,7 +712,8 @@ export const createScene: SceneFactory = (model, state, palette, caps) => {
   let height = 1;
   let lastShift = 0;
   /** The camera of the last frame, to put back after a ray is cast with an older one. */
-  let shown: ViewState | null = null;
+  const shown: ViewState = { yaw: 0, pitch: 0, zoom: 1, pan: 0, insetTop: 0, insetBottom: 0, rise: 0, spread: 0 };
+  let hasShown = false;
 
   const meta: Record<string, string | number> = {
     triangles: drawnTriangles,
@@ -747,9 +753,12 @@ export const createScene: SceneFactory = (model, state, palette, caps) => {
 
   function update(view: ViewState) {
     aim(view);
-    shown = { ...view };
+    Object.assign(shown, view);
+    hasShown = true;
 
-    // Live state of every piece (skip GPU upload on pure idle-spin frames).
+    // Live state of every piece. `state.version` moves with every write to the arrays
+    // read here (see `CoreState.version`), so a frame that only turns the camera, such
+    // as the idle spin, uploads nothing.
     let upload = false;
     if (stateVersion !== state.version) {
       stateVersion = state.version;
@@ -761,7 +770,8 @@ export const createScene: SceneFactory = (model, state, palette, caps) => {
         data[o + 2] = state.off[k * 3 + 2];
         data[o + 3] = state.textOp[k];
         data[n * 4 + o] = state.glow[k];
-        data[n * 4 + o + 1] = state.focus[k] - state.dim[k];
+        data[n * 4 + o + 1] = state.focus[k];
+        data[n * 8 + o + 3] = state.dim[k];
       }
     }
     if (paletteVersion !== palette.version) {
@@ -807,7 +817,7 @@ export const createScene: SceneFactory = (model, state, palette, caps) => {
     const dx = scratch.x - o.x, dy = scratch.y - o.y, dz = scratch.z - o.z;
     const len = Math.hypot(dx, dy, dz) || 1;
     const ray = { ox: o.x, oy: o.y, oz: o.z, dx: dx / len, dy: dy / len, dz: dz / len };
-    if (at && shown) aim(shown);
+    if (at && hasShown) aim(shown);
     return ray;
   }
 

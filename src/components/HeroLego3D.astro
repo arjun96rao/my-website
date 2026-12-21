@@ -15,7 +15,7 @@ const stageLabel =
   "double-tap to open its era in the timeline, Escape to step back.";
 ---
 
-<div id="heroLegoSlot" class="hero-lego" data-active-index="-1">
+<div id="heroLegoSlot" class="hero-lego">
   <div class="hero-surface" data-hero-surface tabindex="0" role="application" aria-label={stageLabel}></div>
 
   <div class="hero-controls" role="toolbar" aria-label="Sculpture controls">
@@ -383,6 +383,7 @@ const stageLabel =
 
 <script>
   import { NAVIGATE_START, PAGE_SWAP, normalizePath } from "../lib/navigation";
+  import { homeStoreFor } from "../lib/home/store";
   import { mountHero, type HeroHandle } from "../lib/lego3d/hero";
 
   let handle: HeroHandle | null = null;
@@ -405,7 +406,8 @@ const stageLabel =
     teardown();
     if (!slot) return;
     mountedSlot = slot;
-    handle = mountHero(slot);
+    // The Home shell's store: the timeline scrubber resolves the same one from its own markup.
+    handle = mountHero(slot, homeStoreFor(slot));
   }
 
   mount();

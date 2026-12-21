@@ -57,14 +57,17 @@ import { FACE_DIRS, type Model } from "./model";
 import type { Ray } from "./types";
 
 export interface CoreState {
-  /** Inspected piece (hovered or pinned), or -1. */
+  /** Pinned brick: the one piece that lifts and slides out, or -1. */
   active: number;
-  /** Era lit by the scrubber or a tap. -1 is the full-stack base view. */
+  /** Era lit by the scrubber or a tap. -1 is the full-stack base view. It alone drives focus and dimming. */
   focusEra: number;
-  /** Era of the hovered brick; it takes the focus while the hover lasts. -1 when nothing is hovered. */
-  hoverEra: number;
   /** Target of the holdable exploded view. */
   exploded: boolean;
+  /**
+   * Per piece: a floor under its glow, set from outside for a quiet highlight that
+   * moves nothing (the brick under the pointer, the brick of a moment being scrubbed).
+   */
+  readonly glowFloor: Float32Array;
   /** Per slab: gap below it, and the accumulated lift of the slab. */
   readonly gap: Float32Array;
   readonly slabLift: Float32Array;
@@ -84,7 +87,15 @@ export interface CoreState {
   readonly textOp: Float32Array;
   readonly off: Float32Array;
   readonly visible: Uint8Array;
-  /** Bumped whenever any piece transform, visibility, or highlight state changes. */
+  /**
+   * Dirty counter of everything a renderer draws per piece: `off`, `visible`, `textOp`,
+   * `glow`, `focus` and `dim`. The WebGL view uploads its piece texture only when this
+   * moves, so the invariant is strict: **whatever writes one of those arrays bumps
+   * `version` in the same call**. Only this module writes them: `step()` bumps once
+   * whenever it reports movement, and `resetMotion()`, `startIntro()` and `endIntro()`
+   * bump for their direct writes. Everything else (`active`, `focusEra`, `exploded`,
+   * `glowFloor`) is an input: it shows only through a later `step()`, which bumps.
+   */
   version: number;
   /** Seconds into the landing, or -1 when it is not playing. */
   introT: number;
@@ -149,8 +160,8 @@ export function createCore(model: Model): Core {
   const state: CoreState = {
     active: -1,
     focusEra: -1,
-    hoverEra: -1,
     exploded: false,
+    glowFloor: new Float32Array(n),
     gap: new Float32Array(levels),
     slabLift: new Float32Array(levels),
     slide: new Float32Array(n),
@@ -234,6 +245,7 @@ export function createCore(model: Model): Core {
       seated[k] = 0;
       flash[k] = 0;
     }
+    state.version++;
   }
 
   function endIntro() {
@@ -266,9 +278,11 @@ export function createCore(model: Model): Core {
     if (slab + 1 < levels) want[slab + 1] = 1;
   };
 
-  function stepGaps(dt: number): boolean {
+  function stepGaps(dt: number, busy: boolean): boolean {
     let moving = false;
-    const holdOpen = state.exploded || state.spread > 0;
+    // An exploded view opens from a standing sculpture only: never while it is landing
+    // or lifting off. Pieces that are still spread keep their gaps open regardless.
+    const holdOpen = (state.exploded && !busy) || state.spread > 0;
     if (state.exploded) cascadeT = -1;
     else if (wasExploded) cascadeT = 0;
     else if (cascadeT >= 0 && !holdOpen) cascadeT += dt;
@@ -395,7 +409,7 @@ export function createCore(model: Model): Core {
       }
     }
 
-    if (stepGaps(dt)) moving = true;
+    if (stepGaps(dt, busy)) moving = true;
 
     // The spread waits for every gap to clear the studs, and for any slide to come home.
     let minGap = Number.POSITIVE_INFINITY;
@@ -413,11 +427,10 @@ export function createCore(model: Model): Core {
     // Lift-off before a rebuild: the higher the slab, the faster it leaves.
     const burst = state.burstT >= 0 ? easeInCubic(state.burstT / BURST_TIME) : 0;
 
-    // Whoever holds the focus: a hovered brick's level for as long as the hover lasts.
-    // Co-planar eras (Cerner + COVID Transition on Level 2) share one focus level and
-    // stay lit together while remaining differentiated purely by brick colour.
-    const era = state.hoverEra >= 0 ? state.hoverEra : state.focusEra;
-    const focusLevel = era >= 0 ? (model.eras[era]?.level ?? -1) : -1;
+    // The era in focus alone decides what is lit and what is dimmed: hovering a brick
+    // never takes the focus. Co-planar eras (Cerner + COVID Transition on Level 2) share
+    // one focus level and stay lit together, told apart purely by brick colour.
+    const focusLevel = state.focusEra >= 0 ? (model.eras[state.focusEra]?.level ?? -1) : -1;
     const fade = 1 - Math.exp(-9 * dt);
 
     for (let k = 0; k < n; k++) {
@@ -472,13 +485,13 @@ export function createCore(model: Model): Core {
       if (Math.abs(state.dim[k] - dimTarget) < 0.004) state.dim[k] = dimTarget;
       if (state.dim[k] !== dimBefore) moving = true;
 
-      // Calm highlight for the inspected brick, and a brief one as a piece lands.
+      // Calm highlight for the pinned brick, a quieter one from `glowFloor`, a brief one as a piece lands.
       if (flash[k] > 0) {
         flash[k] *= Math.exp(-6.5 * dt);
         if (flash[k] < 0.01) flash[k] = 0;
         moving = true;
       }
-      const glowTarget = Math.max(k === state.active ? 1 : 0, flash[k] * 0.7);
+      const glowTarget = Math.max(k === state.active ? 1 : 0, flash[k] * 0.7, state.glowFloor[k]);
       const glowBefore = state.glow[k];
       state.glow[k] += (glowTarget - glowBefore) * fade;
       if (Math.abs(state.glow[k] - glowTarget) < 0.004) state.glow[k] = glowTarget;

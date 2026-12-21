@@ -5,7 +5,7 @@ import { TIMELINE_GROUPS, TIMELINE_MOMENTS, TIMELINE_START, yearToPct } from "..
 import { DEFAULT_THEME, scrubberThemeColors } from "../lib/lego3d/palettes";
 
 /**
- * Pure-HTML/CSS Event-Driven Timeline Scrubber (Theme-Synced).
+ * Pure-HTML/CSS Timeline Scrubber (Theme-Synced), a view of the shared Home store.
  * Zero <canvas>, zero extra logo files — inlines the exact base hex logo
  * from `public/icons/` (same pattern as Logo.astro) at a fixed 76% opacity.
  *
@@ -345,84 +345,54 @@ const baseLogoSvg = readFileSync(
 
 <script>
   import { PAGE_SWAP } from "../lib/navigation";
-  import {
-    TIMELINE_ERAS,
-    TIMELINE_GROUPS,
-    TIMELINE_MOMENTS,
-    normToYear,
-    yearToNorm,
-    type TimelineEra,
-    type TimelineGroup,
-  } from "../data/timeline";
-  import {
-    DEFAULT_THEME,
-    THEMES,
-    scrubberThemeColors,
-    type ScrubberEraColors,
-    type ThemeId,
-  } from "../lib/lego3d/palettes";
-
-  interface HomeHeroAdapter {
-    /** -1 selects the pre-era zone (the hero's full-stack base view). */
-    selectEra: (idx: number) => void;
-    setTimelineNorm: (t: number) => void;
-    /** The era in focus, or null in the pre-era zone. */
-    getActiveEra: () => TimelineEra | null;
-    destroy: () => void;
-  }
-
-  declare global {
-    interface Window {
-      HOME_HERO_ADAPTER?: HomeHeroAdapter;
-    }
-  }
+  import { TIMELINE_ERAS, TIMELINE_GROUPS, normToYear, yearToNorm, type TimelineGroup } from "../data/timeline";
+  import { scrubberThemeColors, type ScrubberEraColors, type ThemeId } from "../lib/lego3d/palettes";
+  import { homeStoreFor, type HomeState } from "../lib/home/store";
+  import { HOME_LEVELS, levelHomeNorm, levelOfEra } from "../lib/home/topology";
 
   const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 
-  /** Visual group holding the year, or -1 in the pre-era zone before the first era starts. */
-  const groupIndexForYear = (yr: number) => {
-    for (let i = TIMELINE_GROUPS.length - 1; i >= 0; i--) {
-      if (yr >= TIMELINE_GROUPS[i].start - 0.001) return i;
-    }
-    return -1;
-  };
+  /** Listeners, observer and store subscription of the mounted rail, ended together. */
+  let mounted: AbortController | null = null;
 
-  const isThemeId = (value: string | undefined): value is ThemeId =>
-    typeof value === "string" && Object.prototype.hasOwnProperty.call(THEMES, value);
-
-  let activeCleanup: AbortController | null = null;
-
+  /**
+   * The rail is a view of the Home store (`src/lib/home/store.ts`), which the 3D hero
+   * shares: a drag or a key asks the store to move the thumb, and `render` draws
+   * whatever the store then holds, whoever changed it. A tap on a brick moves the thumb
+   * the same way. Nothing is sent to the hero, so nothing can echo back.
+   */
   function mountScrubber() {
-    // Tear down any previous visit's listeners & adapter cleanly on route swaps
-    activeCleanup?.abort();
-    activeCleanup = null;
-    delete window.HOME_HERO_ADAPTER;
+    // The previous visit's rail is gone with its page: end everything that belonged to it.
+    mounted?.abort();
+    mounted = null;
 
     const rail = document.getElementById("timelineRail");
     const track = document.getElementById("railTrack");
     const thumb = document.getElementById("railThumb");
     const eraSpan = document.getElementById("railEraSpan");
-    const slot = document.getElementById("heroLegoSlot");
 
     if (!rail || !track || !thumb || !eraSpan) return;
 
     const controller = new AbortController();
     const { signal } = controller;
-    activeCleanup = controller;
+    mounted = controller;
+    const store = homeStoreFor(rail);
 
     const groupStems = Array.from(rail.querySelectorAll<HTMLElement>("[data-group-stem]"));
     const momentStems = Array.from(rail.querySelectorAll<HTMLElement>("[data-moment-index]"));
 
-    let norm = 0;
-    let activeGroup = -1;
-    let activeEra = -1;
-    let lastNearIdx = -1;
+    // What the rail shows right now. `render` writes to the DOM only where the store differs.
+    let shownNorm = -1;
+    let shownGroup = -2;
+    let shownNear = -1;
+    let shownYear = -1;
+    let shownTheme: ThemeId | null = null;
+    let palette: Readonly<Record<string, ScrubberEraColors>> = {};
+
     let dragging = false;
     let pointerId: number | null = null;
     let trackLeft = 0;
     let trackWidth = 1;
-    let currentTheme: ThemeId = isThemeId(slot?.dataset.theme) ? slot.dataset.theme : DEFAULT_THEME;
-    let palette: Readonly<Record<string, ScrubberEraColors>> = scrubberThemeColors(currentTheme);
 
     function measureTrack() {
       const rect = track.getBoundingClientRect();
@@ -464,11 +434,10 @@ const baseLogoSvg = readFileSync(
       }
     }
 
-    /** Updates all scrubber stems & the active span to match the active 3D brick theme. */
-    function applyTheme(nextTheme: ThemeId) {
-      currentTheme = nextTheme;
-      palette = scrubberThemeColors(currentTheme);
-      rail.dataset.theme = currentTheme;
+    /** Updates all scrubber stems to match the active 3D brick theme. */
+    function applyTheme(theme: ThemeId) {
+      palette = scrubberThemeColors(theme);
+      rail.dataset.theme = theme;
 
       for (const el of groupStems) {
         const c = palette[el.dataset.eraId ?? ""];
@@ -481,102 +450,84 @@ const baseLogoSvg = readFileSync(
         const c = palette[el.dataset.eraId ?? ""];
         if (c) el.style.setProperty("--moment-active", c.moment);
       }
-      if (activeGroup >= 0) applySpanColors(TIMELINE_GROUPS[activeGroup]);
     }
 
     /**
-     * `forceEmit` is for the visitor's own clicks and key presses: they announce the era
-     * even when it is already the active one, so the hero can light it again after its
-     * selection was cleared. The hero's own `selectEra` calls never force, so the two
-     * sides cannot echo each other. Before the first era `groupIdx` is -1: nothing is lit
-     * on the rail and the hero returns to its full-stack base view.
+     * Draws the store's state on the rail. Each part is compared with what is already
+     * shown, so a drag only moves the thumb, and the span, stems and ARIA attributes are
+     * written when the group, the moment or the displayed year really changes. In the
+     * pre-era zone the group is -1: nothing is lit and the hero shows its base view.
      */
-    function applyNorm(nextNorm: number, forceEmit = false, preferredEraIdx?: number) {
-      norm = clamp(nextNorm, 0, 1);
-      const yr = normToYear(norm);
-      const displayYr = Math.min(2026, Math.max(1996, Math.floor(yr + 0.05)));
-      const groupIdx = groupIndexForYear(yr);
-      const group = groupIdx >= 0 ? TIMELINE_GROUPS[groupIdx] : null;
-      const eraIdx = !group
-        ? -1
-        : preferredEraIdx !== undefined && group.eraIndices.includes(preferredEraIdx)
-          ? preferredEraIdx
-          : group.primaryEraIndex;
-      const era = eraIdx >= 0 ? TIMELINE_ERAS[eraIdx] : null;
-
-      thumb.style.left = `${(norm * 100).toFixed(3)}%`;
-
-      let nearIdx = -1;
-      if (dragging) {
-        let best = 0.25;
-        for (let i = 0; i < TIMELINE_MOMENTS.length; i++) {
-          const d = Math.abs(TIMELINE_MOMENTS[i].year - yr);
-          if (d < best) {
-            best = d;
-            nearIdx = i;
-          }
-        }
-      }
-      if (nearIdx !== lastNearIdx) {
-        if (lastNearIdx >= 0) momentStems[lastNearIdx]?.classList.remove("is-near");
-        if (nearIdx >= 0) momentStems[nearIdx]?.classList.add("is-near");
-        lastNearIdx = nearIdx;
+    function render(state: HomeState) {
+      const themed = state.theme !== shownTheme;
+      if (themed) {
+        shownTheme = state.theme;
+        applyTheme(state.theme);
       }
 
-      if (groupIdx !== activeGroup || forceEmit) {
-        activeGroup = groupIdx;
-        activeEra = eraIdx;
+      if (state.norm !== shownNorm) {
+        shownNorm = state.norm;
+        thumb.style.left = `${(state.norm * 100).toFixed(3)}%`;
+      }
+
+      if (state.nearMoment !== shownNear) {
+        if (shownNear >= 0) momentStems[shownNear]?.classList.remove("is-near");
+        if (state.nearMoment >= 0) momentStems[state.nearMoment]?.classList.add("is-near");
+        shownNear = state.nearMoment;
+      }
+
+      const groupIdx = levelOfEra(state.focusEra);
+      const group = groupIdx >= 0 ? (TIMELINE_GROUPS[groupIdx] ?? null) : null;
+      const regrouped = groupIdx !== shownGroup;
+      if (regrouped) {
+        shownGroup = groupIdx;
         eraSpan.classList.toggle("is-off", !group);
         if (group) {
           const spanL = yearToNorm(group.start) * 100;
           const spanR = yearToNorm(group.end) * 100;
           eraSpan.style.left = `${spanL.toFixed(3)}%`;
           eraSpan.style.width = `${Math.max(1.5, spanR - spanL).toFixed(3)}%`;
-          applySpanColors(group);
         }
-
         groupStems.forEach((el, i) => el.classList.toggle("is-active", i === groupIdx));
         momentStems.forEach((el) =>
           el.classList.toggle("in-era", group !== null && group.eraIds.includes(el.dataset.eraId ?? "")),
         );
-        // The 3D hero (HeroLego3D) follows this event; the slot mirrors the active era.
-        if (slot) slot.dataset.activeIndex = String(eraIdx);
-        window.dispatchEvent(new CustomEvent("home:era-change", { detail: { index: eraIdx, era, group, norm } }));
-      } else if (preferredEraIdx !== undefined && group?.eraIndices.includes(preferredEraIdx)) {
-        activeEra = preferredEraIdx;
-        if (slot) slot.dataset.activeIndex = String(preferredEraIdx);
       }
+      if (group && (regrouped || themed)) applySpanColors(group);
 
-      thumb.setAttribute("aria-valuenow", String(displayYr));
-      thumb.setAttribute("aria-valuetext", `${displayYr} — ${group ? group.title : "All eras"}`);
-    }
-
-    function selectGroup(groupIdx: number, forceEmit = false) {
-      const safe = clamp(Math.floor(groupIdx), -1, TIMELINE_GROUPS.length - 1);
-      if (safe < 0) {
-        applyNorm(0, forceEmit, -1);
-        return;
+      const year = Math.min(2026, Math.max(1996, Math.floor(normToYear(state.norm) + 0.05)));
+      if (year !== shownYear || regrouped) {
+        shownYear = year;
+        thumb.setAttribute("aria-valuenow", String(year));
+        thumb.setAttribute("aria-valuetext", `${year} — ${group ? group.title : "All eras"}`);
       }
-      const group = TIMELINE_GROUPS[safe];
-      applyNorm(group.current ? 1.0 : yearToNorm(group.start), forceEmit, group.primaryEraIndex);
     }
-
-    function selectEra(idx: number, forceEmit = false) {
-      const safe = clamp(Math.floor(idx), -1, TIMELINE_ERAS.length - 1);
-      if (safe < 0) {
-        applyNorm(0, forceEmit, -1);
-        return;
-      }
-      const era = TIMELINE_ERAS[safe];
-      applyNorm(era.current ? 1.0 : yearToNorm(era.start), forceEmit, safe);
-    }
-
-    /** Announces the start of a scrubber interaction so the hero can dismiss its hint. */
-    const noteScrub = () => window.dispatchEvent(new CustomEvent("home:scrub"));
 
     function normFromClientX(clientX: number) {
       return clamp((clientX - trackLeft) / trackWidth, 0, 1);
     }
+
+    /**
+     * Ends the drag and hands the gesture lease back. Reached from the pointer's own
+     * `pointerup` / `pointercancel`, and from everything that can take the pointer away
+     * without one (a lost capture, a blurred window, a hidden tab, a page swap), so the
+     * rail can never be left stuck in a drag.
+     */
+    function endDrag() {
+      if (!dragging) return;
+      dragging = false;
+      rail.classList.remove("is-dragging");
+      const id = pointerId;
+      pointerId = null;
+      if (id !== null) {
+        try { rail.releasePointerCapture(id); } catch {}
+      }
+      store.release("scrubber");
+    }
+
+    const endDragOf = (e: PointerEvent) => {
+      if (dragging && e.pointerId === pointerId) endDrag();
+    };
 
     rail.addEventListener(
       "pointerdown",
@@ -584,14 +535,15 @@ const baseLogoSvg = readFileSync(
         if (dragging) return;
         if (e.pointerType === "mouse" && e.button !== 0) return;
         e.preventDefault();
+        // The lease is refused while a pointer is down on the 3D stage: one gesture at a time.
+        if (!store.acquire("scrubber")) return;
         measureTrack();
         thumb.focus({ preventScroll: true });
         dragging = true;
         pointerId = e.pointerId;
         rail.classList.add("is-dragging");
         try { rail.setPointerCapture(e.pointerId); } catch {}
-        noteScrub();
-        applyNorm(normFromClientX(e.clientX), true);
+        store.scrub(normFromClientX(e.clientX), "scrubber");
       },
       { signal },
     );
@@ -599,75 +551,43 @@ const baseLogoSvg = readFileSync(
     window.addEventListener(
       "pointermove",
       (e) => {
-        if (!dragging || (pointerId !== null && e.pointerId !== pointerId)) return;
-        applyNorm(normFromClientX(e.clientX));
+        if (!dragging || e.pointerId !== pointerId) return;
+        store.scrub(normFromClientX(e.clientX), "scrubber");
       },
       { signal },
     );
 
-    const endDrag = (e: PointerEvent) => {
-      if (!dragging || (pointerId !== null && e.pointerId !== pointerId)) return;
-      dragging = false;
-      rail.classList.remove("is-dragging");
-      try { rail.releasePointerCapture(e.pointerId); } catch {}
-      pointerId = null;
-      applyNorm(norm);
-    };
-
-    window.addEventListener("pointerup", endDrag, { signal });
-    window.addEventListener("pointercancel", endDrag, { signal });
+    window.addEventListener("pointerup", endDragOf, { signal });
+    window.addEventListener("pointercancel", endDragOf, { signal });
+    rail.addEventListener("lostpointercapture", endDragOf, { signal });
+    window.addEventListener("blur", endDrag, { signal });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState !== "visible") endDrag();
+    }, { signal });
+    signal.addEventListener("abort", endDrag, { once: true });
 
     thumb.addEventListener(
       "keydown",
       (e) => {
         // One step left of the first era is the pre-era zone (-1), where Home also lands.
-        if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
-          e.preventDefault();
-          noteScrub();
-          selectGroup(activeGroup - 1, true);
-        } else if (e.key === "ArrowRight" || e.key === "ArrowUp") {
-          e.preventDefault();
-          noteScrub();
-          selectGroup(activeGroup + 1, true);
-        } else if (e.key === "Home") {
-          e.preventDefault();
-          noteScrub();
-          selectGroup(-1, true);
-        } else if (e.key === "End") {
-          e.preventDefault();
-          noteScrub();
-          selectGroup(TIMELINE_GROUPS.length - 1, true);
-        }
+        // Escape and Enter are handled for the whole Home shell by the hero.
+        const level = levelOfEra(store.get().focusEra);
+        const last = HOME_LEVELS.length - 1;
+        let next: number;
+        if (e.key === "ArrowLeft" || e.key === "ArrowDown") next = level - 1;
+        else if (e.key === "ArrowRight" || e.key === "ArrowUp") next = level + 1;
+        else if (e.key === "Home") next = -1;
+        else if (e.key === "End") next = last;
+        else return;
+        e.preventDefault();
+        store.scrub(levelHomeNorm(clamp(next, -1, last)), "scrubber");
       },
       { signal },
     );
 
-    // Live-sync scrubber colors whenever the visitor toggles Theme in hero Settings.
-    window.addEventListener(
-      "home:theme-change",
-      (e) => {
-        const next = (e as CustomEvent<{ theme?: string }>).detail?.theme;
-        if (isThemeId(next) && next !== currentTheme) applyTheme(next);
-      },
-      { signal },
-    );
-
-    // Two-way contract with the 3D LEGO hero: it calls `selectEra` when a brick is
-    // tapped (or -1 to return to its base view), and listens for `home:era-change` to
-    // focus the era being scrubbed (index -1 in the pre-era zone).
-    window.HOME_HERO_ADAPTER = {
-      selectEra: (idx) => selectEra(idx),
-      setTimelineNorm: (t) => applyNorm(t),
-      getActiveEra: () => (activeEra >= 0 ? TIMELINE_ERAS[activeEra] : null),
-      destroy: () => {
-        controller.abort();
-        delete window.HOME_HERO_ADAPTER;
-      },
-    };
-
-    // Sync initial theme and start in the pre-era zone: thumb at the start, no era lit.
-    applyTheme(currentTheme);
-    applyNorm(0, true);
+    store.subscribe(render, signal);
+    // The store may already hold a theme, a focus or a thumb position: show exactly that.
+    render(store.get());
   }
 
   mountScrubber();

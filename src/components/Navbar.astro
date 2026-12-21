@@ -524,6 +524,8 @@ const currentPath = normalizePath(Astro.url.pathname);
 
         document.addEventListener("keydown", (e) => {
             if (e.key === "Escape" && toggle.getAttribute("aria-expanded") === "true") {
+                // This Escape closed the menu: nothing further down the page acts on it too.
+                e.preventDefault();
                 setOpen(false);
                 toggle.focus();
             }

@@ -113,6 +113,14 @@ export const UNFOCUSED_BODY_DIM = 0.16;
 export const UNFOCUSED_ALPHA_DIM = 0.2;
 export const UNFOCUSED_EDGE_DIM = 0.16;
 export const UNFOCUSED_EDGE_ALPHA_DIM = 0.22;
+/**
+ * Quiet highlights that move nothing, as a share of the pinned brick's full glow: the
+ * brick under the pointer, and the brick of the moment the thumb is being dragged past.
+ */
+export const HOVER_GLOW = 0.45;
+export const MOMENT_GLOW = 0.6;
+/** While the sculpture turns under a resting pointer, the hover is looked up again this often. */
+export const HOVER_REPICK_MS = 200;
 /** A theme change crossfades over this long. */
 export const PALETTE_FADE_MS = 300;
 export const MAX_DPR = 2;
