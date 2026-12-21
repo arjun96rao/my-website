@@ -116,7 +116,7 @@ export const THEMES: Readonly<Record<ThemeId, Theme>> = {
   },
 };
 
-export const DEFAULT_THEME: ThemeId = "reef";
+export const DEFAULT_THEME: ThemeId = "tokyo";
 
 /** One light ink for every brick title: no outline, no halo, no per-brick switch. */
 export const BRICK_INK = "#F5F9FF";
