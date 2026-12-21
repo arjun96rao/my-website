@@ -43,6 +43,7 @@ import {
 import { TIMELINE_MOMENTS } from "../../data/timeline";
 import type { HomeDriver, HomePhase, HomeState, HomeStore } from "../home/store";
 import { joinMoments, TOPOLOGY_ERRORS } from "../home/topology";
+import { saveHandoffNorm, saveTheme } from "../site-state";
 import { LABEL_FONT_PROBE } from "./labels";
 import { buildModel, FACE_DIRS, FACE_KEYS, type Model } from "./model";
 import { FILLER_QUIET, pieceColors, type PieceColors, type ThemeId } from "./palettes";
@@ -593,11 +594,15 @@ export function mountHero(slot: HTMLElement, store: HomeStore): HeroHandle {
     return allowed;
   }
 
-  /** Double-tap: go to the era on the timeline through the persistent client router. */
-  function openTimeline(eraIndex: number) {
+  /** Double-tap or Enter: go to the brick's beat (or era) on the timeline through the persistent client router. */
+  function openTimeline(eraIndex: number, pieceIndex = -1) {
     const era = eraOf(eraIndex);
     if (!era || !timelineLink) return;
-    timelineLink.href = `/timeline/#${era.id}`;
+    const piece = pieceIndex >= 0 ? model.pieces[pieceIndex] : null;
+    const hash = piece?.beatId ? piece.beatId : era.id;
+    saveTheme(home.theme);
+    saveHandoffNorm(home.norm);
+    timelineLink.href = `/timeline/#${hash}`;
     timelineLink.click();
   }
 
@@ -998,7 +1003,7 @@ export function mountHero(slot: HTMLElement, store: HomeStore): HeroHandle {
     if (lastTap && isSecondTap(p, now, mouse)) {
       const target = lastTap.piece;
       lastTap = null;
-      if (select(target)) openTimeline(model.pieces[target].era);
+      if (select(target)) openTimeline(model.pieces[target].era, target);
       return;
     }
     const hit = pick(p[0], p[1]);
@@ -1077,7 +1082,7 @@ export function mountHero(slot: HTMLElement, store: HomeStore): HeroHandle {
       if (target?.closest("button, a[href], input, select, textarea, [contenteditable]")) return;
       if (home.focusEra < 0) return;
       e.preventDefault();
-      openTimeline(home.focusEra);
+      openTimeline(home.focusEra, home.pinnedBrick);
     } else {
       if (home.pinnedBrick < 0 && home.focusEra < 0) return;
       if (!store.stepBack(target?.closest(".rail") ? "scrubber" : "stage")) return;

@@ -18,7 +18,8 @@
  * shell, hence a new store: no state survives in the module between visits.
  */
 import { normToYear, yearToNorm } from "../../data/timeline";
-import { DEFAULT_THEME, THEMES, type ThemeId } from "../lego3d/palettes";
+import { THEMES, type ThemeId } from "../lego3d/palettes";
+import { getSavedTheme, saveTheme } from "../site-state";
 import { eraForYear, eraHomeNorm, levelOfEra, momentNearYear } from "./topology";
 
 /** Who is holding a pointer gesture: the rail, the stage, or nobody. */
@@ -87,7 +88,7 @@ export function createHomeStore(): HomeStore {
     nearMoment: -1,
     norm: 0,
     exploded: false,
-    theme: DEFAULT_THEME,
+    theme: getSavedTheme(),
     autoRotate: true,
     driver: "none",
   };
@@ -212,7 +213,10 @@ export function createHomeStore(): HomeStore {
       commit({ phase });
     },
     setTheme(theme) {
-      if (Object.prototype.hasOwnProperty.call(THEMES, theme)) commit({ theme });
+      if (Object.prototype.hasOwnProperty.call(THEMES, theme)) {
+        saveTheme(theme);
+        commit({ theme });
+      }
     },
     setAutoRotate(on) {
       commit({ autoRotate: on });

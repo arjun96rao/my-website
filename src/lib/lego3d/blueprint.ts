@@ -27,6 +27,8 @@ export interface BrickSpec {
   readonly title?: string;
   /** Exposed side faces that carry the label (the first one leads the slide-out). */
   readonly faces?: readonly FaceKey[];
+  /** Deep-link beat anchor on `/timeline/#<beatId>`. */
+  readonly beatId?: string;
 }
 
 export interface EraBlueprint {
@@ -65,17 +67,17 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
       [
         // Back row
         { x: 0, z: 0, w: 6, d: 2 },
-        { x: 6, z: 0, w: 4, d: 2, title: "Court Sports", faces: ["-z"] },
+        { x: 6, z: 0, w: 4, d: 2, title: "Court Sports", faces: ["-z"], beatId: "origins-court-sports" },
         { x: 10, z: 0, w: 2, d: 2 },
         // Left and right columns
-        { x: 0, z: 2, w: 2, d: 4, title: "Fusion Cooking", faces: ["-x"] },
+        { x: 0, z: 2, w: 2, d: 4, title: "Fusion Cooking", faces: ["-x"], beatId: "origins-cooking" },
         { x: 0, z: 6, w: 2, d: 2 },
         { x: 10, z: 2, w: 2, d: 2 },
-        { x: 10, z: 4, w: 2, d: 4, title: "Pokémon ROMs", faces: ["+x"] },
+        { x: 10, z: 4, w: 2, d: 4, title: "Pokémon ROMs", faces: ["+x"], beatId: "origins-pokemon-roms" },
         // Front row
-        { x: 0, z: 8, w: 4, d: 2, title: "LEGO & Technic", faces: ["+z"] },
+        { x: 0, z: 8, w: 4, d: 2, title: "LEGO & Technic", faces: ["+z"], beatId: "origins-bionicle" },
         { x: 4, z: 8, w: 2, d: 2 },
-        { x: 6, z: 8, w: 4, d: 2, title: "Beyblades", faces: ["+z"] },
+        { x: 6, z: 8, w: 4, d: 2, title: "Beyblades", faces: ["+z"], beatId: "origins-beyblades" },
         { x: 10, z: 8, w: 2, d: 2 },
         // Core, under the next era's plate
         { x: 2, z: 2, w: 4, d: 4 },
@@ -98,10 +100,10 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
       [
         // Labels on the front and the back only: Cerner's plate overhangs both sides,
         // and its name would sit across a title there.
-        { x: 0, z: 4, w: 6, d: 2, title: "CS & Networks", faces: ["+z"] },
-        { x: 6, z: 4, w: 2, d: 2 },
-        { x: 0, z: 0, w: 4, d: 2, title: "Cryptography & Labs", faces: ["-z"] },
-        { x: 4, z: 0, w: 4, d: 2, title: "Poker & EV", faces: ["-z"] },
+        { x: 0, z: 4, w: 6, d: 2, title: "Applied CS & VR", faces: ["+z"], beatId: "manipal-applied-cs" },
+        { x: 6, z: 4, w: 2, d: 2, title: "Sponsorships", faces: ["+z"], beatId: "manipal-sponsorships" },
+        { x: 0, z: 0, w: 4, d: 2, title: "Networks & Crypto", faces: ["-z"], beatId: "manipal-applied-cs" },
+        { x: 4, z: 0, w: 4, d: 2, title: "Poker & EV", faces: ["-z"], beatId: "manipal-poker" },
         { x: 0, z: 2, w: 2, d: 2 },
         { x: 2, z: 2, w: 4, d: 2 },
         { x: 6, z: 2, w: 2, d: 2 },
@@ -120,10 +122,10 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
       [
         // The Hadoop rewrite is the era's biggest brick. Nothing is labelled on the
         // back (-z) side: that is the seam against the COVID transition.
-        { x: 0, z: 0, w: 2, d: 4, title: "Hospital Analytics", faces: ["-x"] },
-        { x: 2, z: 2, w: 6, d: 2, title: "Hadoop MapReduce", faces: ["+z"] },
-        { x: 8, z: 2, w: 2, d: 2, title: "Population Health", faces: ["+z", "+x"] },
-        { x: 8, z: 0, w: 2, d: 2, title: "Cerner Internship", faces: ["+x"] },
+        { x: 0, z: 0, w: 2, d: 4, title: "DevCon & Prod Ops", faces: ["-x"], beatId: "cerner-devcon" },
+        { x: 2, z: 2, w: 6, d: 2, title: "Hadoop MapReduce", faces: ["+z"], beatId: "cerner-hadoop" },
+        { x: 8, z: 2, w: 2, d: 2, title: "Population Health", faces: ["+z", "+x"], beatId: "cerner-pop-health" },
+        { x: 8, z: 0, w: 2, d: 2, title: "Live Prod Ops", faces: ["+x"], beatId: "cerner-prod-ops" },
         { x: 2, z: 0, w: 4, d: 2 },
         { x: 6, z: 0, w: 2, d: 2 },
       ],
@@ -141,8 +143,8 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
     plateFaces: ["-z"],
     layers: [
       [
-        { x: 0, z: 0, w: 4, d: 2, title: "Emeritus PGDID", faces: ["-z"] },
-        { x: 4, z: 0, w: 2, d: 2, title: "Dog Training", faces: ["-z"] },
+        { x: 0, z: 0, w: 4, d: 2, title: "Design Thinking", faces: ["-z"], beatId: "covid-design-thinking" },
+        { x: 4, z: 0, w: 2, d: 2, title: "Dog Training", faces: ["-z"], beatId: "covid-dog-biotech" },
       ],
     ],
   },
@@ -156,18 +158,18 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
     plateFaces: ["+z", "+x", "-z", "-x"],
     layers: [
       [
-        { x: 0, z: 2, w: 2, d: 2, title: "Publicis GenAI", faces: ["+z"] },
-        { x: 2, z: 2, w: 4, d: 2, title: "Sitewise 3D", faces: ["+z"] },
-        { x: 0, z: 0, w: 2, d: 2, title: "i4NS Wildfire", faces: ["-z"] },
-        { x: 2, z: 0, w: 4, d: 2 },
+        { x: 0, z: 2, w: 2, d: 2, title: "Publicis GenAI", faces: ["+z"], beatId: "ucsd-publicis" },
+        { x: 2, z: 2, w: 4, d: 2, title: "Sitewise 3D", faces: ["+z"], beatId: "ucsd-sitewise" },
+        { x: 0, z: 0, w: 2, d: 2, title: "i4NS Wildfire", faces: ["-z"], beatId: "ucsd-i4ns" },
+        { x: 2, z: 0, w: 4, d: 2, title: "3D Printing", faces: ["-z"], beatId: "ucsd-3d-printing" },
       ],
       [
         // Both end bricks run front to back, bridging the long seam of the layer below.
-        // RSA Club is labelled on its front end: the next era's plate overhangs the sides.
+        // Fluid UI is labelled on its front end: the next era's plate overhangs the sides.
         { x: 0, z: 0, w: 1, d: 4 },
-        { x: 1, z: 2, w: 3, d: 2, title: "Rady MBA", faces: ["+z"] },
-        { x: 4, z: 0, w: 2, d: 4, title: "RSA Club", faces: ["+z"] },
-        { x: 1, z: 0, w: 3, d: 2, title: "Tech & Bio Clubs", faces: ["-z"] },
+        { x: 1, z: 2, w: 3, d: 2, title: "Rady MBA", faces: ["+z"], beatId: "ucsd-rady" },
+        { x: 4, z: 0, w: 2, d: 4, title: "Fluid UI", faces: ["+z"], beatId: "ucsd-fluid-ui" },
+        { x: 1, z: 0, w: 3, d: 2, title: "Rady Clubs", faces: ["-z"], beatId: "ucsd-rady" },
       ],
     ],
   },
@@ -180,20 +182,20 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
     plateFaces: ["+z", "+x", "-z", "-x"],
     layers: [
       [
-        { x: 0, z: 2, w: 4, d: 2, title: "POV Optics Kit", faces: ["+z"] },
-        { x: 4, z: 2, w: 4, d: 2, title: "6 Factory Pilots", faces: ["+z"] },
+        { x: 0, z: 2, w: 4, d: 2, title: "POV Optics Kit", faces: ["+z"], beatId: "ambytech-pov-kit" },
+        { x: 4, z: 2, w: 4, d: 2, title: "Context Layer", faces: ["+z"], beatId: "ambytech-context-layer" },
         { x: 0, z: 0, w: 2, d: 2 },
         { x: 2, z: 0, w: 4, d: 2 },
-        { x: 6, z: 0, w: 2, d: 2, title: "AI Native", faces: ["+x"] },
+        { x: 6, z: 0, w: 2, d: 2, title: "AI Native", faces: ["+x"], beatId: "ai-native" },
       ],
       [
         // A 1×4 at each end bridges the long seam of the layer below; no joint of this
         // layer sits over a joint of that one.
         { x: 0, z: 0, w: 1, d: 4 },
-        { x: 1, z: 2, w: 4, d: 2, title: "Agentic Workflows", faces: ["+z"] },
-        { x: 5, z: 2, w: 2, d: 2, title: "Software Factory", faces: ["+z"] },
+        { x: 1, z: 2, w: 4, d: 2, title: "Agentic Workflows", faces: ["+z"], beatId: "ambytech-platform" },
+        { x: 5, z: 2, w: 2, d: 2, title: "Software Factory", faces: ["+z"], beatId: "ambytech-ai-pm" },
         { x: 7, z: 0, w: 1, d: 4 },
-        { x: 1, z: 0, w: 3, d: 2 },
+        { x: 1, z: 0, w: 3, d: 2, title: "Sole AI PM", faces: ["-z"], beatId: "ambytech-ai-pm" },
         { x: 4, z: 0, w: 3, d: 2 },
       ],
     ],

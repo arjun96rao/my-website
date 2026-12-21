@@ -17,6 +17,8 @@ export interface TimelineMoment {
   readonly impact: number;
   readonly eraId: string;
   readonly label: string;
+  /** Optional beat anchor on `/timeline/#<beatId>`. */
+  readonly beatId?: string;
 }
 
 export interface TimelineGroup {
@@ -67,8 +69,8 @@ export const TIMELINE_ERAS: readonly TimelineEra[] = [
       "Pokémon & Duel Masters",
       "Custom Competitive Beyblades",
       "Basketball & Volleyball",
-      "Building Custom Pokémon Games",
-      "Fusion Cooking & Damascus Knives",
+      "Building Custom Pokémon ROM Games",
+      "Fusion Cooking",
     ],
   },
   {
@@ -80,7 +82,8 @@ export const TIMELINE_ERAS: readonly TimelineEra[] = [
     impact: 0.65,
     accent: "orange",
     experiences: [
-      "MIT Manipal · B.Tech CS & Engineering",
+      "MIT Manipal · Applied CS & VR-Glove HCI",
+      "Head of Sponsorships · Early B2B Sales",
       "Poker & Expected Value",
     ],
   },
@@ -93,7 +96,9 @@ export const TIMELINE_ERAS: readonly TimelineEra[] = [
     impact: 0.85,
     accent: "orange",
     experiences: [
-      "Cerner (Oracle Health) · Software Engineer",
+      "Population Health Engineering",
+      "Cerner DevCon Speaker (2×) & Prod-Ops",
+      "Hadoop MapReduce Rewrite",
     ],
   },
   {
@@ -105,8 +110,8 @@ export const TIMELINE_ERAS: readonly TimelineEra[] = [
     impact: 0.52,
     accent: "orange",
     experiences: [
-      "COVID Reset & Design Thinking (PGDID)",
-      "Self-Taught Dog Trainer → Biotech",
+      "Design Thinking Diploma & Mobility Capstone",
+      "Self-Taught Dog Trainer → Veterinary Biotech",
     ],
   },
   {
@@ -118,10 +123,12 @@ export const TIMELINE_ERAS: readonly TimelineEra[] = [
     impact: 0.73,
     accent: "orange",
     experiences: [
+      "UC San Diego · Rady STEM MBA & 3 Clubs",
       "NSF I-Corps & Sitewise Networks",
-      "Publicis Sapient · GenAI Lifecycle",
+      "Publicis Sapient · GenAI Lifecycle UX",
       "i4NS · Wildfire Situational Awareness",
-      "UC San Diego · Rady MBA",
+      "Fluid UI · Dynamic Interface Capstone",
+      "UCSD Design Lab → 3D Printing & DFM",
     ],
   },
   {
@@ -134,7 +141,10 @@ export const TIMELINE_ERAS: readonly TimelineEra[] = [
     accent: "gold",
     current: true,
     experiences: [
-      "AmbyTech · Sole AI PM",
+      "AmbyTech · Sole AI PM & 6-Mo Eng Lead",
+      "Upfront Context Layer & Dynamic RAG",
+      "Tenant-Configurable AI Platform",
+      "2-Unit OSHA Remote Support Kit",
       "AI Native Since Day 1",
     ],
   },
@@ -142,27 +152,36 @@ export const TIMELINE_ERAS: readonly TimelineEra[] = [
 
 /**
  * Smaller-height muted notable moments at their true timestamps (not an even ruler).
+ * Synced with `TIMELINE_BEATS` and `BRICK_MOMENT_YEAR` in `src/lib/home/topology.ts`.
  */
 export const TIMELINE_MOMENTS: readonly TimelineMoment[] = [
-  { year: 2006.0, impact: 0.16, eraId: "origins", label: "Pokémon & Duel Masters type systems" },
-  { year: 2008.0, impact: 0.22, eraId: "origins", label: "Custom competitive Beyblades" },
-  { year: 2009.0, impact: 0.19, eraId: "origins", label: "Basketball & volleyball courts" },
-  { year: 2010.0, impact: 0.28, eraId: "origins", label: "Building custom Pokémon ROM games" },
-  { year: 2010.6, impact: 0.23, eraId: "origins", label: "Poker & expected value" },
-  { year: 2012.0, impact: 0.24, eraId: "origins", label: "Fusion cooking & Damascus knives" },
-  { year: 2015.9, impact: 0.21, eraId: "mit-manipal", label: "Computer networks & switching labs" },
-  { year: 2017.2, impact: 0.26, eraId: "mit-manipal", label: "Cryptography & applied systems" },
-  { year: 2019.5, impact: 0.28, eraId: "cerner", label: "7 dogs trained → biotech spark" },
-  { year: 2020.3, impact: 0.36, eraId: "cerner", label: "Hadoop rewrite (−90% load, 3× speed)" },
-  { year: 2021.3, impact: 0.31, eraId: "covid-transition", label: "COVID reset & 6-country PGDID" },
-  { year: 2022.9, impact: 0.35, eraId: "uc-san-diego", label: "AI native since Day 1" },
-  { year: 2023.4, impact: 0.32, eraId: "uc-san-diego", label: "Sitewise Networks · StartR Silver" },
-  { year: 2023.55, impact: 0.26, eraId: "uc-san-diego", label: "Publicis Sapient · GenAI lifecycle" },
-  { year: 2023.82, impact: 0.30, eraId: "uc-san-diego", label: "i4NS · Wildfire recon & MQ-9 pitch" },
-  { year: 2024.3, impact: 0.25, eraId: "uc-san-diego", label: "Rady leadership & Dean's Award" },
-  { year: 2025.2, impact: 0.34, eraId: "ambytech", label: "Custom OSHA POV optics kit" },
-  { year: 2025.8, impact: 0.38, eraId: "ambytech", label: "6 live US/India pilots (2 wks → 6 hrs)" },
-  { year: 2026.25, impact: 0.32, eraId: "ambytech", label: "Agentic software factory" },
+  { year: 2005.0, impact: 0.17, eraId: "origins", label: "Bionicle, LEGO Technic & electronics", beatId: "origins-bionicle" },
+  { year: 2007.2, impact: 0.16, eraId: "origins", label: "Pokémon & Duel Masters type systems", beatId: "origins-pokemon-types" },
+  { year: 2009.0, impact: 0.22, eraId: "origins", label: "Custom competitive Beyblades", beatId: "origins-beyblades" },
+  { year: 2010.2, impact: 0.19, eraId: "origins", label: "Basketball & volleyball courts", beatId: "origins-court-sports" },
+  { year: 2011.6, impact: 0.28, eraId: "origins", label: "Building custom Pokémon ROM games", beatId: "origins-pokemon-roms" },
+  { year: 2013.2, impact: 0.24, eraId: "origins", label: "Fusion cooking", beatId: "origins-cooking" },
+  { year: 2015.8, impact: 0.23, eraId: "mit-manipal", label: "Poker & expected value", beatId: "manipal-poker" },
+  { year: 2016.4, impact: 0.21, eraId: "mit-manipal", label: "Networks, cryptography & applied labs", beatId: "manipal-applied-cs" },
+  { year: 2017.1, impact: 0.24, eraId: "mit-manipal", label: "Head of Sponsorships · B2B sales", beatId: "manipal-sponsorships" },
+  { year: 2018.1, impact: 0.26, eraId: "mit-manipal", label: "Applied CS & VR-glove HCI capstone", beatId: "manipal-applied-cs" },
+  { year: 2018.8, impact: 0.23, eraId: "cerner", label: "Population Health foundations", beatId: "cerner-pop-health" },
+  { year: 2019.4, impact: 0.28, eraId: "cerner", label: "Cerner DevCon speaker (2×)", beatId: "cerner-devcon" },
+  { year: 2020.0, impact: 0.30, eraId: "cerner", label: "Unasked US+India live prod-ops", beatId: "cerner-prod-ops" },
+  { year: 2020.6, impact: 0.36, eraId: "cerner", label: "Hadoop rewrite (−90% load, 3× speed)", beatId: "cerner-hadoop" },
+  { year: 2021.3, impact: 0.31, eraId: "covid-transition", label: "Design Thinking diploma & capstone", beatId: "covid-design-thinking" },
+  { year: 2021.9, impact: 0.26, eraId: "covid-transition", label: "Dog training → veterinary biotech", beatId: "covid-dog-biotech" },
+  { year: 2023.35, impact: 0.32, eraId: "uc-san-diego", label: "Sitewise Networks · StartR Silver", beatId: "ucsd-sitewise" },
+  { year: 2023.55, impact: 0.26, eraId: "uc-san-diego", label: "Publicis Sapient · GenAI lifecycle", beatId: "ucsd-publicis" },
+  { year: 2023.82, impact: 0.30, eraId: "uc-san-diego", label: "i4NS · Wildfire recon & MQ-9 pitch", beatId: "ucsd-i4ns" },
+  { year: 2023.95, impact: 0.27, eraId: "uc-san-diego", label: "UCSD Design Lab & 3D printing DFM", beatId: "ucsd-3d-printing" },
+  { year: 2024.1, impact: 0.28, eraId: "uc-san-diego", label: "Fluid UI · Lab-to-Market capstone", beatId: "ucsd-fluid-ui" },
+  { year: 2024.3, impact: 0.25, eraId: "uc-san-diego", label: "Rady MBA Dean's Award & 3 clubs", beatId: "ucsd-rady" },
+  { year: 2024.65, impact: 0.33, eraId: "ambytech", label: "AI native since Day 1", beatId: "ai-native" },
+  { year: 2025.2, impact: 0.34, eraId: "ambytech", label: "2-unit OSHA POV remote kit", beatId: "ambytech-pov-kit" },
+  { year: 2025.6, impact: 0.35, eraId: "ambytech", label: "Tenant-configurable AI platform", beatId: "ambytech-platform" },
+  { year: 2026.0, impact: 0.38, eraId: "ambytech", label: "Upfront context layer & dynamic RAG", beatId: "ambytech-context-layer" },
+  { year: 2026.35, impact: 0.36, eraId: "ambytech", label: "Sole AI PM & agentic software factory", beatId: "ambytech-ai-pm" },
 ];
 
 /**
