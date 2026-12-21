@@ -218,7 +218,7 @@ export function buildModel(): Model {
             errors.push(`NON_STANDARD ${bp.id} layer ${li + 1} brick ${bi}: ${spec.w}×${spec.d}`);
           }
           drafts.push({
-            id: `${bp.id}/${spec.title ? slug(spec.title) : `l${li + 1}-b${bi + 1}`}`,
+            id: `${bp.id}/${spec.id ?? (spec.title ? slug(spec.title) : `l${li + 1}-b${bi + 1}`)}`,
             era: eraIdx, slab: slabOf.get(`${level}:${li}`)!, group, order: bi, kind: "brick",
             gx: ox + spec.x, gz: oz + spec.z, w: spec.w, d: spec.d, h: BRICK_HEIGHT,
             y0: y + PLATE_HEIGHT + li * BRICK_HEIGHT,

@@ -593,11 +593,15 @@ export function mountHero(slot: HTMLElement, store: HomeStore): HeroHandle {
     return allowed;
   }
 
-  /** Double-tap: go to the era on the timeline through the persistent client router. */
-  function openTimeline(eraIndex: number) {
+  /**
+   * Double-tap (or Enter): open the timeline through the persistent client router, at
+   * the brick's beat when it has one (`BRICK_BEAT`), otherwise at the era.
+   */
+  function openTimeline(eraIndex: number, brick = -1) {
     const era = eraOf(eraIndex);
     if (!era || !timelineLink) return;
-    timelineLink.href = `/timeline/#${era.id}`;
+    const moment = brick >= 0 ? moments.momentOf[brick] : -1;
+    timelineLink.href = `/timeline/#${moment >= 0 ? TIMELINE_MOMENTS[moment].beatId : era.id}`;
     timelineLink.click();
   }
 
@@ -998,7 +1002,7 @@ export function mountHero(slot: HTMLElement, store: HomeStore): HeroHandle {
     if (lastTap && isSecondTap(p, now, mouse)) {
       const target = lastTap.piece;
       lastTap = null;
-      if (select(target)) openTimeline(model.pieces[target].era);
+      if (select(target)) openTimeline(model.pieces[target].era, target);
       return;
     }
     const hit = pick(p[0], p[1]);
@@ -1063,7 +1067,8 @@ export function mountHero(slot: HTMLElement, store: HomeStore): HeroHandle {
 
   /**
    * Escape steps back (lets go of the pinned brick, then leaves the era for the base
-   * view) and Enter opens the era in focus (the one under the thumb) on the timeline. Both are heard on the window
+   * view) and Enter opens the timeline at the pinned brick's beat, else at the era in focus
+   * (the one under the thumb). Both are heard on the window
    * for the whole Home shell, so they work right after scrubbing, while the thumb still
    * has the keyboard focus, and with the focus on the page itself.
    */
@@ -1077,7 +1082,8 @@ export function mountHero(slot: HTMLElement, store: HomeStore): HeroHandle {
       if (target?.closest("button, a[href], input, select, textarea, [contenteditable]")) return;
       if (home.focusEra < 0) return;
       e.preventDefault();
-      openTimeline(home.focusEra);
+      // A pinned brick always stands on the level in focus: open its beat.
+      openTimeline(home.focusEra, home.pinnedBrick);
     } else {
       if (home.pinnedBrick < 0 && home.focusEra < 0) return;
       if (!store.stepBack(target?.closest(".rail") ? "scrubber" : "stage")) return;

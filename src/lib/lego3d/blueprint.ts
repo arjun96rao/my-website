@@ -25,6 +25,12 @@ export interface BrickSpec {
   readonly d: number;
   /** Short title printed on the brick. Leave out for a structural brick. */
   readonly title?: string;
+  /**
+   * Stable id of a labelled brick inside its era (the piece id is `<era>/<id>`). Links
+   * such as `BRICK_BEAT` key on it, so a title can be reworded without breaking them.
+   * Falls back to a slug of the title.
+   */
+  readonly id?: string;
   /** Exposed side faces that carry the label (the first one leads the slide-out). */
   readonly faces?: readonly FaceKey[];
 }
@@ -64,18 +70,18 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
     layers: [
       [
         // Back row
-        { x: 0, z: 0, w: 6, d: 2 },
-        { x: 6, z: 0, w: 4, d: 2, title: "Court Sports", faces: ["-z"] },
+        { x: 0, z: 0, w: 6, d: 2, title: "Pokémon & Duel Masters", id: "pokemon-duel-masters", faces: ["-z"] },
+        { x: 6, z: 0, w: 4, d: 2, title: "Court Sports", id: "court-sports", faces: ["-z"] },
         { x: 10, z: 0, w: 2, d: 2 },
         // Left and right columns
-        { x: 0, z: 2, w: 2, d: 4, title: "Fusion Cooking", faces: ["-x"] },
+        { x: 0, z: 2, w: 2, d: 4, title: "Fusion Cooking", id: "fusion-cooking", faces: ["-x"] },
         { x: 0, z: 6, w: 2, d: 2 },
         { x: 10, z: 2, w: 2, d: 2 },
-        { x: 10, z: 4, w: 2, d: 4, title: "Pokémon ROMs", faces: ["+x"] },
+        { x: 10, z: 4, w: 2, d: 4, title: "Pokémon ROMs", id: "pokemon-roms", faces: ["+x"] },
         // Front row
-        { x: 0, z: 8, w: 4, d: 2, title: "LEGO & Technic", faces: ["+z"] },
+        { x: 0, z: 8, w: 4, d: 2, title: "Bionicle & Technic", id: "bionicle-technic", faces: ["+z"] },
         { x: 4, z: 8, w: 2, d: 2 },
-        { x: 6, z: 8, w: 4, d: 2, title: "Beyblades", faces: ["+z"] },
+        { x: 6, z: 8, w: 4, d: 2, title: "Beyblades", id: "beyblades", faces: ["+z"] },
         { x: 10, z: 8, w: 2, d: 2 },
         // Core, under the next era's plate
         { x: 2, z: 2, w: 4, d: 4 },
@@ -98,10 +104,10 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
       [
         // Labels on the front and the back only: Cerner's plate overhangs both sides,
         // and its name would sit across a title there.
-        { x: 0, z: 4, w: 6, d: 2, title: "CS & Networks", faces: ["+z"] },
-        { x: 6, z: 4, w: 2, d: 2 },
-        { x: 0, z: 0, w: 4, d: 2, title: "Cryptography & Labs", faces: ["-z"] },
-        { x: 4, z: 0, w: 4, d: 2, title: "Poker & EV", faces: ["-z"] },
+        { x: 0, z: 4, w: 6, d: 2, title: "Applied CS & HCI", id: "applied-cs", faces: ["+z"] },
+        { x: 6, z: 4, w: 2, d: 2, title: "Sponsorships", id: "sponsorships", faces: ["+z"] },
+        { x: 0, z: 0, w: 4, d: 2, title: "VR Glove Capstone", id: "vr-glove", faces: ["-z"] },
+        { x: 4, z: 0, w: 4, d: 2, title: "Poker & EV", id: "poker-ev", faces: ["-z"] },
         { x: 0, z: 2, w: 2, d: 2 },
         { x: 2, z: 2, w: 4, d: 2 },
         { x: 6, z: 2, w: 2, d: 2 },
@@ -120,10 +126,10 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
       [
         // The Hadoop rewrite is the era's biggest brick. Nothing is labelled on the
         // back (-z) side: that is the seam against the COVID transition.
-        { x: 0, z: 0, w: 2, d: 4, title: "Hospital Analytics", faces: ["-x"] },
-        { x: 2, z: 2, w: 6, d: 2, title: "Hadoop MapReduce", faces: ["+z"] },
-        { x: 8, z: 2, w: 2, d: 2, title: "Population Health", faces: ["+z", "+x"] },
-        { x: 8, z: 0, w: 2, d: 2, title: "Cerner Internship", faces: ["+x"] },
+        { x: 0, z: 0, w: 2, d: 4, title: "Live Prod Ops", id: "prod-ops", faces: ["-x"] },
+        { x: 2, z: 2, w: 6, d: 2, title: "Hadoop MapReduce", id: "hadoop-mapreduce", faces: ["+z"] },
+        { x: 8, z: 2, w: 2, d: 2, title: "Population Health", id: "population-health", faces: ["+z", "+x"] },
+        { x: 8, z: 0, w: 2, d: 2, title: "DevCon Speaker", id: "devcon", faces: ["+x"] },
         { x: 2, z: 0, w: 4, d: 2 },
         { x: 6, z: 0, w: 2, d: 2 },
       ],
@@ -141,8 +147,8 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
     plateFaces: ["-z"],
     layers: [
       [
-        { x: 0, z: 0, w: 4, d: 2, title: "Emeritus PGDID", faces: ["-z"] },
-        { x: 4, z: 0, w: 2, d: 2, title: "Dog Training", faces: ["-z"] },
+        { x: 0, z: 0, w: 4, d: 2, title: "Design Thinking", id: "design-thinking", faces: ["-z"] },
+        { x: 4, z: 0, w: 2, d: 2, title: "Dog Training", id: "dog-training", faces: ["-z"] },
       ],
     ],
   },
@@ -156,18 +162,18 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
     plateFaces: ["+z", "+x", "-z", "-x"],
     layers: [
       [
-        { x: 0, z: 2, w: 2, d: 2, title: "Publicis GenAI", faces: ["+z"] },
-        { x: 2, z: 2, w: 4, d: 2, title: "Sitewise 3D", faces: ["+z"] },
-        { x: 0, z: 0, w: 2, d: 2, title: "i4NS Wildfire", faces: ["-z"] },
-        { x: 2, z: 0, w: 4, d: 2 },
+        { x: 0, z: 2, w: 2, d: 2, title: "Publicis GenAI", id: "publicis-genai", faces: ["+z"] },
+        { x: 2, z: 2, w: 4, d: 2, title: "Sitewise Pivots", id: "sitewise", faces: ["+z"] },
+        { x: 0, z: 0, w: 2, d: 2, title: "i4NS Wildfire", id: "i4ns-wildfire", faces: ["-z"] },
+        { x: 2, z: 0, w: 4, d: 2, title: "Design Lab & DFM", id: "design-lab", faces: ["-z"] },
       ],
       [
         // Both end bricks run front to back, bridging the long seam of the layer below.
-        // RSA Club is labelled on its front end: the next era's plate overhangs the sides.
+        // Fluid UI is labelled on its front end: the next era's plate overhangs the sides.
         { x: 0, z: 0, w: 1, d: 4 },
-        { x: 1, z: 2, w: 3, d: 2, title: "Rady MBA", faces: ["+z"] },
-        { x: 4, z: 0, w: 2, d: 4, title: "RSA Club", faces: ["+z"] },
-        { x: 1, z: 0, w: 3, d: 2, title: "Tech & Bio Clubs", faces: ["-z"] },
+        { x: 1, z: 2, w: 3, d: 2, title: "Rady MBA", id: "rady-mba", faces: ["+z"] },
+        { x: 4, z: 0, w: 2, d: 4, title: "Fluid UI", id: "fluid-ui", faces: ["+z"] },
+        { x: 1, z: 0, w: 3, d: 2, title: "Club Leadership", id: "club-leadership", faces: ["-z"] },
       ],
     ],
   },
@@ -180,18 +186,18 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
     plateFaces: ["+z", "+x", "-z", "-x"],
     layers: [
       [
-        { x: 0, z: 2, w: 4, d: 2, title: "POV Optics Kit", faces: ["+z"] },
-        { x: 4, z: 2, w: 4, d: 2, title: "6 Factory Pilots", faces: ["+z"] },
+        { x: 0, z: 2, w: 4, d: 2, title: "Context Layer", id: "context-layer", faces: ["+z"] },
+        { x: 4, z: 2, w: 4, d: 2, title: "Field Support Kit", id: "field-kit", faces: ["+z"] },
         { x: 0, z: 0, w: 2, d: 2 },
-        { x: 2, z: 0, w: 4, d: 2 },
-        { x: 6, z: 0, w: 2, d: 2, title: "AI Native", faces: ["+x"] },
+        { x: 2, z: 0, w: 4, d: 2, title: "Tenant Platform", id: "tenant-platform", faces: ["-z"] },
+        { x: 6, z: 0, w: 2, d: 2, title: "AI Native", id: "ai-native", faces: ["+x"] },
       ],
       [
         // A 1×4 at each end bridges the long seam of the layer below; no joint of this
         // layer sits over a joint of that one.
         { x: 0, z: 0, w: 1, d: 4 },
-        { x: 1, z: 2, w: 4, d: 2, title: "Agentic Workflows", faces: ["+z"] },
-        { x: 5, z: 2, w: 2, d: 2, title: "Software Factory", faces: ["+z"] },
+        { x: 1, z: 2, w: 4, d: 2, title: "Sole AI PM", id: "sole-ai-pm", faces: ["+z"] },
+        { x: 5, z: 2, w: 2, d: 2, title: "Software Factory", id: "software-factory", faces: ["+z"] },
         { x: 7, z: 0, w: 1, d: 4 },
         { x: 1, z: 0, w: 3, d: 2 },
         { x: 4, z: 0, w: 3, d: 2 },
