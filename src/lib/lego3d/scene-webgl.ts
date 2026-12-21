@@ -54,10 +54,14 @@ import {
   TUBE_RI,
   TUBE_RO,
   TUBE_SEGMENTS,
+  UNFOCUSED_ALPHA_DIM,
+  UNFOCUSED_BODY_DIM,
+  UNFOCUSED_EDGE_ALPHA_DIM,
+  UNFOCUSED_EDGE_DIM,
   WALL,
 } from "./constants";
 import type { FaceKey } from "./blueprint";
-import { drawBrickLabel, drawPlateLabel } from "./labels";
+import { drawBrickLabel, drawPlateLabel, invalidateLabelMetrics } from "./labels";
 import type { Model, Piece } from "./model";
 import type { CoreState } from "./physics";
 import { createSorter } from "./sort";
@@ -145,6 +149,8 @@ function buildAtlas(model: Model, width: number, height: number): Atlas {
   const paint = () => {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+    // Every paint measures afresh, in the font that is loaded now.
+    invalidateLabelMetrics();
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, width, height);
     for (const e of entries) {
@@ -442,10 +448,11 @@ void main() {
   int id = int(aMeta.x + 0.5);
   vec4 motion = texelFetch(uPieces, ivec2(id, 0), 0); // offset xyz, label opacity
   vec4 state = texelFetch(uPieces, ivec2(id, 1), 0);  // glow, focus, quiet, plate
+  vec4 body = texelFetch(uPieces, ivec2(id, 2), 0);   // body colour, dim
   vec3 world = position + motion.xyz;
   vN = normal;
   vW = world;
-  vColor = texelFetch(uPieces, ivec2(id, 2), 0).rgb;
+  vColor = body.rgb;
   vEdgeCol = texelFetch(uPieces, ivec2(id, 3), 0).rgb;
   vInk = texelFetch(uPieces, ivec2(id, 4), 0).rgb;
   vFace = aFace;
@@ -464,7 +471,7 @@ void main() {
   else if (kind > 0.5) { wall = 0.19 + uOpacityBoost * 0.60; }        // far wall of the shell
   // A plate is a thin band of era-tinted glass: a little denser, so it reads as one.
   wall *= mix(state.z, 1.18, state.w);
-  vGlass = vec4(wall, rim, mix(state.z, 1.0, 0.45), 0.0);
+  vGlass = vec4(wall, rim, mix(state.z, 1.0, 0.45), body.a);
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
 }
 `;
@@ -492,7 +499,10 @@ void main() {
   float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
   float textOp = vFx.x;
   float glow = vFx.y;
+  // Focus and dim travel apart: while the focus moves from one level to another a
+  // piece is part lit and part dimmed, exactly as the Canvas 2D renderer draws it.
   float focus = vFx.z;
+  float dim = vGlass.w;
   float plate = vFx.w;
 
   // Soft studio light: a wrapped key, sky fill and the floor's bounce, which only
@@ -509,22 +519,23 @@ void main() {
   col += vec3(pow(max(dot(N, normalize(L + V)), 0.0), 26.0) * 0.10);
   float alpha = vGlass.x + 0.16 * fr;
 
-  // The era in focus lifts a little; the inspected brick a little more.
-  col *= 1.0 + 0.10 * focus + 0.14 * glow;
+  // The era in focus lifts a little; non-focused layers recede very slightly; the inspected brick lifts more.
+  col *= (1.0 + 0.10 * focus + 0.14 * glow) * (1.0 - ${UNFOCUSED_BODY_DIM.toFixed(2)} * dim);
   alpha += (0.07 * focus + 0.05 * glow) * step(vGlass.x, 0.72);
+  alpha *= 1.0 - ${UNFOCUSED_ALPHA_DIM.toFixed(2)} * dim;
 
   // Round parts light up along their silhouette, in the hue of the edges.
   float sil = pow(1.0 - ndv, 1.5) * vGlass.y;
-  col = mix(col, vEdgeCol, sil * 0.78);
-  alpha = mix(alpha, (0.62 + uOpacityBoost * 0.40) * vGlass.z, sil);
+  col = mix(col, vEdgeCol * (1.0 - ${UNFOCUSED_EDGE_DIM.toFixed(2)} * dim), sil * 0.78);
+  alpha = mix(alpha, (0.62 + uOpacityBoost * 0.40) * vGlass.z * (1.0 - ${UNFOCUSED_EDGE_ALPHA_DIM.toFixed(2)} * dim), sil);
 
   // Edge band: constant width on screen, crisp luminous glass of the era's hue.
   vec2 fw = max(fwidth(vFace.xy), vec2(1e-6));
   vec2 border = vec2(min(vFace.x, vFace.z - vFace.x), min(vFace.y, vFace.w - vFace.y)) / fw;
   float edge = (1.0 - smoothstep(uPx, uPx + 1.25, min(border.x, border.y))) * vShade.y;
-  vec3 edgeCol = mix(vEdgeCol, vec3(1.0), 0.16 * focus + 0.34 * glow) * (0.86 + 0.14 * light);
+  vec3 edgeCol = mix(vEdgeCol, vec3(1.0), 0.16 * focus + 0.34 * glow) * (0.86 + 0.14 * light) * (1.0 - ${UNFOCUSED_EDGE_DIM.toFixed(2)} * dim);
   col = mix(col, edgeCol, edge * 0.94);
-  alpha = mix(alpha, (0.64 + 0.12 * focus + 0.20 * glow) * vGlass.z, edge);
+  alpha = mix(alpha, (0.64 + 0.12 * focus + 0.20 * glow) * vGlass.z * (1.0 - ${UNFOCUSED_EDGE_ALPHA_DIM.toFixed(2)} * dim), edge);
 
   // Text face: only the front of a wall that carries a label, fading out towards a
   // grazing view. Behind a brick title the whole face turns to cool navy-smoked
@@ -609,13 +620,14 @@ export const createScene: SceneFactory = (model, state, palette, caps) => {
   atlasTex.anisotropy = Math.min(8, caps.maxAnisotropy);
 
   // Per-piece rows: 0 offset + label opacity, 1 glow + focus + quiet + plate,
-  // 2 body colour, 3 edge colour, 4 label ink.
+  // 2 body colour + dim, 3 edge colour, 4 label ink.
   const n = model.pieces.length;
   const data = new Float32Array(n * ROWS * 4);
   const dataTex = new DataTexture(data, n, ROWS, RGBAFormat, FloatType);
   dataTex.minFilter = NearestFilter;
   dataTex.magFilter = NearestFilter;
   dataTex.generateMipmaps = false;
+  let stateVersion = -1;
   let paletteVersion = -1;
 
   // One vertex buffer and one index buffer for everything. Per piece the index run is
@@ -700,7 +712,8 @@ export const createScene: SceneFactory = (model, state, palette, caps) => {
   let height = 1;
   let lastShift = 0;
   /** The camera of the last frame, to put back after a ray is cast with an older one. */
-  let shown: ViewState | null = null;
+  const shown: ViewState = { yaw: 0, pitch: 0, zoom: 1, pan: 0, insetTop: 0, insetBottom: 0, rise: 0, spread: 0 };
+  let hasShown = false;
 
   const meta: Record<string, string | number> = {
     triangles: drawnTriangles,
@@ -740,21 +753,31 @@ export const createScene: SceneFactory = (model, state, palette, caps) => {
 
   function update(view: ViewState) {
     aim(view);
-    shown = { ...view };
+    Object.assign(shown, view);
+    hasShown = true;
 
-    // Live state of every piece.
-    for (let k = 0; k < n; k++) {
-      const o = k * 4;
-      data[o] = state.off[k * 3];
-      data[o + 1] = state.off[k * 3 + 1];
-      data[o + 2] = state.off[k * 3 + 2];
-      data[o + 3] = state.textOp[k];
-      data[n * 4 + o] = state.glow[k];
-      data[n * 4 + o + 1] = state.focus[k];
+    // Live state of every piece. `state.version` moves with every write to the arrays
+    // read here (see `CoreState.version`), so a frame that only turns the camera, such
+    // as the idle spin, uploads nothing.
+    let upload = false;
+    if (stateVersion !== state.version) {
+      stateVersion = state.version;
+      upload = true;
+      for (let k = 0; k < n; k++) {
+        const o = k * 4;
+        data[o] = state.off[k * 3];
+        data[o + 1] = state.off[k * 3 + 1];
+        data[o + 2] = state.off[k * 3 + 2];
+        data[o + 3] = state.textOp[k];
+        data[n * 4 + o] = state.glow[k];
+        data[n * 4 + o + 1] = state.focus[k];
+        data[n * 8 + o + 3] = state.dim[k];
+      }
     }
     if (paletteVersion !== palette.version) {
       // Colours & opacity boost: also every frame of a theme crossfade, and never otherwise.
       paletteVersion = palette.version;
+      upload = true;
       uniforms.uOpacityBoost.value = palette.opacityBoost;
       for (let k = 0; k < n; k++) {
         const o = k * 4;
@@ -767,7 +790,7 @@ export const createScene: SceneFactory = (model, state, palette, caps) => {
         }
       }
     }
-    dataTex.needsUpdate = true;
+    if (upload) dataTex.needsUpdate = true;
 
     // Draw order: exact, back to front. Each piece is one range of the index buffer;
     // which of its two ranges depends on the side of its top the camera is on.
@@ -794,7 +817,7 @@ export const createScene: SceneFactory = (model, state, palette, caps) => {
     const dx = scratch.x - o.x, dy = scratch.y - o.y, dz = scratch.z - o.z;
     const len = Math.hypot(dx, dy, dz) || 1;
     const ray = { ox: o.x, oy: o.y, oz: o.z, dx: dx / len, dy: dy / len, dz: dz / len };
-    if (at && shown) aim(shown);
+    if (at && hasShown) aim(shown);
     return ray;
   }
 

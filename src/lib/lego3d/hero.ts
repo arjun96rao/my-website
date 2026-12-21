@@ -1,7 +1,12 @@
 /**
  * Home hero controller: owns the stage, the render loop, the orbit / zoom / inspect
- * gestures, the control cluster with its settings pop-up, and the two-way link with
- * the timeline scrubber.
+ * gestures and the control cluster with its settings pop-up.
+ *
+ * What is in focus, pinned, hovered, exploded and themed lives in the Home store
+ * (`src/lib/home/store.ts`), which the timeline scrubber shares. The controller turns
+ * gestures into store actions and draws whatever the store says; it never talks to the
+ * scrubber. The camera (orbit, zoom, pan, idle spin) is the stage's own business and
+ * stays out of the store, so zooming or turning the sculpture can never move the rail.
  *
  * The loop runs on demand: `requestAnimationFrame` only runs while something moves
  * and is cancelled outright once the scene has settled. The one thing that keeps it
@@ -19,9 +24,12 @@ import {
   DOUBLE_TAP_MS_TOUCH,
   DOUBLE_TAP_PX,
   EXPLODE_GAP,
+  HOVER_GLOW,
+  HOVER_REPICK_MS,
   IDLE_FRAME_MS,
   LIFT,
   MAX_DPR,
+  MOMENT_GLOW,
   PALETTE_FADE_MS,
   PITCH_MAX,
   PITCH_MIN,
@@ -32,18 +40,15 @@ import {
   ZOOM_MAX,
   ZOOM_MIN,
 } from "./constants";
+import { TIMELINE_MOMENTS } from "../../data/timeline";
+import type { HomeDriver, HomePhase, HomeState, HomeStore } from "../home/store";
+import { joinMoments, TOPOLOGY_ERRORS } from "../home/topology";
 import { LABEL_FONT_PROBE } from "./labels";
 import { buildModel, FACE_DIRS, FACE_KEYS, type Model } from "./model";
-import { DEFAULT_THEME, FILLER_QUIET, pieceColors, THEMES, type PieceColors, type ThemeId } from "./palettes";
+import { FILLER_QUIET, pieceColors, type PieceColors, type ThemeId } from "./palettes";
 import { createCore, pickPiece } from "./physics";
 import type { HeroRenderer, Palette, ViewState } from "./types";
 import { frameFor, maxPan } from "./view";
-
-/** Typed in `TimelineScrubber.astro`; read loosely here so neither side imports the other. */
-interface ScrubberAdapter {
-  /** -1 is the pre-era zone: the full-stack base view. */
-  selectEra(index: number): void;
-}
 
 export interface HeroStats {
   renderer: "webgl" | "canvas2d" | "pending";
@@ -69,8 +74,13 @@ export interface HeroStats {
   physicsViolations: number;
   minClearanceWhileSliding: number | null;
   gates: { studHeight: number; hardGate: number; slideGate: number; lift: number; explodeGap: number };
+  /** The pinned brick, else the hovered one. */
   activePiece: string | null;
   selection: "hover" | "tap" | null;
+  /** Where the sculpture is in its life: explode only opens while it is `ready`. */
+  phase: HomePhase;
+  /** Who holds the gesture lease: the rail, the stage, or nobody. */
+  driver: HomeDriver;
   /** Era in focus, or -1 for the full-stack base view. */
   focusEra: number;
   theme: ThemeId;
@@ -93,13 +103,13 @@ export interface HeroApi {
   getStats(): HeroStats;
   /** Focuses one era (moving the scrubber with it); -1 returns to the full-stack base view. */
   focusEra(index: number): void;
-  /** Pins a piece by id (as a tap would), or clears the selection with null. */
+  /** Taps a piece by id (a brick is pinned, a build plate focuses its era), or lets go of the pinned brick with null. */
   selectPiece(id: string | null): boolean;
   resetView(): void;
   setOrbit(yawDeg: number, pitchDeg: number, zoom?: number): void;
   setTheme(theme: ThemeId): void;
   setAutoRotate(on: boolean): void;
-  /** Holds the exploded view open, or collapses it. */
+  /** Holds the exploded view open, or collapses it. Ignored while the sculpture is landing or lifting off. */
   setExploded(on: boolean): void;
   /** Clears the sculpture and lands it again from scratch. */
   rebuild(): void;
@@ -152,19 +162,24 @@ function createPalette(slot: HTMLElement, model: Model, colors: PieceColors): Pa
   };
 }
 
-export function mountHero(slot: HTMLElement): HeroHandle {
+export function mountHero(slot: HTMLElement, store: HomeStore): HeroHandle {
   const model = buildModel();
-  if (!model.report.ok) console.warn("[hero-lego] blueprint problems:", model.report.errors);
+  const moments = joinMoments(model.pieces);
+  const problems = [...model.report.errors, ...TOPOLOGY_ERRORS, ...moments.errors];
+  if (problems.length) console.warn("[hero-lego] blueprint problems:", problems);
   const core = createCore(model);
   const st = core.state;
-  const settings = { theme: DEFAULT_THEME as ThemeId, autoRotate: true };
-  const palette = createPalette(slot, model, pieceColors(model, settings.theme));
+  /** The Home state as of the last store change; `onHome` keeps it current. */
+  let home = store.get();
+  const palette = createPalette(slot, model, pieceColors(model, home.theme));
   /** A theme change in flight: where the colours came from and where they go. */
   let fade: { from: PieceColors; to: PieceColors; t0: number } | null = null;
 
   const surfaceEl = slot.querySelector<HTMLElement>("[data-hero-surface]");
   if (!surfaceEl) throw new Error("hero-lego: stage markup missing");
   const surface: HTMLElement = surfaceEl;
+  /** Escape and Enter are heard anywhere in the Home shell, not only on the stage. */
+  const shell: HTMLElement = slot.closest<HTMLElement>(".home-shell") ?? slot;
   const live = slot.querySelector<HTMLElement>("[data-hero-live]");
   const timelineLink = slot.querySelector<HTMLAnchorElement>("[data-hero-link]");
   const explodeBtn = slot.querySelector<HTMLButtonElement>("[data-hero-explode]");
@@ -188,14 +203,15 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     zoomTarget: 1,
     panTarget: 0,
     anim: null as { yaw: number; pitch: number; rate: number } | null,
-    /** True once the visitor has turned the sculpture themselves (the idle spin does not count). */
+    /** True once the visitor has turned or zoomed the sculpture themselves (the idle spin does not count). */
     orbitDirty: false,
   };
-  const sel = { source: null as "hover" | "tap" | null, anchor: null as [number, number] | null };
   /** Idle spin: its live speed, and when the visitor last drove the stage. */
   const spin = { speed: 0, lastInput: Number.NEGATIVE_INFINITY, turning: false, timer: 0 };
 
   let renderer: HeroRenderer | null = null;
+  /** True once the first renderer is attached and the sculpture has started to land. */
+  let booted = false;
   let destroyed = false;
   let suspended = false;
   let inView = true;
@@ -204,6 +220,8 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   let lastRenderT = 0;
   let frameMs = 0;
   let dirty = false;
+  /** True inside `tick`: a store change made there must not start a second frame loop. */
+  let ticking = false;
   let quiet = 0;
   let frames = 0;
   /** True when the last frame moved nothing but the idle spin: such frames run at 30 fps. */
@@ -230,23 +248,23 @@ export function mountHero(slot: HTMLElement): HeroHandle {
 
   function invalidate() {
     dirty = true;
-    if (!raf && canRun()) {
+    if (!raf && !ticking && canRun()) {
       lastT = 0;
       setLoopState("active");
       raf = requestAnimationFrame(tick);
     }
   }
 
-  /** A drag, tap, zoom, key or scrub: the idle spin stops at once and waits out its pause. */
+  /** A direct drag, tap, zoom or key on the stage pauses the idle spin for AUTO_ROTATE_RESUME_MS. */
   function noteInteraction() {
     spin.lastInput = performance.now();
     spin.speed = 0;
   }
 
-  /** The spin turns only when nothing else wants the stage (hover does not pause it). */
+  /** The spin turns only when nothing else wants the stage (hover and scrubbing do not pause it). */
   function spinWanted(now: number) {
     return (
-      settings.autoRotate &&
+      home.autoRotate &&
       !reducedMotion() &&
       document.visibilityState === "visible" &&
       st.introT < 0 &&
@@ -267,6 +285,23 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       raf = requestAnimationFrame(tick);
       return;
     }
+    ticking = true;
+    try {
+      frame(now, renderer);
+    } finally {
+      ticking = false;
+    }
+    if (quiet < 2 || dirty) {
+      raf = requestAnimationFrame(tick);
+    } else {
+      // Settled: stop the loop completely until the next event, or until the spin is due.
+      setLoopState("idle");
+      scheduleSpin();
+    }
+  }
+
+  /** One frame: advance the camera and the motion core, then draw if anything moved. */
+  function frame(now: number, target: HeroRenderer) {
     const dt = lastT ? Math.min(0.05, (now - lastT) / 1000) : 1 / 60;
     lastT = now;
     let moving = false;
@@ -303,6 +338,8 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       moving = true;
     }
     if (core.step(dt)) moving = true;
+    // A landing or a lift-off may have begun or ended inside that step.
+    syncPhase();
     view.rise = st.rise;
     view.spread = st.spread;
 
@@ -334,10 +371,13 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     }
     spinOnly = spin.turning && !others;
 
+    // The sculpture turned or moved under a resting pointer: look the hover up again, now and then.
+    if (moving && hoverAt && now - hoverPickT >= HOVER_REPICK_MS) pickHover(now);
+
     const wasDirty = dirty;
     dirty = false;
     if (moving || wasDirty) {
-      renderer.render(view);
+      target.render(view);
       frames++;
       if (lastRenderT) frameMs = now - lastRenderT;
       lastRenderT = now;
@@ -345,20 +385,12 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     } else {
       quiet++;
     }
-
-    if (quiet < 2) {
-      raf = requestAnimationFrame(tick);
-    } else {
-      // Settled: stop the loop completely until the next event, or until the spin is due.
-      setLoopState("idle");
-      scheduleSpin();
-    }
   }
 
   /** Wakes the stopped loop when the pause after the last interaction runs out. */
   function scheduleSpin() {
     clearTimeout(spin.timer);
-    if (!canRun() || !settings.autoRotate || reducedMotion()) return;
+    if (!canRun() || !home.autoRotate || reducedMotion()) return;
     const wait = AUTO_ROTATE_RESUME_MS - (performance.now() - spin.lastInput);
     if (wait > 0) spin.timer = window.setTimeout(invalidate, wait + 30);
   }
@@ -450,62 +482,115 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     invalidate();
   }
 
-  // ------------------------------------------------- selection, focus, modes
+  // ------------------------------------------------------- the Home store
   const eraOf = (index: number) => model.eras[index];
-  const sameLevel = (a: number, b: number) => a >= 0 && b >= 0 && eraOf(a)?.level === eraOf(b)?.level;
-  const scrubber = () => (window as unknown as { HOME_HERO_ADAPTER?: ScrubberAdapter }).HOME_HERO_ADAPTER;
 
   /** Screen readers hear the selected brick's title, and nothing else. */
   function announce(text: string | null) {
     if (live) live.textContent = text ?? "";
   }
 
-  function select(index: number, source: "hover" | "tap", x = 0, y = 0) {
-    if (index === st.active && source === sel.source) return;
-    st.active = index;
-    sel.source = index >= 0 ? source : null;
-    sel.anchor = index >= 0 && source === "hover" ? [x, y] : null;
-    // While a brick is hovered its era takes the focus: the other titles fade out.
-    // An exploded view is for looking at everything, so there it stays as it is.
-    st.hoverEra = index >= 0 && source === "hover" && !st.exploded ? model.pieces[index].era : -1;
+  function hintOff() {
+    if (slot.dataset.hint !== "off") slot.dataset.hint = "off";
+  }
+
+  /**
+   * Hands the store's decisions to the motion core. The core clears the pin and the
+   * explode on its own when a landing starts, so this is also what brings the two back
+   * in line: it runs on every store change, and a phase change is one.
+   */
+  function syncCore() {
+    st.active = home.pinnedBrick;
+    st.focusEra = home.focusEra;
+    st.exploded = home.exploded;
+  }
+
+  /** Pieces whose glow floor is raised right now. */
+  const lit: number[] = [];
+
+  /** Quiet glow, no movement: the hovered brick, and the bricks of the moment being scrubbed. */
+  function syncGlowFloor() {
+    for (const k of lit) st.glowFloor[k] = 0;
+    lit.length = 0;
+    if (home.hoverBrick >= 0) {
+      st.glowFloor[home.hoverBrick] = HOVER_GLOW;
+      lit.push(home.hoverBrick);
+    }
+    if (home.nearMoment >= 0) {
+      for (const k of moments.piecesOf[home.nearMoment] ?? []) {
+        st.glowFloor[k] = Math.max(st.glowFloor[k], MOMENT_GLOW);
+        lit.push(k);
+      }
+    }
+  }
+
+  /** The Explode button and the slot only ever show what the store holds. */
+  function syncExploded() {
+    slot.dataset.exploded = String(home.exploded);
+    explodeBtn?.setAttribute("aria-pressed", String(home.exploded));
+  }
+
+  /** Tells the store where the sculpture is in its life (the core is the one that knows). */
+  function syncPhase() {
+    const phase: HomePhase = !booted ? "booting" : st.burstT >= 0 ? "rebuilding" : st.introT >= 0 ? "landing" : "ready";
+    if (phase !== store.get().phase) store.setPhase(phase);
+  }
+
+  /** Reduced motion: whatever just changed is shown at rest, at once. */
+  function settleIfReduced() {
+    if (!reducedMotion()) return;
+    core.settle();
+    syncPhase();
+  }
+
+  /** Every change of the Home state lands here, whoever made it: the rail, the stage or the API. */
+  function onHome(next: HomeState, prev: HomeState) {
+    home = next;
+    syncCore();
+    if (next.hoverBrick !== prev.hoverBrick || next.nearMoment !== prev.nearMoment) syncGlowFloor();
+    if (next.focusEra !== prev.focusEra) slot.dataset.era = String(next.focusEra);
+    if (next.exploded !== prev.exploded) syncExploded();
+    if (next.pinnedBrick !== prev.pinnedBrick) {
+      announce(next.pinnedBrick >= 0 ? model.pieces[next.pinnedBrick].label : null);
+      // The brick went home: its tap is no longer half of a double tap.
+      if (next.pinnedBrick < 0) lastTap = null;
+    }
+    if (next.theme !== prev.theme) applyColors();
+    if (next.theme !== prev.theme || next.autoRotate !== prev.autoRotate) syncOptions();
+    // The visitor is on the rail: the stage hint has done its job. The idle spin carries on.
+    if (next.driver === "scrubber" || next.norm !== prev.norm) hintOff();
+    // A thumb that moves inside one era, or a lease that changes hands, moves nothing on
+    // the stage: no frame is owed, and the idle spin keeps its own 30 fps pace.
+    const staged =
+      next.focusEra !== prev.focusEra ||
+      next.pinnedBrick !== prev.pinnedBrick ||
+      next.hoverBrick !== prev.hoverBrick ||
+      next.nearMoment !== prev.nearMoment ||
+      next.exploded !== prev.exploded ||
+      next.phase !== prev.phase ||
+      next.theme !== prev.theme ||
+      next.autoRotate !== prev.autoRotate;
+    if (!staged) return;
+    settleIfReduced();
     invalidate();
   }
 
-  /** Lets go of the inspected brick; the era in focus stays. */
-  function unpin() {
-    st.active = -1;
-    sel.source = null;
-    sel.anchor = null;
-    st.hoverEra = -1;
-    lastTap = null;
-    announce(null);
-    invalidate();
-  }
-
-  /** The era in focus (-1 is the full-stack base view). Focusing an era ends an exploded view. */
-  function setFocusEra(index: number) {
-    st.focusEra = index;
-    slot.dataset.era = String(index);
-    if (index >= 0 && st.exploded) setExploded(false);
-    invalidate();
-  }
-
-  /** Back to the full-stack base view, taking the scrubber to its pre-era zone. */
-  function toBase() {
-    unpin();
-    setFocusEra(-1);
-    scrubber()?.selectEra(-1);
-  }
-
-  /** A tap: pin the piece, focus its era and move the scrubber there. */
-  function pin(index: number) {
+  /**
+   * A tap on a piece. A brick is pinned: it lifts and slides out, its era takes the
+   * focus and the thumb goes to the brick's moment (or to the start of its era). A build
+   * plate has nowhere to slide and is never pinned: its tap focuses its era and lets go
+   * of any brick. False when the rail holds the gesture lease, so nothing moved.
+   */
+  function select(index: number): boolean {
     const piece = model.pieces[index];
-    select(index, "tap");
-    announce(piece.label);
-    // In an exploded view a tap only picks the piece out: the view holds.
-    if (st.exploded) return;
-    setFocusEra(piece.era);
-    scrubber()?.selectEra(piece.era);
+    if (piece.kind === "brick") {
+      const moment = moments.momentOf[index];
+      return store.pinBrick(index, piece.era, moment >= 0 ? TIMELINE_MOMENTS[moment].year : null, "stage");
+    }
+    // An exploded view is for looking at everything: it holds, and only the pick is dropped.
+    const allowed = home.exploded ? store.unpin("stage") : store.focusEra(piece.era, "stage", true);
+    if (allowed) announce(piece.label);
+    return allowed;
   }
 
   /** Double-tap: go to the era on the timeline through the persistent client router. */
@@ -516,33 +601,12 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     timelineLink.click();
   }
 
-  /** The scrubber moved to another era, or back before the first one (-1). */
-  function onEraChange(event: Event) {
-    const index = (event as CustomEvent<{ index?: number }>).detail?.index;
-    if (typeof index !== "number" || (index !== -1 && !eraOf(index))) return;
-    if (st.active >= 0 && !sameLevel(model.pieces[st.active].era, index)) unpin();
-    // Preserve the tapped sub-era when the scrubber echoes back the same shared level.
-    if (!(st.active >= 0 && sameLevel(st.focusEra, index))) setFocusEra(index);
-  }
-
-  function setExploded(on: boolean) {
-    if (on === st.exploded) return;
-    // The exploded view belongs to the full-stack base view.
-    if (on && st.focusEra >= 0) toBase();
-    unpin();
-    st.exploded = on;
-    slot.dataset.exploded = String(on);
-    explodeBtn?.setAttribute("aria-pressed", String(on));
-    if (reducedMotion()) core.settle();
-    noteInteraction();
-    invalidate();
-  }
-
   function rebuild() {
-    unpin();
+    if (!store.beginRebuild("stage")) return;
+    lastTap = null;
     core.rebuild(!reducedMotion());
-    slot.dataset.exploded = "false";
-    explodeBtn?.setAttribute("aria-pressed", "false");
+    settleIfReduced();
+    syncPhase();
     noteInteraction();
     invalidate();
   }
@@ -550,20 +614,20 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   // ---------------------------------------------------------------- settings
   function syncOptions() {
     const current: Record<string, string> = {
-      theme: settings.theme,
-      rotate: settings.autoRotate ? "on" : "off",
+      theme: home.theme,
+      rotate: home.autoRotate ? "on" : "off",
     };
     for (const button of optionButtons) {
       const on = current[button.dataset.setting ?? ""] === button.dataset.value;
       button.setAttribute("aria-checked", String(on));
     }
-    slot.dataset.theme = settings.theme;
-    slot.dataset.autoRotate = settings.autoRotate ? "on" : "off";
+    slot.dataset.theme = home.theme;
+    slot.dataset.autoRotate = home.autoRotate ? "on" : "off";
   }
 
   /** Crossfades every piece to the multi-hue colours & density of the current theme. */
   function applyColors() {
-    const to = pieceColors(model, settings.theme);
+    const to = pieceColors(model, home.theme);
     if (reducedMotion()) {
       palette.body.set(to.body);
       palette.edge.set(to.edge);
@@ -583,26 +647,17 @@ export function mountHero(slot: HTMLElement): HeroHandle {
         t0: performance.now(),
       };
     }
-    syncOptions();
     invalidate();
   }
 
-  const emitTheme = () =>
-    window.dispatchEvent(new CustomEvent("home:theme-change", { detail: { theme: settings.theme } }));
-
-  function setTheme(theme: ThemeId) {
-    if (!THEMES[theme] || theme === settings.theme) return;
-    settings.theme = theme;
-    applyColors();
-    emitTheme();
-  }
+  /** The scrubber follows the same store, so its colours crossfade in step with these. */
+  const setTheme = (theme: ThemeId) => store.setTheme(theme);
 
   function setAutoRotate(on: boolean) {
-    settings.autoRotate = on;
+    store.setAutoRotate(on);
     // Switched on by hand: start turning now rather than after the usual pause.
     if (on) spin.lastInput = Number.NEGATIVE_INFINITY;
     clearTimeout(spin.timer);
-    syncOptions();
     invalidate();
   }
 
@@ -639,6 +694,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     const limit = maxPan(to, model.height);
     cam.panTarget = clamp(cam.panTarget, -limit, limit);
     cam.zoomTarget = to;
+    cam.orbitDirty = true;
     invalidate();
   }
 
@@ -660,7 +716,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
 
   /** Back to the opening orbit and zoom; lets go of an inspected brick on the way. */
   function resetView() {
-    if (st.active >= 0) unpin();
+    store.unpin("stage");
     cam.zoomTarget = 1;
     cam.panTarget = 0;
     cam.orbitDirty = false;
@@ -671,6 +727,8 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   // ----------------------------------------------------------------- pointer
   const ptr = {
     map: new Map<number, [number, number]>(),
+    /** The `pointerType` of every pointer in `map`. */
+    kinds: new Map<number, string>(),
     dragging: false,
     multi: false,
     moved: 0,
@@ -694,8 +752,10 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     scene: { off: Float32Array; visible: Uint8Array };
     view: ViewState;
   } | null = null;
-  let hoverCandidate = -2;
-  let hoverTimer = 0;
+  /** Where a mouse or pen rests over the stage: the hover is looked up again as the sculpture turns under it. */
+  let hoverAt: [number, number] | null = null;
+  let hoverPickT = 0;
+  let cursor = "";
 
   const local = (e: PointerEvent | WheelEvent): [number, number] => {
     const r = surface.getBoundingClientRect();
@@ -703,36 +763,65 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   };
   const pick = (x: number, y: number) => (renderer ? pickPiece(model, st, renderer.rayAt(x, y)) : -1);
 
-  function scheduleHoverRelease() {
-    clearTimeout(hoverTimer);
-    hoverTimer = window.setTimeout(() => {
-      if (sel.source === "hover" && hoverCandidate < 0) select(-1, "hover");
-    }, 300);
+  function setCursor(value: "grab" | "grabbing" | "pointer") {
+    if (cursor === value) return;
+    cursor = value;
+    surface.style.cursor = value;
+  }
+
+  /**
+   * Hover is a pointer cursor and a quiet glow on the brick, nothing more: it never
+   * lifts or slides a brick and never takes the focus. Only a tap does that.
+   */
+  function pickHover(now: number) {
+    hoverPickT = now;
+    const hit = hoverAt ? pick(hoverAt[0], hoverAt[1]) : -1;
+    setCursor(hit >= 0 ? "pointer" : "grab");
+    store.hover(hit >= 0 && model.pieces[hit].kind === "brick" ? hit : -1);
   }
 
   function onHover(e: PointerEvent) {
-    const p = local(e);
-    const hit = pick(p[0], p[1]);
-    surface.style.cursor = hit >= 0 ? "pointer" : "grab";
-    // A pinned brick stays put; hovering elsewhere only changes the cursor.
-    if (sel.source === "tap" || reducedMotion()) {
-      hoverCandidate = hit;
-      return;
-    }
-    // An extracted brick moves out from under a still cursor: ignore jitter near the anchor.
-    if (sel.source === "hover" && sel.anchor && hit >= 0 &&
-        Math.abs(p[0] - sel.anchor[0]) + Math.abs(p[1] - sel.anchor[1]) < 14) return;
-    if (hit === hoverCandidate) return;
-    hoverCandidate = hit;
-    clearTimeout(hoverTimer);
-    if (hit < 0) {
-      scheduleHoverRelease();
-    } else if (hit !== st.active && model.pieces[hit].kind === "brick") {
-      hoverTimer = window.setTimeout(() => {
-        if (hoverCandidate === hit && !ptr.map.size && !destroyed) select(hit, "hover", p[0], p[1]);
-      }, st.active >= 0 ? 200 : 120);
-    }
+    hoverAt = local(e);
+    pickHover(performance.now());
   }
+
+  function endHover() {
+    hoverAt = null;
+    store.hover(-1);
+  }
+
+  /**
+   * Lets go of every pointer at once. A lost capture, a blurred window or a hidden tab
+   * may never deliver the `pointerup`, and a pointer left in the map would block the
+   * idle spin, the hover and the rail (through the gesture lease) for good.
+   */
+  function dropPointers() {
+    if (!ptr.map.size && !ptr.dragging) return;
+    for (const id of ptr.map.keys()) {
+      try {
+        surface.releasePointerCapture(id);
+      } catch {
+        // Already released.
+      }
+    }
+    ptr.map.clear();
+    ptr.kinds.clear();
+    ptr.dragging = false;
+    ptr.multi = false;
+    cam.yawVel = 0;
+    cam.pitchVel = 0;
+    lastTap = null;
+    setCursor("grab");
+    // Where the pointer is by now is unknown: its next move brings the hover back.
+    endHover();
+    store.release("stage");
+    invalidate();
+  }
+
+  const overStage = (e: PointerEvent) => {
+    const r = surface.getBoundingClientRect();
+    return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  };
 
   const pinchDistance = () => {
     const pts = [...ptr.map.values()];
@@ -741,15 +830,25 @@ export function mountHero(slot: HTMLElement): HeroHandle {
 
   function onDown(e: PointerEvent) {
     if (e.button > 0) return;
-    slot.dataset.hint = "off";
+    hintOff();
     noteInteraction();
     try {
       surface.setPointerCapture(e.pointerId);
     } catch {
       // Capture is best effort.
     }
+    // A new primary pointer means every earlier pointer of its kind has lifted: one that
+    // is still in the map never got its `pointerup`, and would turn this drag into a
+    // pinch against a ghost. A pointer of another kind (the mouse button held while a
+    // finger lands) may well be live, and is left alone.
+    if (e.isPrimary && !ptr.map.has(e.pointerId)) {
+      for (const [id, kind] of [...ptr.kinds]) if (kind === e.pointerType) endPointer(id, null);
+    }
+    // The stage takes the gesture lease for as long as a pointer is down. Without it (the
+    // rail is being dragged) the camera still turns and zooms, but a tap changes nothing.
+    if (ptr.map.size === 0) store.acquire("stage");
     ptr.map.set(e.pointerId, [e.clientX, e.clientY]);
-    clearTimeout(hoverTimer);
+    ptr.kinds.set(e.pointerId, e.pointerType);
     if (ptr.map.size === 1) {
       ptr.sx = ptr.lx = e.clientX;
       ptr.sy = ptr.ly = e.clientY;
@@ -763,6 +862,7 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       ptr.multi = true;
       ptr.dragging = true;
       lastTap = null;
+      endHover();
       ptr.pinch0 = pinchDistance();
       ptr.zoom0 = cam.zoomTarget;
     }
@@ -794,7 +894,8 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       lastTap = null;
       cam.anim = null;
       cam.orbitDirty = true;
-      surface.style.cursor = "grabbing";
+      endHover();
+      setCursor("grabbing");
       dx = 0;
       dy = 0;
     }
@@ -815,19 +916,46 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   }
 
   function onUp(e: PointerEvent) {
-    if (!ptr.map.has(e.pointerId)) return;
-    ptr.map.delete(e.pointerId);
+    if (ptr.map.has(e.pointerId)) endPointer(e.pointerId, e.type === "pointerup" ? e : null);
+  }
+
+  /** The capture went away without a `pointerup` (or just after one, when this is a no-op). */
+  function onLostCapture(e: PointerEvent) {
+    if (ptr.map.has(e.pointerId)) endPointer(e.pointerId, null);
+  }
+
+  /** One pointer is gone: lifted (`up`), or cancelled / lost (null, which is never a tap). */
+  function endPointer(id: number, up: PointerEvent | null) {
+    ptr.map.delete(id);
+    ptr.kinds.delete(id);
     noteInteraction();
     try {
-      surface.releasePointerCapture(e.pointerId);
+      surface.releasePointerCapture(id);
     } catch {
       // Already released.
     }
-    if (ptr.map.size > 0) return;
+    if (ptr.map.size > 0) {
+      const rest = ptr.map.values().next().value;
+      if (ptr.map.size === 1 && rest) {
+        // A pinch became a one-finger drag. The drag anchor still holds where the first
+        // finger was before the pinch: carry on from where the remaining finger is now,
+        // at rest, or the camera would jump by the whole distance on its next move.
+        ptr.lx = rest[0];
+        ptr.ly = rest[1];
+        ptr.lt = performance.now();
+        cam.yawVel = 0;
+        cam.pitchVel = 0;
+      } else {
+        // Still a pinch, perhaps between another pair of fingers: measure from here.
+        ptr.pinch0 = pinchDistance();
+        ptr.zoom0 = cam.zoomTarget;
+      }
+      return;
+    }
     const wasDrag = ptr.dragging;
     const multi = ptr.multi;
     ptr.dragging = false;
-    surface.style.cursor = "grab";
+    setCursor("grab");
     if (wasDrag || multi) {
       if (multi || reducedMotion() || performance.now() - ptr.lt > 90) {
         cam.yawVel = 0;
@@ -836,10 +964,15 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       cam.yawVel = clamp(cam.yawVel, -7, 7);
       cam.pitchVel = clamp(cam.pitchVel, -5, 5);
       invalidate();
-      return;
+    } else if (up) {
+      onTap(local(up), up.timeStamp, up.pointerType === "mouse");
+    } else {
+      lastTap = null;
     }
-    if (e.type !== "pointercancel") onTap(local(e), e.timeStamp, e.pointerType === "mouse");
-    else lastTap = null;
+    // `pointerleave` is not heeded while a pointer is down, so the pointer may have left
+    // the stage during this press: the hover is kept only when it lifted over the stage.
+    if (hoverAt && !(up && overStage(up))) endHover();
+    store.release("stage");
   }
 
   /**
@@ -856,47 +989,49 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     return pickPiece(model, lastTap.scene, renderer.rayAt(p[0], p[1], lastTap.view)) === lastTap.piece;
   }
 
-  /** One step back: let go of the brick, else leave the era for the full-stack base view. */
-  function stepBack() {
-    if (st.active >= 0) unpin();
-    else if (st.focusEra >= 0) toBase();
-  }
-
   /** `now` is the event's own time, so a busy main thread cannot stretch a double tap. */
   function onTap(p: [number, number], now: number, mouse: boolean) {
+    // While the sculpture lands or lifts off, every brick is on the move: such a tap
+    // still selects, but it is never half of a double tap.
+    const busy = st.introT >= 0 || st.burstT >= 0;
+    if (busy) lastTap = null;
     if (lastTap && isSecondTap(p, now, mouse)) {
       const target = lastTap.piece;
       lastTap = null;
-      pin(target);
-      openTimeline(model.pieces[target].era);
+      if (select(target)) openTimeline(model.pieces[target].era);
       return;
     }
     const hit = pick(p[0], p[1]);
-    if (hit >= 0) {
-      // Snapshot before pin() starts moving anything.
-      lastTap = { t: now, piece: hit, p, scene: { off: st.off.slice(), visible: st.visible.slice() }, view: { ...view } };
-      pin(hit);
-    } else {
+    if (hit < 0) {
+      // Empty stage: let go of the pinned brick. The era in focus stays where the rail put it.
       lastTap = null;
-      stepBack();
+      store.unpin("stage");
+      return;
     }
+    // Snapshot before the selection starts moving anything.
+    const first = busy
+      ? null
+      : { t: now, piece: hit, p, scene: { off: st.off.slice(), visible: st.visible.slice() }, view: { ...view } };
+    lastTap = select(hit) ? first : null;
   }
 
   function onLeave() {
-    if (!ptr.map.size) {
-      hoverCandidate = -1;
-      scheduleHoverRelease();
-    }
+    if (ptr.map.size) return;
+    endHover();
+    setCursor("grab");
   }
 
   function onWheel(e: WheelEvent) {
     e.preventDefault();
-    slot.dataset.hint = "off";
+    hintOff();
     noteInteraction();
+    // The picture under the pointer changes: a tap before and a tap after are two taps.
+    lastTap = null;
     // Trackpad pinches arrive as ctrl+wheel with small deltas.
     zoomBy(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0014)), local(e)[1]);
   }
 
+  /** Stage keyboard: orbit, zoom and reset. Escape and Enter belong to the whole Home shell (`onShellKey`). */
   function onKey(e: KeyboardEvent) {
     let used = true;
     if (e.key === "ArrowLeft") cam.yawVel = -2.2;
@@ -905,14 +1040,13 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     else if (e.key === "ArrowDown") cam.pitchVel = -1.6;
     else if (e.key === "+" || e.key === "=") zoomBy(1.15, null);
     else if (e.key === "-" || e.key === "_") zoomBy(1 / 1.15, null);
-    else if (e.key === "Enter" && st.focusEra >= 0) openTimeline(st.focusEra);
-    else if (e.key === "Escape") stepBack();
     else if (e.key === "0") resetView();
     else used = false;
     if (!used) return;
     e.preventDefault();
-    slot.dataset.hint = "off";
+    hintOff();
     noteInteraction();
+    lastTap = null;
     if (e.key.startsWith("Arrow")) {
       cam.anim = null;
       cam.orbitDirty = true;
@@ -927,10 +1061,43 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     invalidate();
   }
 
+  /**
+   * Escape steps back (lets go of the pinned brick, then leaves the era for the base
+   * view) and Enter opens the era in focus (the one under the thumb) on the timeline. Both are heard on the window
+   * for the whole Home shell, so they work right after scrubbing, while the thumb still
+   * has the keyboard focus, and with the focus on the page itself.
+   */
+  function onShellKey(e: KeyboardEvent) {
+    if (e.key !== "Escape" && e.key !== "Enter") return;
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.isComposing || panelOpen()) return;
+    const target = e.target instanceof Element ? e.target : null;
+    if (target && target !== document.body && target !== document.documentElement && !shell.contains(target)) return;
+    if (e.key === "Enter") {
+      // On a button, a link or a field, Enter keeps its own meaning.
+      if (target?.closest("button, a[href], input, select, textarea, [contenteditable]")) return;
+      if (home.focusEra < 0) return;
+      e.preventDefault();
+      openTimeline(home.focusEra);
+    } else {
+      if (home.pinnedBrick < 0 && home.focusEra < 0) return;
+      if (!store.stepBack(target?.closest(".rail") ? "scrubber" : "stage")) return;
+      e.preventDefault();
+    }
+    // Only a key pressed on the stage itself counts as driving the stage.
+    if (target === surface) {
+      hintOff();
+      noteInteraction();
+      invalidate();
+    }
+  }
+
   surface.addEventListener("pointerdown", onDown, { signal });
   surface.addEventListener("pointermove", onMove, { signal });
   surface.addEventListener("pointerup", onUp, { signal });
   surface.addEventListener("pointercancel", onUp, { signal });
+  surface.addEventListener("lostpointercapture", onLostCapture, { signal });
+  window.addEventListener("blur", dropPointers, { signal });
+  window.addEventListener("keydown", onShellKey, { signal });
   surface.addEventListener("pointerleave", onLeave, { signal });
   surface.addEventListener("wheel", onWheel, { passive: false, signal });
   surface.addEventListener("keydown", onKey, { signal });
@@ -944,18 +1111,20 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       raf = 0;
       clearTimeout(spin.timer);
       setLoopState("idle");
+      dropPointers();
     }
   }, { signal });
   window.addEventListener("pageshow", () => invalidate(), { signal });
-  motionQuery.addEventListener("change", () => invalidate(), { signal });
-  window.addEventListener("home:era-change", onEraChange, { signal });
-  // Any move of the scrubber, even inside one era, is the visitor driving the stage.
-  window.addEventListener("home:scrub", () => {
-    slot.dataset.hint = "off";
-    noteInteraction();
+  motionQuery.addEventListener("change", () => {
+    settleIfReduced();
+    invalidate();
   }, { signal });
+  store.subscribe(onHome, signal);
 
-  explodeBtn?.addEventListener("click", () => setExploded(!st.exploded), { signal });
+  explodeBtn?.addEventListener("click", () => {
+    // A click that is refused (the sculpture is still landing) does not hold the idle spin back.
+    if (store.setExploded(!home.exploded, "stage")) noteInteraction();
+  }, { signal });
   rebuildBtn?.addEventListener("click", rebuild, { signal });
   settingsBtn?.addEventListener("click", () => openPanel(!panelOpen()), { signal });
   panelClose?.addEventListener("click", () => openPanel(false), { signal });
@@ -987,6 +1156,8 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     if (!visible) {
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
+      // Nothing is drawn out of view, so nothing has to wake the loop for the idle spin.
+      clearTimeout(spin.timer);
       setLoopState("idle");
     } else {
       invalidate();
@@ -1015,18 +1186,20 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       studs: model.report.studs,
       levels: model.report.levels,
       plateSupport: model.report.plateSupport,
-      layoutErrors: model.report.errors,
+      layoutErrors: problems,
       physicsViolations: st.violations,
       minClearanceWhileSliding: Number.isFinite(st.minClearWhileSliding) ? +st.minClearWhileSliding.toFixed(4) : null,
       gates: { studHeight: STUD_HEIGHT, hardGate: STUD_CLEARANCE, slideGate: SLIDE_GATE, lift: LIFT, explodeGap: EXPLODE_GAP },
-      activePiece: st.active >= 0 ? model.pieces[st.active].id : null,
-      selection: sel.source,
-      focusEra: st.focusEra,
-      theme: settings.theme,
+      activePiece: model.pieces[home.pinnedBrick >= 0 ? home.pinnedBrick : home.hoverBrick]?.id ?? null,
+      selection: home.pinnedBrick >= 0 ? "tap" : home.hoverBrick >= 0 ? "hover" : null,
+      phase: home.phase,
+      driver: home.driver,
+      focusEra: home.focusEra,
+      theme: home.theme,
       opacityBoost: +palette.opacityBoost.toFixed(3),
-      autoRotate: settings.autoRotate,
+      autoRotate: home.autoRotate,
       rotating: raf !== 0 && spin.turning,
-      exploded: st.exploded,
+      exploded: home.exploded,
       spread: +st.spread.toFixed(4),
       inView,
       titlesShown: titled.filter((p) => st.textOp[p.index] > 0.5).length,
@@ -1035,22 +1208,12 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       meta: renderer?.meta ?? {},
     }),
     focusEra: (index) => {
-      if (index < 0 || !eraOf(index)) {
-        toBase();
-        return;
-      }
-      if (st.active >= 0 && !sameLevel(model.pieces[st.active].era, index)) unpin();
-      setFocusEra(index);
-      scrubber()?.selectEra(index);
+      store.focusEra(index >= 0 && eraOf(index) ? index : -1, "stage");
     },
     selectPiece: (id) => {
-      if (id === null) {
-        unpin();
-        return true;
-      }
+      if (id === null) return store.unpin("stage");
       const index = byId(id);
-      if (index >= 0) pin(index);
-      return index >= 0;
+      return index >= 0 && select(index);
     },
     resetView,
     setOrbit: (yawDeg, pitchDeg, zoom) => {
@@ -1064,7 +1227,10 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     },
     setTheme,
     setAutoRotate,
-    setExploded,
+    setExploded: (on) => {
+      noteInteraction();
+      store.setExploded(on, "stage");
+    },
     rebuild,
     locate: (id) => {
       const index = byId(id);
@@ -1112,11 +1278,14 @@ export function mountHero(slot: HTMLElement): HeroHandle {
   // ------------------------------------------------------------------- start
   slot.dataset.renderer = "pending";
   slot.dataset.state = "idle";
-  slot.dataset.era = "-1";
-  slot.dataset.exploded = "false";
   slot.dataset.settings = "closed";
+  // Whatever the store already holds (the rail may have been used first) is what shows.
+  slot.dataset.era = String(home.focusEra);
+  syncCore();
+  syncGlowFloor();
+  syncExploded();
   syncOptions();
-  emitTheme();
+  syncPhase();
 
   void (async () => {
     // Give Michroma a moment so the label atlas is painted in it the first time.
@@ -1132,12 +1301,22 @@ export function mountHero(slot: HTMLElement): HeroHandle {
     if (destroyed) return;
     await attachRenderer(true);
     if (destroyed) return;
+    booted = true;
     if (!reducedMotion()) {
       core.startIntro();
-      // A slow quarter-turn settles while the levels land.
-      view.yaw = DEFAULT_YAW - 0.4;
-      cam.anim = { yaw: DEFAULT_YAW, pitch: DEFAULT_PITCH, rate: 1.6 };
+      // The landing cleared the core's own pin and explode: the store still decides them.
+      syncCore();
+      // A slow quarter-turn settles while the levels land. A visitor who is already
+      // turning or zooming the stage (the surface takes drags, the wheel and keys before
+      // the renderer is up) keeps their own view: neither the yaw nor their drag is overwritten.
+      if (!cam.orbitDirty && !cam.anim && ptr.map.size === 0) {
+        view.yaw = DEFAULT_YAW - 0.4;
+        cam.anim = { yaw: DEFAULT_YAW, pitch: DEFAULT_PITCH, rate: 1.6 };
+      }
+    } else {
+      core.settle();
     }
+    syncPhase();
     invalidate();
     if (!fontReady) {
       void fontLoad.then(() => {
@@ -1167,9 +1346,12 @@ export function mountHero(slot: HTMLElement): HeroHandle {
       destroyed = true;
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
-      clearTimeout(hoverTimer);
       clearTimeout(spin.timer);
+      // Unsubscribes from the store along with every listener, then hands back what the
+      // stage held there, so a scrubber that outlives this hero is not left locked out.
       controller.abort();
+      store.release("stage");
+      store.hover(-1);
       resizeObserver.disconnect();
       viewObserver.disconnect();
       if (renderer) {

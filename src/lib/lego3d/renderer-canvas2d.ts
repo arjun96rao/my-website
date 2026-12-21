@@ -5,9 +5,17 @@
  * horizon because a painter's algorithm cannot show the undersides.
  */
 import { mix, scale, toCss, type Rgb } from "./color";
-import { STUD_HEIGHT, STUD_PITCH, STUD_RADIUS } from "./constants";
+import {
+  STUD_HEIGHT,
+  STUD_PITCH,
+  STUD_RADIUS,
+  UNFOCUSED_ALPHA_DIM,
+  UNFOCUSED_BODY_DIM,
+  UNFOCUSED_EDGE_ALPHA_DIM,
+  UNFOCUSED_EDGE_DIM,
+} from "./constants";
 import type { FaceKey } from "./blueprint";
-import { drawBrickLabel, drawPlateLabel } from "./labels";
+import { drawBrickLabel, drawPlateLabel, invalidateLabelMetrics, type LabelInk } from "./labels";
 import type { Model, Piece } from "./model";
 import type { CoreState } from "./physics";
 import { createSorter } from "./sort";
@@ -51,9 +59,26 @@ export function createCanvas2DRenderer(
 
   // Projection of the last frame, reused for picking.
   let cy = 1, sy = 0, cp = 1, sp = 0, px = 1, ox = 0, oy = 0, ty = 0;
-  let shown: ViewState | null = null;
+  /** The camera of the last frame, to put back after a ray is cast with an older one. */
+  const shown: ViewState = { yaw: 0, pitch: 0, zoom: 1, pan: 0, insetTop: 0, insetBottom: 0, rise: 0, spread: 0 };
+  let hasShown = false;
   const sorter = createSorter(model);
   const rgb = (list: Float32Array, k: number): Rgb => [list[k * 3], list[k * 3 + 1], list[k * 3 + 2]];
+
+  // Label inks as CSS strings, per piece: rebuilt when the palette moves (a theme
+  // crossfade), never on an ordinary frame. Layouts are cached in `labels.ts`; they
+  // are measured in whatever font is loaded now, so start from a clean slate.
+  invalidateLabelMetrics();
+  const inks: (LabelInk | null)[] = model.pieces.map(() => null);
+  let inkVersion = -1;
+  function syncInks() {
+    if (inkVersion === palette.version) return;
+    inkVersion = palette.version;
+    for (const p of model.pieces) {
+      if (!p.label) continue;
+      inks[p.index] = { title: toCss(rgb(palette.ink, p.index)), rule: toCss(rgb(palette.edge, p.index), 0.82) };
+    }
+  }
 
   function resize(w: number, h: number, ratio: number) {
     width = w;
@@ -96,13 +121,15 @@ export function createCanvas2DRenderer(
       dy: -tyy,
       dz: -tz,
     };
-    if (at && shown) aim(shown);
+    if (at && hasShown) aim(shown);
     return ray;
   }
 
   function render(view: ViewState) {
     aim(view);
-    shown = { ...view };
+    Object.assign(shown, view);
+    hasShown = true;
+    syncInks();
     const c = ctx!;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, width, height);
@@ -148,11 +175,13 @@ export function createCanvas2DRenderer(
         (pv[0] - p0[0]) / LABEL_SCALE, (pv[1] - p0[1]) / LABEL_SCALE,
         p0[0], p0[1],
       );
-      const ink = toCss(rgb(palette.ink, p.index));
+      const ink = inks[p.index];
       const w = wu * LABEL_SCALE;
       const h = p.h * LABEL_SCALE;
-      if (p.kind === "plate") drawPlateLabel(c, 0, 0, w, h, p.label ?? "", ink);
-      else drawBrickLabel(c, 0, 0, w, h, p.label ?? "", p.overhung.includes(key), { title: ink, rule: toCss(rgb(palette.edge, p.index), 0.82) });
+      if (!ink || !p.label) {
+        // Nothing to write.
+      } else if (p.kind === "plate") drawPlateLabel(c, 0, 0, w, h, p.label, ink.title);
+      else drawBrickLabel(c, 0, 0, w, h, p.label, p.overhung.includes(key), ink);
       c.restore();
     };
 
@@ -161,12 +190,17 @@ export function createCanvas2DRenderer(
       const k = p.index;
       const glow = state.glow[k];
       const focus = state.focus[k];
+      const dim = state.dim[k];
       const textOp = state.textOp[k];
-      // The era in focus lifts a little; the inspected brick a little more.
-      const body: Rgb = scale(rgb(palette.body, k), 1 + 0.1 * focus + 0.14 * glow);
-      const edge = mix(rgb(palette.edge, k), WHITE, 0.16 * focus + 0.34 * glow);
-      const fillAlpha = Math.min(0.96, (FACE_ALPHA + palette.opacityBoost * 0.5) * (0.4 + 0.6 * palette.quiet[k]) + 0.07 * focus + 0.05 * glow);
-      const lineAlpha = 0.8 + 0.12 * focus + 0.08 * glow;
+      // The era in focus lifts a little; non-focused layers recede very slightly; the inspected brick lifts more.
+      const body: Rgb = scale(rgb(palette.body, k), (1 + 0.1 * focus + 0.14 * glow) * (1 - UNFOCUSED_BODY_DIM * dim));
+      const edge = scale(mix(rgb(palette.edge, k), WHITE, 0.16 * focus + 0.34 * glow), 1 - UNFOCUSED_EDGE_DIM * dim);
+      const fillAlpha = Math.min(
+        0.96,
+        ((FACE_ALPHA + palette.opacityBoost * 0.5) * (0.4 + 0.6 * palette.quiet[k]) + 0.07 * focus + 0.05 * glow) *
+          (1 - UNFOCUSED_ALPHA_DIM * dim),
+      );
+      const lineAlpha = (0.8 + 0.12 * focus + 0.08 * glow) * (1 - UNFOCUSED_EDGE_ALPHA_DIM * dim);
 
       const xf = vx > 0 ? b.x1 : b.x0;
       const zf = vz > 0 ? b.z1 : b.z0;
@@ -280,7 +314,8 @@ export function createCanvas2DRenderer(
     render,
     rayAt,
     project,
-    repaintLabels: () => {},
+    // Nothing is painted ahead of time here: dropping the measured layouts is the repaint.
+    repaintLabels: invalidateLabelMetrics,
     destroy: () => canvas.remove(),
   };
 }

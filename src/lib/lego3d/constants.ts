@@ -93,7 +93,7 @@ export const ZOOM_MIN = 0.6;
 export const ZOOM_MAX = 2.6;
 /** Idle spin: one revolution in about 45 seconds. */
 export const AUTO_ROTATE_SPEED = (2 * Math.PI) / 45;
-/** The spin resumes this long after the last drag, tap, zoom, key or scrub. */
+/** The spin resumes this long after the last drag, tap, zoom or key on the stage. */
 export const AUTO_ROTATE_RESUME_MS = 4_000;
 /** The spin picks its speed up (and lets it go) over about this long. */
 export const AUTO_ROTATE_EASE = 1.1;
@@ -108,6 +108,19 @@ export const DOUBLE_TAP_MS_TOUCH = 320;
 export const DOUBLE_TAP_PX = 24;
 /** Opacity of the era names on the plates of the eras that are not in focus. */
 export const PLATE_NAME_DIM = 0.5;
+/** Subtle dimming applied to non-focused layers while an era is active (shared by WebGL & Canvas 2D). */
+export const UNFOCUSED_BODY_DIM = 0.16;
+export const UNFOCUSED_ALPHA_DIM = 0.2;
+export const UNFOCUSED_EDGE_DIM = 0.16;
+export const UNFOCUSED_EDGE_ALPHA_DIM = 0.22;
+/**
+ * Quiet highlights that move nothing, as a share of the pinned brick's full glow: the
+ * brick under the pointer, and the brick of the moment the thumb is being dragged past.
+ */
+export const HOVER_GLOW = 0.45;
+export const MOMENT_GLOW = 0.6;
+/** While the sculpture turns under a resting pointer, the hover is looked up again this often. */
+export const HOVER_REPICK_MS = 200;
 /** A theme change crossfades over this long. */
 export const PALETTE_FADE_MS = 300;
 export const MAX_DPR = 2;
