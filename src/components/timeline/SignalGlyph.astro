@@ -1,0 +1,84 @@
+---
+/**
+ * Takeaway glyph: one shared hexagon frame (the logo's geometry) with a mark inside that
+ * names the kind. Monochrome by design: colour belongs to the eras, shape to the kind.
+ * Decorative here; the caller supplies the noun for screen readers and the key.
+ */
+import type { SignalKind } from "../../data/timeline-beats";
+
+interface Props {
+  kind: SignalKind;
+  size?: number;
+}
+
+const { kind, size = 18 } = Astro.props;
+---
+
+<svg
+  class="glyph"
+  data-kind={kind}
+  viewBox="0 0 20 20"
+  width={size}
+  height={size}
+  aria-hidden="true"
+  focusable="false"
+>
+  <path class="glyph-frame" d="M5.25 1.8h9.5L19.5 10l-4.75 8.2h-9.5L0.5 10Z" />
+  {kind === "skill" && (
+    /* Wrench: a capability you can pick up and use. */
+    <path
+      class="glyph-stroke"
+      d="M12.9 6.2a2.5 2.5 0 0 0-3.1 3.2L6.4 12.8a.95.95 0 0 0 1.35 1.35l3.4-3.4a2.5 2.5 0 0 0 3.2-3.1l-1.45 1.45-1.3-.35-.35-1.3Z"
+    />
+  )}
+  {kind === "trait" && (
+    /* Fingerprint whorl: something constant, part of who someone is. */
+    <g class="glyph-stroke">
+      <path d="M6.3 11.6a3.7 3.7 0 0 1 7.4 0v1.1" />
+      <path d="M8.3 13.4v-1.6a1.7 1.7 0 0 1 3.4 0" />
+      <path d="M5.6 8.4a5 5 0 0 1 8.8 0" />
+    </g>
+  )}
+  {kind === "learning" && (
+    /* Spark: the moment something clicked. */
+    <path
+      class="glyph-fill"
+      d="M10 5.3 11.15 8.85 14.7 10 11.15 11.15 10 14.7 8.85 11.15 5.3 10 8.85 8.85Z"
+    />
+  )}
+  {kind === "behavior" && (
+    /* Loop: a habit that keeps coming back. */
+    <g class="glyph-stroke">
+      <path d="M13.6 11.4a3.7 3.7 0 1 1-.6-3.9" />
+      <path d="M13.4 5.6v2.3h-2.3" />
+    </g>
+  )}
+</svg>
+
+<style>
+  .glyph {
+    flex: none;
+    display: block;
+    overflow: visible;
+  }
+
+  .glyph-frame,
+  .glyph-stroke,
+  .glyph-stroke :global(path) {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* The frame is shared by every kind, so it stays quiet; the mark inside carries the meaning. */
+  .glyph-frame {
+    stroke-width: 1.1;
+    opacity: 0.55;
+  }
+
+  .glyph-fill {
+    fill: currentColor;
+  }
+</style>
