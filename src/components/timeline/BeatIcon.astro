@@ -1,0 +1,27 @@
+---
+import { TIMELINE_ICONS, type IconId } from "../../data/timeline-icons";
+
+/** One contextual line icon. It takes the colour and the size of whatever holds it. */
+interface Props {
+  icon: IconId;
+  class?: string;
+}
+
+const { icon, class: className, ...rest } = Astro.props;
+---
+
+<svg
+  class={className}
+  viewBox="0 0 24 24"
+  width="24"
+  height="24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.5"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  aria-hidden="true"
+  focusable="false"
+  {...rest}
+  set:html={TIMELINE_ICONS[icon]}
+/>

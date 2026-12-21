@@ -1,69 +1,221 @@
 ---
+import "../styles/timeline.css";
 import Layout from "../layouts/Layout.astro";
+import BeatIcon from "../components/timeline/BeatIcon.astro";
+import SignalGlyph from "../components/timeline/SignalGlyph.astro";
+import SignalKey from "../components/timeline/SignalKey.astro";
+import TimelineBeat from "../components/timeline/TimelineBeat.astro";
+import { TIMELINE_ERAS } from "../data/timeline";
+import { SIGNAL_KEY, TIMELINE_BEATS, TIMELINE_PAGE_ERAS, WHY_ENGINE } from "../data/timeline-beats";
+import { timelineProblems } from "../data/timeline-check";
+import { DEFAULT_THEME, scrubberThemeColors } from "../lib/lego3d/palettes";
+import { THEME_IDS, THEME_STORAGE_KEY } from "../lib/theme";
+
+/**
+ * The timeline: the Home tower, unrolled. Six eras, newest first, so the top of the
+ * page is the top brick and scrolling down walks the levels to the base.
+ *
+ * No cards. Each era is one section with a pinned context (the era, its range, a
+ * visual stage, a proportional time rail and the signal key): a sticky left column on
+ * wide screens, a sticky bar under the title bar on narrow ones. Its story beats run
+ * down a spine in the era's colour, separated by hairlines.
+ *
+ * Everything is static HTML. `src/scripts/timeline.ts` adds the reading position, the
+ * drawer and the exhibit slots; without it the page reads the same and the stories
+ * open in place.
+ */
+
+// A broken link between the bricks, the beats and the exhibits stops the build here.
+const problems = timelineProblems();
+if (problems.length) {
+  throw new Error(`Timeline data does not hold together:\n  ${problems.join("\n  ")}`);
+}
+
+const eraById = new Map(TIMELINE_ERAS.map((era) => [era.id, era]));
+const eras = TIMELINE_PAGE_ERAS.map((pageEra) => {
+  const era = eraById.get(pageEra.id)!;
+  const [from, to] = era.range.split(" — ");
+  return {
+    ...pageEra,
+    title: era.title,
+    from,
+    to: era.current ? "now" : to,
+    beats: TIMELINE_BEATS.filter((beat) => beat.era === era.id),
+  };
+});
+
+/** Anchor id → title, for every "connects to" link. */
+const titles = new Map<string, string>([
+  ...TIMELINE_BEATS.map((beat): [string, string] => [beat.id, beat.title]),
+  [WHY_ENGINE.id, WHY_ENGINE.title],
+]);
+
+/** The proportional rail: every era as wide as it was long, oldest on the left like the Home scrubber. */
+const rail = TIMELINE_ERAS.map((era) => ({ id: era.id, title: era.title, years: +(era.end - era.start).toFixed(2) }));
+
+/**
+ * Era colours of both themes as CSS variables, derived from the sculpture's own
+ * palettes. Nothing else on the page knows a hue: every era-coded part reads `--era`.
+ */
+const eraCss = THEME_IDS.map((theme) =>
+  Object.entries(scrubberThemeColors(theme))
+    .map(
+      ([id, c]) =>
+        `.tl[data-theme="${theme}"] [data-era="${id}"]{--era:${c.active};--era-bright:${c.bright};--era-glow:${c.glow};--era-rest:${c.rest}}`,
+    )
+    .join(""),
+).join("");
+
+/**
+ * Runs before the first paint, and again on every client-side visit (hence
+ * `data-rerun`). It marks the page as scripted (`data-js`), which is what tucks the
+ * stories away behind their buttons, and applies the visitor's stored theme, so the
+ * page never flashes open stories or the default colours.
+ *
+ * The no-script fallback hangs on that attribute on purpose. A `<noscript><style>`
+ * would not do: the client router parses pages with `DOMParser`, where scripting is
+ * off, so the fallback styles would become real and apply to every routed visit.
+ */
+const boot =
+  `(function(){var r=document.currentScript.parentElement;r.setAttribute("data-js","");` +
+  `try{var t=localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});` +
+  `if(${JSON.stringify(THEME_IDS)}.indexOf(t)>=0)r.setAttribute("data-theme",t)}catch(e){}})()`;
+
+const pad = (n: number) => String(n).padStart(2, "0");
 ---
 
-<Layout title="Timeline — Arjun Rao" description="Arjun Rao — timeline.">
-    <section class="page">
-        <h1>Timeline</h1>
-        <p class="tagline">Always Ready</p>
-        <p class="status"><span class="dot"></span>Timeline entries coming soon</p>
-        <a class="back-link" href="/">&larr; Back to Home</a>
+<Layout title="Timeline — Arjun Rao" description="Arjun Rao's timeline: six eras, newest first, from sole AI PM at an industrial AI startup back to the first LEGO bucket.">
+  <div class="tl" data-tl data-theme={DEFAULT_THEME}>
+    <script is:inline data-rerun set:html={boot}></script>
+    <Fragment set:html={`<style>${eraCss}</style>`} />
+
+    <header class="tl-intro">
+      <h1>Timeline</h1>
+      <p class="tl-lede">Six eras, newest first. Every beat says what happened, then what it shows.</p>
+      <SignalKey class="tl-key--intro" />
+      <nav class="tl-index" aria-label="Eras">
+        <ol>
+          {eras.map((era) => (
+            <li data-era={era.id}>
+              <a href={`#${era.id}`}>
+                <span class="tl-index-name">{era.title}</span>
+                <span class="tl-index-range">{era.from} — {era.to}</span>
+              </a>
+            </li>
+          ))}
+        </ol>
+      </nav>
+    </header>
+
+    {eras.map((era) => (
+      <section class="tl-era" id={era.id} data-era={era.id} data-tl-era aria-labelledby={`${era.id}-name`}>
+        <header class="tl-pin">
+          <div class="tl-pin-head">
+            <h2 class="tl-era-name" id={`${era.id}-name`}>{era.title}</h2>
+            <p class="tl-era-range">
+              <span class="tl-y1">{era.from}</span><span class="tl-y2"> — {era.to}</span>
+            </p>
+            <details class="tl-keypop">
+              <summary aria-label="What the signal marks mean">
+                {SIGNAL_KEY.map((row) => <SignalGlyph kind={row.kind} />)}
+              </summary>
+              <SignalKey />
+            </details>
+          </div>
+          <p class="tl-era-blurb">{era.blurb}</p>
+
+          {/* The visual stage: the icon of the beat being read, until an exhibit takes the slot. */}
+          <div class="tl-slot" data-tl-slot aria-hidden="true">
+            {era.beats.map((beat, i) => (
+              <BeatIcon icon={beat.icon} class="tl-slot-icon" data-pin-icon={beat.id} data-on={i === 0 ? "" : undefined} />
+            ))}
+            <div class="tl-slot-host" data-exhibit-host hidden></div>
+            <p class="tl-slot-count"><span data-pin-count>01</span> / {pad(era.beats.length)}</p>
+          </div>
+
+          <div class="tl-dots" aria-hidden="true">
+            {era.beats.map((beat, i) => <span data-pin-dot={beat.id} data-on={i === 0 ? "" : undefined}></span>)}
+          </div>
+
+          <div class="tl-rail" aria-hidden="true">
+            {rail.map((span) => (
+              <a href={`#${span.id}`} tabindex="-1" title={span.title} style={`--w:${span.years}`} data-current={span.id === era.id ? "" : undefined}></a>
+            ))}
+          </div>
+
+          <SignalKey class="tl-key--pin" />
+        </header>
+
+        <div class="tl-flow">
+          <p class="tl-era-blurb tl-era-blurb--flow">{era.blurb}</p>
+          <ol class="tl-beats">
+            {era.beats.map((beat) => <TimelineBeat beat={beat} eraTitle={era.title} titles={titles} />)}
+          </ol>
+        </div>
+      </section>
+    ))}
+
+    <section class="tl-coda" id={WHY_ENGINE.id} data-beat aria-labelledby="why-engine-title">
+      <div class="tl-coda-mark"><BeatIcon icon={WHY_ENGINE.icon} /></div>
+      <div class="tl-coda-body">
+        <h2 id="why-engine-title">{WHY_ENGINE.title}</h2>
+        <p class="tl-coda-hook">{WHY_ENGINE.hook}</p>
+        <ul class="tl-domains">
+          {WHY_ENGINE.domains.map((domain) => <li>{domain}</li>)}
+        </ul>
+        <div class="tl-threads">
+          {WHY_ENGINE.threads.map((thread) => (
+            <div class="tl-thread">
+              <h3>{thread.name}</h3>
+              <ol>
+                {thread.steps.map((step) => (
+                  <li>{step.beat ? <a href={`#${step.beat}`}>{step.label}</a> : <span>{step.label}</span>}</li>
+                ))}
+              </ol>
+            </div>
+          ))}
+        </div>
+      </div>
     </section>
+
+    <p class="tl-foot"><a href="/">&larr; Back to the tower</a></p>
+
+    <dialog class="tl-drawer" data-tl-drawer aria-labelledby="tlDrawerTitle">
+      <div class="tl-drawer-panel">
+        <header class="tl-drawer-head">
+          <span class="tl-drawer-icon" data-d-icon aria-hidden="true"></span>
+          <div class="tl-drawer-heading">
+            <p class="tl-drawer-era" data-d-era></p>
+            <h2 id="tlDrawerTitle" data-d-title></h2>
+            <div data-d-when></div>
+          </div>
+          <button type="button" class="tl-drawer-close" data-d-close aria-label="Close">
+            <svg viewBox="0 0 12 12" width="14" height="14" aria-hidden="true">
+              <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+            </svg>
+          </button>
+        </header>
+        <div class="tl-drawer-body" data-d-body>
+          <p class="tl-drawer-hook" data-d-hook></p>
+          <div class="tl-drawer-exhibit" data-exhibit-host hidden></div>
+          <section>
+            <h3>Story</h3>
+            <div data-d-story></div>
+          </section>
+          <section>
+            <h3>What it shows</h3>
+            <div data-d-signals></div>
+          </section>
+          <section data-d-connects-wrap>
+            <h3>Connects to</h3>
+            <div data-d-connects></div>
+          </section>
+        </div>
+      </div>
+    </dialog>
+  </div>
 </Layout>
 
-<style>
-    .page {
-        max-width: 1200px;
-        min-height: calc(100vh - var(--bar-h));
-        margin: 0 auto;
-        padding: 0 1.25rem;
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
-        gap: 1.25rem;
-    }
-    h1 {
-        font-size: clamp(2.25rem, 7vw, 4.25rem);
-        line-height: 1.1;
-    }
-    .tagline {
-        margin: 0;
-        font-size: clamp(1rem, 2.2vw, 1.35rem);
-        font-weight: 500;
-        letter-spacing: 0.2em;
-        text-transform: uppercase;
-        color: var(--orange-bright);
-    }
-    .status {
-        align-self: flex-start;
-        display: inline-flex;
-        align-items: center;
-        gap: 0.6rem;
-        margin: 0.75rem 0 0;
-        padding: 0.5rem 0.9rem;
-        background: var(--graphite);
-        border: 1px solid var(--line);
-        border-radius: var(--radius);
-        color: var(--muted);
-        font-size: 0.9rem;
-    }
-    .dot {
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        background: var(--orange);
-    }
-    .back-link {
-        align-self: flex-start;
-        margin-top: 0.5rem;
-        color: var(--orange-bright);
-        text-decoration: none;
-        font-weight: 600;
-        font-size: 0.9rem;
-        letter-spacing: 0.04em;
-    }
-    .back-link:hover {
-        text-decoration: underline;
-        text-underline-offset: 4px;
-    }
-</style>
+<script>
+  import "../scripts/timeline";
+</script>

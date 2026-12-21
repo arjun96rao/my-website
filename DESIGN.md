@@ -76,3 +76,27 @@ Both fonts are self-hosted via Fontsource packages, with no Google Fonts request
   - Every keycap reserves its bold width (a hidden bold copy of the label on `::after`; the keycap face sits on `::before` and the inner ring is absolutely positioned), so moving the active state never shifts its neighbours.
 - Desktop (`> 640px`): visible keycaps appear in plain view on the right of the `--orange` bar.
 - Mobile (`<= 640px`): inline keycaps collapse into a borderless `--navy` hamburger icon whose `4px` bar thickness matches the hexagon ring (`t = 24` at 44px width ≈ 3.8px). Opening the menu dims the home screen behind a non-interactive backdrop and floats dynamic-width raised hex keycaps below the icon.
+
+## Timeline (`/timeline/`)
+
+The Home tower, unrolled: six eras, newest first, so the top of the page is the top brick. Copy lives in `src/data/timeline-beats.ts` only (a curated subset; nothing from `docs/story-canon/` is ever imported or bundled) and ships as HTML, never as a JavaScript bundle.
+
+- **No cards.** A beat is a row on its era's spine, separated by hairlines: date, title, what happened (one verb sentence), then what it shows. Lead beats are set large, compact beats take a line or two. A date is shown only when it says more than the era's range.
+- **Pinned era context.** Each era pins its name, range, a visual stage, a proportional time rail (every era as wide as it was long) and the signal key: a sticky left column from `900px` up, a sticky bar under the title bar below that.
+- **Era colour** comes from the sculpture's palettes (`scrubberThemeColors()`), as `--era`, `--era-bright`, `--era-glow` and `--era-rest`. It lights only the spine, the era's name and rule, the active dot and the drawer's accent. Body copy stays `--text` / `--muted`.
+- **Takeaway signals** are told apart by glyph and type, never by colour:
+
+  | Kind | Means | Glyph | Set as |
+  |---|---|---|---|
+  | Skill | can do | stud | noun, tracked capitals |
+  | Trait | how the work gets done | logo hexagon | adjective, sentence case |
+  | Lesson | what stuck | quotation mark | one italic sentence, at most one per beat |
+
+  Skills and traits come from two closed vocabularies; a beat carries one to three. What happened (the behaviour) is not a tag: it is the beat's hook line. The key sits once under the page title and in every era's pinned context.
+- **Deep dive.** The round button holding the beat's own icon opens a drawer (`<dialog>`): a right slide-over on wide screens, a bottom sheet on narrow ones, with Story, What it shows and Connects to. Without JavaScript the stories stand open in place.
+- **Home → Timeline.** A double-tap on a brick (or Enter while it is pinned) lands on that brick's beat, `/timeline/#<era>-<beat>`; a build plate lands on its era. The join is `BRICK_BEAT` in `src/lib/home/topology.ts`, and the build fails if a brick, a beat or a link is missing (`src/data/timeline-check.ts`).
+- **Exhibits.** Every beat has a visual slot on the stage (4 : 3) and in the drawer (16 : 10). V1 shows the beat's icon; an exhibit takes the slot by registering under the beat's id in `src/exhibits/registry.ts`, which documents the whole contract.
+
+## Theme
+
+Two era palettes, Tokyo Synth Glass (default) and Bioluminescent Reef, picked in the Home sculpture's settings. The choice is the visitor's for the whole site: it is stored (`src/lib/theme.ts`, `localStorage`) and worn by the sculpture, the Home scrubber and the timeline across pages, reloads and return visits. Era-coded parts must read the `--era*` variables (or `scrubberThemeColors()`), never a fixed hue.
