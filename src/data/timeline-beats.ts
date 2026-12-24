@@ -80,10 +80,6 @@ export interface TimelineBeat {
   readonly drawer: BeatDrawer;
 }
 
-/** The opening line of the page: the thread that runs through every chapter. */
-export const WHY_ENGINE_LINE =
-  "One engine runs through every chapter: ask why, learn it from first principles, then build the thing.";
-
 // Recurring behaviors (the "Why?" engine), shared by id across beats.
 const STEPS_UP: BeatSignal = { id: "steps-up", kind: "behavior", text: "Steps up unasked" };
 const SELF_TAUGHT: BeatSignal = { id: "self-taught", kind: "behavior", text: "Self-directed learning" };

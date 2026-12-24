@@ -2,7 +2,7 @@
 /**
  * Takeaway glyph: one shared hexagon frame (the logo's geometry) with a mark inside that
  * names the kind. Monochrome by design: colour belongs to the eras, shape to the kind.
- * Decorative here; the caller supplies the noun for screen readers and the key.
+ * Decorative here; the caller supplies the noun for screen readers and the tooltip.
  */
 import type { SignalKind } from "../../data/timeline-beats";
 
@@ -23,7 +23,8 @@ const { kind, size = 18 } = Astro.props;
   aria-hidden="true"
   focusable="false"
 >
-  <path class="glyph-frame" d="M5.25 1.8h9.5L19.5 10l-4.75 8.2h-9.5L0.5 10Z" />
+  {/* Pointed top, like the logo. */}
+  <path class="glyph-frame" d="M10 0.6 18.15 5.3v9.4L10 19.4 1.85 14.7V5.3Z" />
   {kind === "skill" && (
     /* Wrench: a capability you can pick up and use. */
     <path
@@ -47,10 +48,12 @@ const { kind, size = 18 } = Astro.props;
     />
   )}
   {kind === "behavior" && (
-    /* Loop: a habit that keeps coming back. */
-    <g class="glyph-stroke">
-      <path d="M13.6 11.4a3.7 3.7 0 1 1-.6-3.9" />
-      <path d="M13.4 5.6v2.3h-2.3" />
+    /* Footsteps: how someone acts, step after step. */
+    <g class="glyph-fill">
+      <path d="M7.9 6.1c1.05 0 1.7 1.15 1.6 2.6-.08 1.2-.55 2.05-1.5 2.05S6.4 9.9 6.35 8.7C6.3 7.25 6.9 6.1 7.9 6.1Z" />
+      <ellipse cx="8.05" cy="12.65" rx="1.15" ry="1.05" />
+      <path d="M12.1 8.1c1 0 1.6 1.15 1.55 2.6-.05 1.2-.6 2.05-1.55 2.05s-1.55-.85-1.6-2.05c-.05-1.45.6-2.6 1.6-2.6Z" />
+      <ellipse cx="11.95" cy="14.65" rx="1.15" ry="1.05" />
     </g>
   )}
 </svg>

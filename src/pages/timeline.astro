@@ -15,13 +15,10 @@ import { FIRST_ERA_START, TIMELINE_END, TIMELINE_ERAS } from "../data/timeline";
 import {
   SIGNAL_NOUNS,
   TIMELINE_BEATS,
-  WHY_ENGINE_LINE,
-  type SignalKind,
   type TimelineBeat,
 } from "../data/timeline-beats";
 import { DEFAULT_THEME, THEMES, scrubberThemeColors, type ThemeId } from "../lib/lego3d/palettes";
 
-const KINDS: readonly SignalKind[] = ["skill", "trait", "learning", "behavior"];
 
 // Era colours for both themes, keyed by `data-era`; the script picks the theme.
 const eraCss = (Object.keys(THEMES) as ThemeId[])
@@ -64,7 +61,15 @@ function echoOf(beat: TimelineBeat, signalId: string) {
   if (!list || list.length < 2) return null;
   const i = list.findIndex((b) => b.id === beat.id);
   const prev = list[(i - 1 + list.length) % list.length];
-  return { count: list.length, href: `#${prev.id}`, prevTitle: titleOf.get(prev.id) ?? "" };
+  // Reading order is newest first, so the older story sits below; the oldest wraps to the top.
+  const others = list.length - 1;
+  return {
+    others,
+    label: `+${others} ${others === 1 ? "story" : "stories"}`,
+    down: i > 0,
+    href: `#${prev.id}`,
+    nextTitle: titleOf.get(prev.id) ?? "",
+  };
 }
 
 // Mini rail on the stage: eras side by side at their true length, a tick per beat.
@@ -93,16 +98,6 @@ const firstEra = eras[0];
   <div class="tl" data-timeline data-theme={DEFAULT_THEME}>
     <header class="tl-intro">
       <h1>Timeline</h1>
-      <p class="tl-lede">{WHY_ENGINE_LINE}</p>
-      <ul class="tl-key" aria-label="Key">
-        {KINDS.map((kind) => (
-          <li>
-            <span class="tl-key-glyph"><SignalGlyph kind={kind} size={18} /></span>
-            {SIGNAL_NOUNS[kind]}
-          </li>
-        ))}
-        <li><span class="tl-key-echo" aria-hidden="true">↺</span>Recurring</li>
-      </ul>
     </header>
 
     <div class="tl-body">
@@ -162,10 +157,10 @@ const firstEra = eras[0];
             <header class="tl-era-head">
               <span class="tl-era-mark" aria-hidden="true"></span>
               <h2 id={`${era.id}-title`}>{era.name}</h2>
+              <span class="tl-era-range">{era.range}</span>
               <span class="tl-era-dots" aria-hidden="true">
                 {era.beats.map((beat) => <i data-dot={beat.id}></i>)}
               </span>
-              <span class="tl-era-range">{era.range}</span>
               <span class="tl-era-rule" aria-hidden="true"></span>
             </header>
 
@@ -193,18 +188,20 @@ const firstEra = eras[0];
                                 <SignalGlyph kind={signal.kind} />
                               </span>
                               <span class="sr-only">{SIGNAL_NOUNS[signal.kind]}: </span>
-                              <span>{signal.text}</span>
-                              {echo && (
+                              <span class="tl-signal-text">
+                                {signal.text}
+                                {echo && (
                                 <a
                                   class="tl-echo"
                                   href={echo.href}
-                                  title={`Recurring, ${echo.count} times. Previous: ${echo.prevTitle}`}
-                                  aria-label={`Recurring, ${echo.count} times. Go to ${echo.prevTitle}`}
+                                  title={`Also shows up in ${echo.others} other ${echo.others === 1 ? "story" : "stories"}. Next: ${echo.nextTitle}`}
+                                  aria-label={`Also in ${echo.others} other ${echo.others === 1 ? "story" : "stories"}. Go to ${echo.nextTitle}`}
                                 >
-                                  <span aria-hidden="true">↺</span>
-                                  <span aria-hidden="true">{echo.count}</span>
+                                  <span aria-hidden="true">{echo.label}</span>
+                                  <span class="tl-echo-arrow" aria-hidden="true">{echo.down ? "↓" : "↑"}</span>
                                 </a>
-                              )}
+                                )}
+                              </span>
                             </li>
                           );
                         })}
@@ -323,46 +320,6 @@ const firstEra = eras[0];
   h1 {
     font-size: clamp(2.25rem, 7vw, 4.25rem);
     line-height: 1.1;
-  }
-
-  .tl-lede {
-    margin: 1.25rem 0 0;
-    max-width: 38rem;
-    font-size: clamp(1.05rem, 2vw, 1.25rem);
-    line-height: 1.55;
-    color: var(--text);
-  }
-
-  .tl-key {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.6rem 1.4rem;
-    margin: 1.6rem 0 0;
-    padding: 0;
-    list-style: none;
-    color: var(--muted);
-    font-size: 0.75rem;
-    font-weight: 600;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-  }
-
-  .tl-key li {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-  }
-
-  .tl-key-glyph {
-    display: inline-flex;
-    color: var(--text);
-  }
-
-  .tl-key-echo {
-    font-size: 1rem;
-    line-height: 1;
-    color: var(--text);
-    letter-spacing: 0;
   }
 
   /* ------------------------------------------------------------------- body */
@@ -558,16 +515,21 @@ const firstEra = eras[0];
     scroll-margin-top: var(--bar-h);
   }
 
+  /* Title on the left; on the right, the years with one dot per story beneath them. */
   .tl-era-head {
     display: grid;
-    grid-template-columns: auto auto 1fr auto;
+    grid-template-columns: auto 1fr auto;
+    grid-template-areas:
+      "mark title range"
+      ".    .     dots"
+      "rule rule  rule";
     align-items: center;
     column-gap: 0.75rem;
-    row-gap: 0.7rem;
     padding: 0 0 1.75rem;
   }
 
   .tl-era-mark {
+    grid-area: mark;
     width: 10px;
     height: 10px;
     border-radius: 50%;
@@ -576,14 +538,18 @@ const firstEra = eras[0];
   }
 
   .tl-era-head h2 {
+    grid-area: title;
     font-size: clamp(1.05rem, 2.2vw, 1.4rem);
     letter-spacing: 0.05em;
     line-height: 1.3;
   }
 
   .tl-era-dots {
+    grid-area: dots;
+    justify-self: end;
     display: inline-flex;
     gap: 4px;
+    margin-top: 0.4rem;
   }
 
   .tl-era-dots i {
@@ -601,6 +567,7 @@ const firstEra = eras[0];
   }
 
   .tl-era-range {
+    grid-area: range;
     justify-self: end;
     font-size: 0.8125rem;
     letter-spacing: 0.1em;
@@ -611,7 +578,8 @@ const firstEra = eras[0];
 
   /* The line that stretches in when an era first comes into view. */
   .tl-era-rule {
-    grid-column: 1 / -1;
+    grid-area: rule;
+    margin-top: 0.7rem;
     height: 1px;
     background: linear-gradient(90deg, var(--era), color-mix(in srgb, var(--era) 10%, transparent) 75%, transparent);
     transform-origin: left center;
@@ -634,7 +602,6 @@ const firstEra = eras[0];
       z-index: 5;
       margin: 0 -1.25rem 1.5rem;
       padding: 0.75rem 1.25rem 0;
-      row-gap: 0.6rem;
       background: color-mix(in srgb, var(--navy) 88%, transparent);
       -webkit-backdrop-filter: blur(12px) saturate(1.2);
       backdrop-filter: blur(12px) saturate(1.2);
@@ -778,24 +745,34 @@ const firstEra = eras[0];
 
   .tl-signal {
     display: inline-flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 0.5rem;
     font-size: 0.9375rem;
     font-weight: 500;
     line-height: 1.35;
   }
 
+  /* The pill flows after the last word, so a long takeaway wraps as text, not as a column. */
+  .tl-signal-text .tl-echo {
+    margin-left: 0.45rem;
+    vertical-align: 0.08em;
+  }
+
   .tl-glyph {
     display: inline-flex;
+    margin-top: 0.06rem;
     color: color-mix(in srgb, var(--text) 72%, var(--muted));
     cursor: help;
   }
 
+  /* "+n stories": the same takeaway shows up elsewhere; each tap walks to the next one. */
   .tl-echo {
     display: inline-flex;
     align-items: center;
-    gap: 0.15rem;
-    padding: 0.05rem 0.4rem;
+    gap: 0.3rem;
+    padding: 0.1rem 0.55rem;
+    white-space: nowrap;
+    letter-spacing: 0.02em;
     border-radius: 999px;
     border: 1px solid var(--line);
     font-size: 0.6875rem;
