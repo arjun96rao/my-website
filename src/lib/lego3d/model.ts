@@ -53,6 +53,8 @@ export interface Piece {
   readonly title: string | null;
   /** Text on the label faces: the brick title, or the era name on a plate. */
   readonly label: string | null;
+  /** Optional beat anchor on `/timeline/#<beatId>` for brick-level deep linking. */
+  readonly beatId: string | null;
   /** Exposed side faces that carry the label. */
   readonly faces: readonly FaceKey[];
   /** Label faces that the level above overhangs: their type sits lower, clear of it. */
@@ -395,6 +397,7 @@ export function buildModel(): Model {
       sz,
       title: spec?.title ?? null,
       label: p.kind === "plate" ? eras[p.era].title : (spec?.title ?? null),
+      beatId: spec?.beatId ?? null,
       faces,
       overhung,
       dir,

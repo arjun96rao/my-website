@@ -344,11 +344,12 @@ const baseLogoSvg = readFileSync(
 </style>
 
 <script>
-  import { PAGE_SWAP } from "../lib/navigation";
+  import { NAVIGATE_START, PAGE_SWAP } from "../lib/navigation";
   import { TIMELINE_ERAS, TIMELINE_GROUPS, normToYear, yearToNorm, type TimelineGroup } from "../data/timeline";
   import { scrubberThemeColors, type ScrubberEraColors, type ThemeId } from "../lib/lego3d/palettes";
   import { homeStoreFor, type HomeState } from "../lib/home/store";
   import { HOME_LEVELS, levelHomeNorm, levelOfEra } from "../lib/home/topology";
+  import { saveHandoffNorm, saveTheme } from "../lib/site-state";
 
   const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 
@@ -586,6 +587,16 @@ const baseLogoSvg = readFileSync(
     );
 
     store.subscribe(render, signal);
+    // Preserve the scrubber's current thumb position & theme when leaving Home via navbar links.
+    document.addEventListener(
+      NAVIGATE_START,
+      () => {
+        const s = store.get();
+        saveTheme(s.theme);
+        saveHandoffNorm(s.norm);
+      },
+      { signal },
+    );
     // The store may already hold a theme, a focus or a thumb position: show exactly that.
     render(store.get());
   }

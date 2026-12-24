@@ -1,69 +1,1204 @@
 ---
 import Layout from "../layouts/Layout.astro";
+import TimelineBottomRail from "../components/TimelineBottomRail.astro";
+import {
+  SIGNAL_META,
+  SIGNAL_ORDER,
+  THROUGHLINE_META,
+  THROUGHLINE_ORDER,
+  TIMELINE_BEATS,
+  TIMELINE_ERA_SECTIONS,
+  getBeatsForEra,
+} from "../data/timeline-beats";
+import { DEFAULT_THEME, scrubberThemeColors } from "../lib/lego3d/palettes";
+import { renderBeatIconSvg } from "../lib/timeline/icons";
+
+const initialPalette = scrubberThemeColors(DEFAULT_THEME);
+const firstEra = TIMELINE_ERA_SECTIONS[0];
+const firstBeat = TIMELINE_BEATS[0];
+const firstColors = initialPalette[firstEra.id];
 ---
 
-<Layout title="Timeline — Arjun Rao" description="Arjun Rao — timeline.">
-    <section class="page">
-        <h1>Timeline</h1>
-        <p class="tagline">Always Ready</p>
-        <p class="status"><span class="dot"></span>Timeline entries coming soon</p>
-        <a class="back-link" href="/">&larr; Back to Home</a>
-    </section>
+<Layout
+  title="Timeline — Arjun Rao"
+  description="Arjun Rao's career timeline from 2026 back to 2004 — industrial AI, distributed systems, hardware, and relentless curiosity."
+>
+  <div class="tl-page" id="timelinePage" data-theme={DEFAULT_THEME}>
+    {/* Mobile (< 960px): Pinned Era Anchor + Compact Collapsible Stage (`R2 B3` + `R1 P3`) */}
+    <div
+      class="mobile-sticky-chrome"
+      data-mobile-bar
+      style={`--stage-accent: ${firstColors.active}; --stage-bright: ${firstColors.bright};`}
+    >
+      <div class="mobile-era-bar">
+        <span class="mobile-era-pip" aria-hidden="true"></span>
+        <span class="mobile-era-title" data-mobile-era-title>{firstEra.title}</span>
+        <span class="mobile-era-range" data-mobile-era-range>{firstEra.range}</span>
+        <button
+          type="button"
+          class="mobile-stage-toggle"
+          data-mobile-stage-toggle
+          aria-expanded="true"
+          aria-label="Collapse visual stage"
+        >
+          <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
+            <path d="M3 5.2 7 9.2l4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+      </div>
+
+      <div
+        class="mobile-stage-wrap"
+        data-mobile-stage-wrap
+        data-collapsed="false"
+        style={`--stage-accent: ${firstColors.active}; --stage-bright: ${firstColors.bright}; --stage-glow: ${firstColors.glow};`}
+      >
+        <div class="stage-viewport stage-viewport--mobile" data-mobile-stage-viewport></div>
+      </div>
+    </div>
+
+    {/* Editorial Intro & Interactive "Why?" Engine Throughline Lens */}
+    <header class="tl-intro">
+      <div class="tl-intro-top">
+        <div>
+          <p class="tl-kicker">2026 &rarr; 2004 &middot; The Story So Far</p>
+          <h1>Timeline</h1>
+        </div>
+      </div>
+
+      {/* Interactive "Why?" Engine Throughline Lens */}
+      <div class="why-bar" role="region" aria-label="The Why Engine throughline lens">
+        <div class="why-row">
+          <span class="why-label">The &ldquo;Why?&rdquo; Engine</span>
+          <div class="why-pills" role="group" aria-label="Highlight narrative throughline">
+            <button type="button" class="why-pill" data-throughline-btn="all" aria-pressed="true">
+              All Beats
+            </button>
+            {THROUGHLINE_ORDER.map((tid) => (
+              <button type="button" class="why-pill" data-throughline-btn={tid} aria-pressed="false">
+                {THROUGHLINE_META[tid].label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <p class="why-summary" data-throughline-summary hidden></p>
+      </div>
+
+      {/* Mobile Signal Legend Strip (compact 2-second key) */}
+      <div class="signal-legend signal-legend--mobile" role="group" aria-label="Filter takeaway signal type">
+        {SIGNAL_ORDER.map((kind) => (
+          <button
+            type="button"
+            class={`sig-key sig-key--${kind}`}
+            data-signal-filter={kind}
+            aria-pressed="false"
+            title={SIGNAL_META[kind].hint}
+          >
+            {SIGNAL_META[kind].label}
+          </button>
+        ))}
+      </div>
+    </header>
+
+    {/* Desktop Split-Field (`R1 P3` + `R2 A3` + `R2 B3`) */}
+    <div class="tl-split">
+      {/* Left Sticky Visual Stage (Desktop >= 960px) */}
+      <aside class="tl-stage-col" aria-label="Active chapter visual stage">
+        <div
+          class="stage-panel"
+          data-stage-panel
+          style={`--stage-accent: ${firstColors.active}; --stage-bright: ${firstColors.bright}; --stage-glow: ${firstColors.glow};`}
+        >
+          <div class="stage-era-head">
+            <span class="stage-era-rule" aria-hidden="true"></span>
+            <div class="stage-era-copy">
+              <p class="stage-era-title" data-stage-era-title>{firstEra.title}</p>
+              <p class="stage-era-range" data-stage-era-range>{firstEra.range}</p>
+            </div>
+          </div>
+
+          <div class="stage-aperture">
+            <div class="stage-viewport" data-stage-viewport></div>
+          </div>
+
+          <p class="stage-beat-title" data-stage-beat-title>{firstBeat.title}</p>
+
+          {/* Quiet 2-Second Signal Legend Key (clickable soft-highlight lens) */}
+          <div class="stage-footer">
+            <div class="signal-legend" role="group" aria-label="Highlight takeaway signal type">
+              {SIGNAL_ORDER.map((kind) => (
+                <button
+                  type="button"
+                  class={`sig-key sig-key--${kind}`}
+                  data-signal-filter={kind}
+                  aria-pressed="false"
+                  title={`${SIGNAL_META[kind].label}: ${SIGNAL_META[kind].hint}`}
+                >
+                  {SIGNAL_META[kind].label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      {/* Right Borderless Editorial Flow (`R2 A3` — zero stacked cards) */}
+      <div class="tl-flow">
+        {TIMELINE_ERA_SECTIONS.map((era) => {
+          const beats = getBeatsForEra(era.id);
+          const c = initialPalette[era.id];
+          return (
+            <section
+              id={era.id}
+              class="era-section"
+              data-era-section={era.id}
+              style={`--era-active: ${c.active}; --era-bright: ${c.bright}; --era-rest: ${c.rest}; --era-glow: ${c.glow};`}
+            >
+              <header class="era-head" data-era-head>
+                <div class="era-rule-wrap" aria-hidden="true">
+                  <span class="era-rule-line"></span>
+                </div>
+                <div class="era-meta-row">
+                  <h2>{era.title}</h2>
+                  <span class="era-range">{era.range}</span>
+                </div>
+                <p class="era-subtitle">{era.subtitle}</p>
+              </header>
+
+              <div class="era-spine-list">
+                {beats.map((beat) => (
+                  <article
+                    id={beat.id}
+                    class="beat-row"
+                    data-beat-id={beat.id}
+                    data-era-id={beat.eraId}
+                    data-active={beat.id === firstBeat.id ? "true" : "false"}
+                    data-throughlines={beat.throughlines?.join(" ") ?? ""}
+                  >
+                    <span class="beat-node" aria-hidden="true"></span>
+
+                    <div class="beat-content">
+                      <div class="beat-top">
+                        <div class="beat-heading">
+                          <p class="beat-year">
+                            <span class="beat-year-primary">{beat.yearLabel}</span>
+                            {beat.spanLabel && <span class="beat-year-span">{beat.spanLabel}</span>}
+                          </p>
+                          <h3>
+                            <button
+                              type="button"
+                              class="beat-title-btn"
+                              data-open-drawer
+                              aria-label={`Open details for ${beat.title}`}
+                            >
+                              {beat.title}
+                            </button>
+                          </h3>
+                        </div>
+
+                        {/* Minimal Circular Contextual Icon Button (`R2 C3` + `R2 A3`) */}
+                        <button
+                          type="button"
+                          class="beat-icon-btn"
+                          data-open-drawer
+                          aria-label={`Explore ${beat.title}`}
+                          title={`Explore ${beat.title}`}
+                          set:html={renderBeatIconSvg(beat.icon, 18)}
+                        />
+                      </div>
+
+                      <p class="beat-hook">{beat.hook}</p>
+
+                      {/* Up-Front Subtle Tinted Takeaway Chips (visible before clicking) */}
+                      <ul class="beat-signals" aria-label="Takeaway signals">
+                        {beat.signals.map((sig) => (
+                          <li class={`sig-chip sig-chip--${sig.kind}`} data-sig-kind={sig.kind}>
+                            {sig.text}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+    </div>
+
+    {/* Sectioned Slide-Over Deep-Dive Drawer (`R2 A3` + `R2 D4` + `R2 B3`) */}
+    <div class="drawer-backdrop" data-drawer-backdrop hidden></div>
+    <aside
+      class="drawer"
+      data-drawer
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="drawerHeading"
+      hidden
+    >
+      <div class="drawer-top">
+        <div>
+          <p class="drawer-kicker">
+            <span data-drawer-era></span>
+            <span class="drawer-sep" aria-hidden="true">&middot;</span>
+            <span class="drawer-year" data-drawer-year></span>
+          </p>
+          <h2 id="drawerHeading" class="drawer-title" data-drawer-title></h2>
+        </div>
+        <button type="button" class="drawer-close" data-drawer-close aria-label="Close detail drawer">
+          <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
+            <path d="M2.5 2.5 11.5 11.5M11.5 2.5 2.5 11.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="drawer-body">
+        <section class="drawer-sec">
+          <h3 class="drawer-sec-head"><span class="sec-num">01</span> Context &amp; Stakes</h3>
+          <p data-drawer-context></p>
+        </section>
+
+        <section class="drawer-sec">
+          <h3 class="drawer-sec-head"><span class="sec-num">02</span> Decisions &amp; Architecture</h3>
+          <p data-drawer-arch></p>
+        </section>
+
+        <section class="drawer-sec">
+          <h3 class="drawer-sec-head"><span class="sec-num">03</span> Signals &amp; Outcome</h3>
+          <p data-drawer-outcome></p>
+          <ul class="drawer-highlights" data-drawer-highlights></ul>
+          <div class="drawer-signals" data-drawer-signals></div>
+        </section>
+
+        <section class="drawer-sec drawer-sec--exhibit">
+          <h3 class="drawer-sec-head"><span class="sec-num">04</span> Visual Schematic</h3>
+          <div class="drawer-exhibit" data-drawer-exhibit></div>
+        </section>
+      </div>
+    </aside>
+
+    {/* Persistent Bottom Proportional Scrubber (1996 → 2026, identical to Home) */}
+    <TimelineBottomRail />
+  </div>
 </Layout>
 
 <style>
-    .page {
-        max-width: 1200px;
-        min-height: calc(100vh - var(--bar-h));
-        margin: 0 auto;
-        padding: 0 1.25rem;
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
-        gap: 1.25rem;
+  .tl-page {
+    position: relative;
+    min-height: calc(100vh - var(--bar-h));
+    padding-bottom: 132px;
+    background:
+      radial-gradient(64% 34% at 18% 10%, rgba(28, 43, 64, 0.36) 0%, transparent 70%),
+      var(--navy);
+  }
+
+  /* ------------------------------------------------------------ Intro & Lenses */
+  .tl-intro {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 2.2rem 1.25rem 1.4rem;
+    border-bottom: 1px solid rgba(44, 62, 87, 0.55);
+  }
+
+  .tl-intro-top {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+
+  .tl-kicker {
+    margin: 0 0 0.45rem;
+    font-size: 0.72rem;
+    font-weight: 500;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--orange-bright);
+  }
+
+  .tl-intro h1 {
+    font-size: clamp(1.9rem, 4.4vw, 2.85rem);
+    line-height: 1.08;
+    letter-spacing: 0.03em;
+  }
+
+  /* "Why?" Engine Throughline Lens */
+  .why-bar {
+    margin-top: 1.25rem;
+  }
+
+  .why-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.65rem 1rem;
+  }
+
+  .why-label {
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .why-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+  }
+
+  .why-pill {
+    appearance: none;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.76rem;
+    font-weight: 500;
+    padding: 0.3rem 0.72rem;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: color 160ms ease, border-color 160ms ease, background-color 160ms ease;
+  }
+
+  .why-pill:hover {
+    color: var(--text);
+    border-color: rgba(147, 163, 184, 0.55);
+  }
+
+  .why-pill[aria-pressed="true"] {
+    color: var(--text);
+    border-color: rgba(255, 138, 61, 0.58);
+    background: rgba(242, 106, 27, 0.12);
+  }
+
+  .why-summary {
+    margin: 0.6rem 0 0;
+    font-size: 0.84rem;
+    color: var(--muted);
+    max-width: 68ch;
+  }
+
+  /* ------------------------------------------------------------ Mobile Sticky Chrome */
+  .mobile-sticky-chrome {
+    display: none;
+  }
+
+  /* ------------------------------------------------------------ Split-Field Layout */
+  .tl-split {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 0 1.25rem;
+    display: grid;
+    grid-template-columns: minmax(320px, 41%) minmax(0, 1fr);
+    gap: clamp(2rem, 4.5vw, 4.25rem);
+    align-items: start;
+  }
+
+  /* Left Pinned Visual Stage (Desktop) */
+  .tl-stage-col {
+    position: sticky;
+    top: calc(var(--bar-h) + 1.5rem);
+    padding-top: 1.5rem;
+  }
+
+  .stage-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .stage-era-head {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+  }
+
+  .stage-era-rule {
+    width: 3px;
+    height: 36px;
+    border-radius: 2px;
+    background: var(--stage-accent);
+    box-shadow: 0 0 12px var(--stage-glow);
+    transition: background-color 280ms ease, box-shadow 280ms ease;
+  }
+
+  .stage-era-title {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 1.02rem;
+    letter-spacing: 0.08em;
+    color: var(--stage-bright);
+    transition: color 280ms ease;
+  }
+
+  .stage-era-range {
+    margin: 0.15rem 0 0;
+    font-size: 0.76rem;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    color: var(--muted);
+  }
+
+  .stage-aperture {
+    position: relative;
+    aspect-ratio: 16 / 10;
+    border: 1px solid rgba(44, 62, 87, 0.85);
+    border-radius: var(--radius);
+    background: linear-gradient(160deg, rgba(28, 43, 64, 0.44) 0%, rgba(11, 27, 51, 0.82) 100%);
+    overflow: hidden;
+  }
+
+  .stage-aperture::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 1.5px;
+    background: linear-gradient(90deg, var(--stage-accent), transparent 82%);
+    opacity: 0.85;
+    pointer-events: none;
+    transition: background 280ms ease;
+  }
+
+  .stage-viewport {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .stage-beat-title {
+    margin: 0;
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: var(--text);
+    line-height: 1.35;
+  }
+
+  .stage-footer {
+    padding-top: 0.85rem;
+    border-top: 1px solid rgba(44, 62, 87, 0.55);
+  }
+
+  /* ------------------------------------------------------------ Signal Legend & Tinted Chips */
+  .signal-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .signal-legend--mobile {
+    display: none;
+  }
+
+  .sig-key {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    padding: 0.24rem 0.62rem;
+    border-radius: 6px;
+    border: 1px solid var(--sig-bd);
+    background: var(--sig-bg);
+    color: var(--sig-fg);
+    font: inherit;
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    cursor: pointer;
+    transition: opacity 160ms ease, border-color 160ms ease, transform 140ms ease;
+  }
+
+  .sig-key:hover {
+    border-color: var(--sig-fg);
+  }
+
+  .sig-key[aria-pressed="true"] {
+    box-shadow: inset 0 0 0 1px var(--sig-fg);
+  }
+
+  /* 3 Maximally Distinct Calm Tints (Ice Blue · Warm Amber · Fresh Emerald) */
+  .sig-key--skill,
+  .sig-chip--skill {
+    --sig-bg: rgba(72, 188, 245, 0.1);
+    --sig-bd: rgba(72, 188, 245, 0.34);
+    --sig-fg: #b8e6ff;
+  }
+
+  .sig-key--behavior,
+  .sig-chip--behavior {
+    --sig-bg: rgba(244, 152, 74, 0.11);
+    --sig-bd: rgba(244, 152, 74, 0.36);
+    --sig-fg: #fbd5b0;
+  }
+
+  .sig-key--learning,
+  .sig-chip--learning {
+    --sig-bg: rgba(68, 214, 158, 0.1);
+    --sig-bd: rgba(68, 214, 158, 0.34);
+    --sig-fg: #b4f2d8;
+  }
+
+  /* ------------------------------------------------------------ Right Editorial Flow (Zero Cards!) */
+  .tl-flow {
+    padding-top: 1.25rem;
+  }
+
+  .era-section {
+    scroll-margin-top: calc(var(--bar-h) + 1.25rem);
+    padding-bottom: 3rem;
+  }
+
+  .era-head {
+    padding: 0.5rem 0 1.4rem;
+  }
+
+  .era-rule-wrap {
+    height: 2px;
+    margin-bottom: 1rem;
+    background: rgba(44, 62, 87, 0.35);
+    overflow: hidden;
+  }
+
+  .era-rule-line {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(90deg, var(--era-active), var(--era-bright) 38%, transparent 100%);
+    transform-origin: left center;
+    transform: scaleX(0.18);
+    transition: transform 620ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .era-head[data-entered="true"] .era-rule-line {
+    transform: scaleX(1);
+  }
+
+  .era-meta-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+
+  .era-head h2 {
+    font-size: clamp(1.15rem, 2vw, 1.4rem);
+    letter-spacing: 0.08em;
+    color: var(--era-bright);
+  }
+
+  .era-range {
+    font-size: 0.78rem;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    color: var(--muted);
+  }
+
+  .era-subtitle {
+    margin: 0.4rem 0 0;
+    font-size: 0.9rem;
+    color: var(--muted);
+    max-width: 58ch;
+  }
+
+  /* Vertical Era-Colored Timeline Spine (`R1 P3` + `R2 A3`) */
+  .era-spine-list {
+    position: relative;
+    padding-left: 1.75rem;
+  }
+
+  .era-spine-list::before {
+    content: "";
+    position: absolute;
+    left: 5px;
+    top: 8px;
+    bottom: 8px;
+    width: 2px;
+    background: linear-gradient(180deg, var(--era-active) 0%, var(--era-rest) 88%, transparent 100%);
+    opacity: 0.72;
+  }
+
+  .beat-row {
+    position: relative;
+    scroll-margin-top: calc(var(--bar-h) + 2.5rem);
+    padding: 1.35rem 0 1.6rem;
+    border-bottom: 1px solid rgba(44, 62, 87, 0.42);
+    transition: opacity 220ms ease;
+  }
+
+  .beat-row:last-child {
+    border-bottom: 0;
+  }
+
+  .beat-node {
+    position: absolute;
+    left: -1.75rem;
+    top: 1.65rem;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--navy);
+    border: 2px solid var(--era-rest);
+    transition: border-color 220ms ease, background-color 220ms ease, box-shadow 220ms ease, transform 220ms ease;
+  }
+
+  .beat-row[data-active="true"] .beat-node {
+    background: var(--era-bright);
+    border-color: var(--era-active);
+    box-shadow: 0 0 12px var(--era-glow);
+    transform: scale(1.15);
+  }
+
+  .beat-row[data-arrived="true"] {
+    animation: beat-arrive-pulse 1.35s ease;
+  }
+
+  @keyframes beat-arrive-pulse {
+    0% {
+      background: color-mix(in srgb, var(--era-active) 14%, transparent);
     }
-    h1 {
-        font-size: clamp(2.25rem, 7vw, 4.25rem);
-        line-height: 1.1;
+    100% {
+      background: transparent;
     }
-    .tagline {
-        margin: 0;
-        font-size: clamp(1rem, 2.2vw, 1.35rem);
-        font-weight: 500;
-        letter-spacing: 0.2em;
-        text-transform: uppercase;
-        color: var(--orange-bright);
+  }
+
+  .beat-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .beat-heading {
+    min-width: 0;
+  }
+
+  /* Calm two-tone year typography (`R2 D4`) */
+  .beat-year {
+    margin: 0 0 0.25rem;
+    display: flex;
+    align-items: baseline;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+    font-size: 0.75rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  .beat-year-primary {
+    font-weight: 700;
+    color: var(--era-bright);
+  }
+
+  .beat-year-span {
+    font-weight: 500;
+    color: var(--muted);
+  }
+
+  .beat-row h3 {
+    margin: 0;
+    font-size: clamp(1.06rem, 1.55vw, 1.2rem);
+    font-weight: 700;
+    line-height: 1.3;
+  }
+
+  .beat-title-btn {
+    appearance: none;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: rgba(232, 238, 246, 0.86);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: color 160ms ease;
+  }
+
+  .beat-row[data-active="true"] .beat-title-btn,
+  .beat-title-btn:hover {
+    color: var(--text);
+  }
+
+  /* Contextual Circular Icon Button (`R2 C3` + `R2 A3` — subtle hover twist) */
+  .beat-icon-btn {
+    flex: none;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    border: 1px solid rgba(44, 62, 87, 0.9);
+    background: rgba(28, 43, 64, 0.42);
+    color: var(--muted);
+    display: grid;
+    place-items: center;
+    padding: 0;
+    cursor: pointer;
+    transition:
+      color 180ms ease,
+      border-color 180ms ease,
+      background-color 180ms ease,
+      transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .beat-row[data-active="true"] .beat-icon-btn {
+    color: var(--era-bright);
+    border-color: color-mix(in srgb, var(--era-active) 55%, var(--line));
+  }
+
+  .beat-icon-btn:hover {
+    color: var(--text);
+    border-color: var(--era-bright);
+    background: color-mix(in srgb, var(--era-active) 16%, var(--graphite));
+    transform: rotate(8deg) scale(1.05);
+  }
+
+  .beat-hook {
+    margin: 0.55rem 0 0;
+    font-size: 0.95rem;
+    line-height: 1.62;
+    color: rgba(232, 238, 246, 0.82);
+    max-width: 60ch;
+  }
+
+  .beat-signals {
+    list-style: none;
+    margin: 0.85rem 0 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+  }
+
+  .sig-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.42rem;
+    padding: 0.24rem 0.62rem;
+    border-radius: 6px;
+    border: 1px solid var(--sig-bd);
+    background: var(--sig-bg);
+    color: var(--sig-fg);
+    font-size: 0.76rem;
+    font-weight: 500;
+    line-height: 1.3;
+    transition: opacity 180ms ease, border-color 180ms ease;
+  }
+
+  .sig-kind {
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    opacity: 0.75;
+    margin-right: 0.2rem;
+  }
+
+  /* Soft-highlight lens for Takeaway Signal Filter */
+  .tl-page[data-signal-filter="skill"] .sig-chip:not([data-sig-kind="skill"]),
+  .tl-page[data-signal-filter="behavior"] .sig-chip:not([data-sig-kind="behavior"]),
+  .tl-page[data-signal-filter="learning"] .sig-chip:not([data-sig-kind="learning"]) {
+    opacity: 0.28;
+  }
+
+  /* Soft-highlight lens for "Why?" Engine Throughlines (chronology stays intact) */
+  .tl-page[data-throughline="health-biotech"] .beat-row:not([data-throughlines*="health-biotech"]),
+  .tl-page[data-throughline="making-robotics"] .beat-row:not([data-throughlines*="making-robotics"]) {
+    opacity: 0.3;
+  }
+
+  .tl-page[data-throughline="health-biotech"] .beat-row[data-throughlines*="health-biotech"] .beat-node,
+  .tl-page[data-throughline="making-robotics"] .beat-row[data-throughlines*="making-robotics"] .beat-node {
+    border-color: var(--era-bright);
+    box-shadow: 0 0 10px var(--era-glow);
+  }
+
+  /* ------------------------------------------------------------ V1 Visual Schematics */
+  :global(.vs-schematic) {
+    width: 100%;
+    height: 100%;
+    padding: 0.75rem 0.9rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    color: var(--text);
+    animation: vs-fade-in 260ms ease both;
+  }
+
+  :global(.vs-svg) {
+    width: 100%;
+    height: 100%;
+    display: block;
+    font-family: var(--font-body);
+  }
+
+  :global(.vs-schematic[data-active="true"] .vs-pulse) {
+    animation: vs-pulse-anim 2.6s ease-in-out infinite;
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+
+  :global(.vs-schematic[data-active="true"] .vs-flow) {
+    stroke-dasharray: 6 4;
+    animation: vs-dash-flow 12s linear infinite;
+  }
+
+  :global(.vs-schematic[data-active="true"] .vs-spin) {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: vs-spin-anim 10s linear infinite;
+  }
+
+  :global(.vs-schematic[data-active="true"] .vs-radar) {
+    transform-origin: 180px 104px;
+    animation: vs-spin-anim 7s linear infinite;
+  }
+
+  @keyframes vs-fade-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
     }
-    .status {
-        align-self: flex-start;
-        display: inline-flex;
-        align-items: center;
-        gap: 0.6rem;
-        margin: 0.75rem 0 0;
-        padding: 0.5rem 0.9rem;
-        background: var(--graphite);
-        border: 1px solid var(--line);
-        border-radius: var(--radius);
-        color: var(--muted);
-        font-size: 0.9rem;
+    to {
+      opacity: 1;
+      transform: translateY(0);
     }
-    .dot {
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        background: var(--orange);
+  }
+
+  @keyframes vs-pulse-anim {
+    0%, 100% {
+      opacity: 1;
+      transform: scale(1);
     }
-    .back-link {
-        align-self: flex-start;
-        margin-top: 0.5rem;
-        color: var(--orange-bright);
-        text-decoration: none;
-        font-weight: 600;
-        font-size: 0.9rem;
-        letter-spacing: 0.04em;
+    50% {
+      opacity: 0.55;
+      transform: scale(1.16);
     }
-    .back-link:hover {
-        text-decoration: underline;
-        text-underline-offset: 4px;
+  }
+
+  @keyframes vs-dash-flow {
+    to {
+      stroke-dashoffset: -120;
     }
+  }
+
+  @keyframes vs-spin-anim {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  /* ------------------------------------------------------------ Slide-Over Drawer */
+  .drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    background: rgba(6, 13, 25, 0.72);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    opacity: 0;
+    transition: opacity 200ms ease;
+  }
+
+  .drawer-backdrop[data-open="true"] {
+    opacity: 1;
+  }
+
+  .drawer {
+    position: fixed;
+    top: var(--bar-h);
+    right: 0;
+    bottom: 0;
+    z-index: 31;
+    width: min(560px, 100vw);
+    background: #0e203a;
+    border-left: 1px solid var(--line);
+    box-shadow: -18px 0 42px rgba(3, 9, 20, 0.62);
+    display: flex;
+    flex-direction: column;
+    transform: translateX(100%);
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .drawer::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 2.5px;
+    background: linear-gradient(90deg, var(--drawer-accent, var(--orange)), var(--drawer-bright, var(--orange-bright)));
+  }
+
+  .drawer[data-open="true"] {
+    transform: translateX(0);
+  }
+
+  .drawer-top {
+    flex: none;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1.4rem 1.5rem 1.1rem;
+    border-bottom: 1px solid rgba(44, 62, 87, 0.7);
+  }
+
+  .drawer-kicker {
+    margin: 0 0 0.35rem;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--drawer-bright, var(--orange-bright));
+  }
+
+  .drawer-sep {
+    margin: 0 0.4rem;
+    opacity: 0.5;
+  }
+
+  .drawer-year {
+    color: var(--muted);
+  }
+
+  .drawer-title {
+    font-family: var(--font-body);
+    font-size: 1.25rem;
+    font-weight: 700;
+    line-height: 1.28;
+    color: var(--text);
+  }
+
+  .drawer-close {
+    flex: none;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 1px solid var(--line);
+    background: rgba(28, 43, 64, 0.5);
+    color: var(--muted);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    transition: color 150ms ease, border-color 150ms ease;
+  }
+
+  .drawer-close:hover {
+    color: var(--text);
+    border-color: var(--text);
+  }
+
+  .drawer-body {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 1.25rem 1.5rem 2.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.4rem;
+  }
+
+  .drawer-sec {
+    padding-bottom: 1.25rem;
+    border-bottom: 1px solid rgba(44, 62, 87, 0.45);
+  }
+
+  .drawer-sec:last-child {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+
+  .drawer-sec-head {
+    margin: 0 0 0.55rem;
+    font-size: 0.74rem;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .sec-num {
+    font-family: var(--font-display);
+    font-size: 0.68rem;
+    color: var(--drawer-bright, var(--orange-bright));
+  }
+
+  .drawer-sec p {
+    margin: 0;
+    font-size: 0.94rem;
+    line-height: 1.65;
+    color: rgba(232, 238, 246, 0.88);
+  }
+
+  .drawer-highlights {
+    margin: 0.85rem 0 0;
+    padding-left: 1.1rem;
+    display: grid;
+    gap: 0.4rem;
+    font-size: 0.88rem;
+    color: var(--text);
+  }
+
+  .drawer-highlights li::marker {
+    color: var(--drawer-accent, var(--orange-bright));
+  }
+
+  .drawer-signals {
+    margin-top: 1rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+  }
+
+  .drawer-exhibit {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border: 1px solid rgba(44, 62, 87, 0.85);
+    border-radius: var(--radius);
+    background: linear-gradient(160deg, rgba(28, 43, 64, 0.42) 0%, rgba(11, 27, 51, 0.82) 100%);
+    overflow: hidden;
+  }
+
+  /* ------------------------------------------------------------ Mobile (< 960px) */
+  @media (max-width: 959px) {
+    .tl-stage-col {
+      display: none;
+    }
+
+    .tl-split {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0;
+    }
+
+    .mobile-sticky-chrome {
+      display: block;
+      position: sticky;
+      top: var(--bar-h);
+      z-index: 12;
+      background: rgba(11, 27, 51, 0.92);
+      -webkit-backdrop-filter: blur(14px);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid rgba(44, 62, 87, 0.7);
+    }
+
+    .mobile-era-bar {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 0.55rem 1.25rem;
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+    }
+
+    .mobile-era-pip {
+      width: 3px;
+      height: 18px;
+      border-radius: 2px;
+      background: var(--stage-accent);
+      flex: none;
+    }
+
+    .mobile-era-title {
+      font-family: var(--font-display);
+      font-size: 0.82rem;
+      letter-spacing: 0.08em;
+      color: var(--stage-bright);
+    }
+
+    .mobile-era-range {
+      font-size: 0.72rem;
+      letter-spacing: 0.1em;
+      color: var(--muted);
+      margin-right: auto;
+    }
+
+    .mobile-stage-toggle {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: 1px solid rgba(44, 62, 87, 0.85);
+      background: rgba(28, 43, 64, 0.45);
+      color: var(--muted);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: transform 200ms ease, color 150ms ease;
+    }
+
+    .mobile-stage-toggle[aria-expanded="false"] svg {
+      transform: rotate(-90deg);
+    }
+
+    .mobile-stage-wrap {
+      height: 148px;
+      border-top: 1px solid rgba(44, 62, 87, 0.45);
+      background: linear-gradient(160deg, rgba(28, 43, 64, 0.36) 0%, rgba(11, 27, 51, 0.75) 100%);
+      overflow: hidden;
+      transition: height 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+    }
+
+    .mobile-stage-wrap[data-collapsed="true"] {
+      height: 0;
+      opacity: 0;
+      border-top-width: 0;
+    }
+
+    .stage-viewport--mobile {
+      height: 148px;
+    }
+
+    .stage-viewport--mobile :global(.vs-schematic) {
+      padding: 0.45rem 0.75rem;
+    }
+
+    .tl-intro {
+      padding: 1.4rem 1.25rem 1.15rem;
+    }
+
+    .signal-legend--mobile {
+      display: flex;
+      margin-top: 0.9rem;
+    }
+
+    .era-section {
+      scroll-margin-top: calc(var(--bar-h) + 204px);
+    }
+
+    .beat-row {
+      scroll-margin-top: calc(var(--bar-h) + 204px);
+    }
+
+    .drawer {
+      width: 100vw;
+      border-left: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .era-rule-line,
+    .beat-node,
+    .beat-icon-btn,
+    .drawer,
+    .drawer-backdrop,
+    .mobile-stage-wrap {
+      transition: none;
+    }
+    .beat-row[data-arrived="true"],
+    :global(.vs-schematic),
+    :global(.vs-pulse),
+    :global(.vs-flow),
+    :global(.vs-spin),
+    :global(.vs-radar) {
+      animation: none;
+    }
+  }
 </style>
+
+<script>
+  import { registerTimelineLifecycle } from "../lib/timeline/controller";
+  registerTimelineLifecycle();
+</script>
