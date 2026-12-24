@@ -2,11 +2,10 @@
 import "../styles/timeline.css";
 import Layout from "../layouts/Layout.astro";
 import BeatIcon from "../components/timeline/BeatIcon.astro";
-import SignalGlyph from "../components/timeline/SignalGlyph.astro";
-import SignalKey from "../components/timeline/SignalKey.astro";
+import EraJump from "../components/timeline/EraJump.astro";
 import TimelineBeat from "../components/timeline/TimelineBeat.astro";
 import { TIMELINE_ERAS } from "../data/timeline";
-import { SIGNAL_KEY, TIMELINE_BEATS, TIMELINE_PAGE_ERAS, WHY_ENGINE } from "../data/timeline-beats";
+import { TIMELINE_BEATS, TIMELINE_PAGE_ERAS, WHY_ENGINE } from "../data/timeline-beats";
 import { timelineProblems } from "../data/timeline-check";
 import { DEFAULT_THEME, scrubberThemeColors } from "../lib/lego3d/palettes";
 import { THEME_IDS, THEME_STORAGE_KEY } from "../lib/theme";
@@ -15,10 +14,10 @@ import { THEME_IDS, THEME_STORAGE_KEY } from "../lib/theme";
  * The timeline: the Home tower, unrolled. Six eras, newest first, so the top of the
  * page is the top brick and scrolling down walks the levels to the base.
  *
- * No cards. Each era is one section with a pinned context (the era, its range, a
- * visual stage, a proportional time rail and the signal key): a sticky left column on
- * wide screens, a sticky bar under the title bar on narrow ones. Its story beats run
- * down a spine in the era's colour, separated by hairlines.
+ * No cards. Each era is one section with a pinned context (the era, its range, the
+ * era jump and a visual stage): a sticky left column on wide screens, a sticky bar
+ * under the title bar on narrow ones. Its story beats run down a spine in the era's
+ * colour, separated by hairlines.
  *
  * Everything is static HTML. `src/scripts/timeline.ts` adds the reading position, the
  * drawer and the exhibit slots; without it the page reads the same and the stories
@@ -49,9 +48,6 @@ const titles = new Map<string, string>([
   ...TIMELINE_BEATS.map((beat): [string, string] => [beat.id, beat.title]),
   [WHY_ENGINE.id, WHY_ENGINE.title],
 ]);
-
-/** The proportional rail: every era as wide as it was long, oldest on the left like the Home scrubber. */
-const rail = TIMELINE_ERAS.map((era) => ({ id: era.id, title: era.title, years: +(era.end - era.start).toFixed(2) }));
 
 /**
  * Era colours of both themes as CSS variables, derived from the sculpture's own
@@ -91,23 +87,9 @@ const pad = (n: number) => String(n).padStart(2, "0");
 
     <header class="tl-intro">
       <h1>Timeline</h1>
-      <p class="tl-lede">Six eras, newest first. Every beat says what happened, then what it shows.</p>
-      <SignalKey class="tl-key--intro" />
-      <nav class="tl-index" aria-label="Eras">
-        <ol>
-          {eras.map((era) => (
-            <li data-era={era.id}>
-              <a href={`#${era.id}`}>
-                <span class="tl-index-name">{era.title}</span>
-                <span class="tl-index-range">{era.from} — {era.to}</span>
-              </a>
-            </li>
-          ))}
-        </ol>
-      </nav>
     </header>
 
-    {eras.map((era) => (
+    {eras.map((era, i) => (
       <section class="tl-era" id={era.id} data-era={era.id} data-tl-era aria-labelledby={`${era.id}-name`}>
         <header class="tl-pin">
           <div class="tl-pin-head">
@@ -115,13 +97,8 @@ const pad = (n: number) => String(n).padStart(2, "0");
             <p class="tl-era-range">
               <span class="tl-y1">{era.from}</span><span class="tl-y2"> — {era.to}</span>
             </p>
-            <details class="tl-keypop">
-              <summary aria-label="What the signal marks mean">
-                {SIGNAL_KEY.map((row) => <SignalGlyph kind={row.kind} />)}
-              </summary>
-              <SignalKey />
-            </details>
           </div>
+          <EraJump eras={eras} current={era.id} primary={i === 0} />
           <p class="tl-era-blurb">{era.blurb}</p>
 
           {/* The visual stage: the icon of the beat being read, until an exhibit takes the slot. */}
@@ -136,14 +113,6 @@ const pad = (n: number) => String(n).padStart(2, "0");
           <div class="tl-dots" aria-hidden="true">
             {era.beats.map((beat, i) => <span data-pin-dot={beat.id} data-on={i === 0 ? "" : undefined}></span>)}
           </div>
-
-          <div class="tl-rail" aria-hidden="true">
-            {rail.map((span) => (
-              <a href={`#${span.id}`} tabindex="-1" title={span.title} style={`--w:${span.years}`} data-current={span.id === era.id ? "" : undefined}></a>
-            ))}
-          </div>
-
-          <SignalKey class="tl-key--pin" />
         </header>
 
         <div class="tl-flow">

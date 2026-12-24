@@ -71,14 +71,11 @@ export const TRAITS = {
 export type SkillId = keyof typeof SKILLS;
 export type TraitId = keyof typeof TRAITS;
 
-/** The legend: one line per kind, shown once under the page title and in each era's pinned context. */
-export const SIGNAL_KEY = [
-  { kind: "skill", name: "Skill", meaning: "can do" },
-  { kind: "trait", name: "Trait", meaning: "how the work gets done" },
-  { kind: "lesson", name: "Lesson", meaning: "what stuck" },
-] as const;
-
-export type SignalKind = (typeof SIGNAL_KEY)[number]["kind"];
+/**
+ * The three kinds of takeaway: a skill (can do), a trait (how the work gets done) and
+ * a lesson (what stuck). The page carries no legend; each kind's glyph and type say it.
+ */
+export type SignalKind = "skill" | "trait" | "lesson";
 
 /** A date in two tones: `a` reads bright, `b` (the far end of a range) reads quiet. */
 export interface BeatWhen {
@@ -112,18 +109,20 @@ export interface TimelineBeat {
 export interface TimelinePageEra {
   /** Matches `TIMELINE_ERAS[].id`. */
   readonly id: string;
+  /** The era's name on its tab in the era jump: one short word, so six fit a phone. */
+  readonly short: string;
   /** One line of context under the era's name. */
   readonly blurb: string;
 }
 
 /** Page order: newest first, the Home tower read from its top brick down to its base. */
 export const TIMELINE_PAGE_ERAS: readonly TimelinePageEra[] = [
-  { id: "ambytech", blurb: "Sole AI PM at an industrial AI startup, building for factory floors." },
-  { id: "uc-san-diego", blurb: "Rady STEM MBA, four innovation programs and a design lab." },
-  { id: "covid-transition", blurb: "A deliberate reset: design thinking, and dogs." },
-  { id: "cerner", blurb: "Software engineer in Population Health, Bangalore." },
-  { id: "mit-manipal", blurb: "B.Tech in Computer Science & Engineering." },
-  { id: "origins", blurb: "Builds, games and kitchens, long before any job title." },
+  { id: "ambytech", short: "AmbyTech", blurb: "Sole AI PM at an industrial AI startup, building for factory floors." },
+  { id: "uc-san-diego", short: "UCSD", blurb: "Rady STEM MBA, four innovation programs and a design lab." },
+  { id: "covid-transition", short: "COVID", blurb: "A deliberate reset: design thinking, and dogs." },
+  { id: "cerner", short: "Cerner", blurb: "Software engineer in Population Health, Bangalore." },
+  { id: "mit-manipal", short: "Manipal", blurb: "B.Tech in Computer Science & Engineering." },
+  { id: "origins", short: "Origins", blurb: "Builds, games and kitchens, long before any job title." },
 ];
 
 export const TIMELINE_BEATS: readonly TimelineBeat[] = [

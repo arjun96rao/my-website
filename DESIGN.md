@@ -82,7 +82,9 @@ Both fonts are self-hosted via Fontsource packages, with no Google Fonts request
 The Home tower, unrolled: six eras, newest first, so the top of the page is the top brick. Copy lives in `src/data/timeline-beats.ts` only (a curated subset; nothing from `docs/story-canon/` is ever imported or bundled) and ships as HTML, never as a JavaScript bundle.
 
 - **No cards.** A beat is a row on its era's spine, separated by hairlines: date, title, what happened (one verb sentence), then what it shows. Lead beats are set large, compact beats take a line or two. A date is shown only when it says more than the era's range.
-- **Pinned era context.** Each era pins its name, range, a visual stage, a proportional time rail (every era as wide as it was long) and the signal key: a sticky left column from `900px` up, a sticky bar under the title bar below that.
+- **Nothing above the first era.** The page opens with its title and the newest era; there is no lede, legend or era index.
+- **Pinned era context.** Each era pins its name, range and the era jump (and, on wide screens, a blurb and a visual stage): a sticky left column from `900px` up, a sticky bar under the title bar below that.
+- **Era jump.** The six eras as a row of tabs under the era's name, in page order (`src/components/timeline/EraJump.astro`): a short word (`short` in `TIMELINE_PAGE_ERAS`) on a rule of that era's hue, the era being read lit, `40px` tall on touch screens. It is the only way to skip between eras, so it must read as a control: words, a tinted hover and press, a pointer. Every era's bar carries a copy; only the first is the `Eras` navigation landmark and takes keyboard focus.
 - **Era colour** comes from the sculpture's palettes (`scrubberThemeColors()`), as `--era`, `--era-bright`, `--era-glow` and `--era-rest`. It lights only the spine, the era's name and rule, the active dot and the drawer's accent. Body copy stays `--text` / `--muted`.
 - **Takeaway signals** are told apart by glyph and type, never by colour:
 
@@ -92,7 +94,7 @@ The Home tower, unrolled: six eras, newest first, so the top of the page is the 
   | Trait | how the work gets done | logo hexagon | adjective, sentence case |
   | Lesson | what stuck | quotation mark | one italic sentence, at most one per beat |
 
-  Skills and traits come from two closed vocabularies; a beat carries one to three. What happened (the behaviour) is not a tag: it is the beat's hook line. The key sits once under the page title and in every era's pinned context.
+  Skills and traits come from two closed vocabularies; a beat carries one to three. What happened (the behaviour) is not a tag: it is the beat's hook line. The page shows no legend: the glyph and the type carry the kind, a tooltip names it, and a screen reader hears it in front of each signal.
 - **Deep dive.** The round button holding the beat's own icon opens a drawer (`<dialog>`): a right slide-over on wide screens, a bottom sheet on narrow ones, with Story, What it shows and Connects to. Without JavaScript the stories stand open in place.
 - **Home → Timeline.** A double-tap on a brick (or Enter while it is pinned) lands on that brick's beat, `/timeline/#<era>-<beat>`; a build plate lands on its era. The join is `BRICK_BEAT` in `src/lib/home/topology.ts`, and the build fails if a brick, a beat or a link is missing (`src/data/timeline-check.ts`).
 - **Exhibits.** Every beat has a visual slot on the stage (4 : 3) and in the drawer (16 : 10). V1 shows the beat's icon; an exhibit takes the slot by registering under the beat's id in `src/exhibits/registry.ts`, which documents the whole contract.

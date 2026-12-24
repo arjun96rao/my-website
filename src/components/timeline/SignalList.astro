@@ -4,8 +4,8 @@ import { SKILLS, TRAITS, type SkillId, type TraitId } from "../../data/timeline-
 
 /**
  * A beat's takeaway signals: its skills, then its traits, then its lesson on a line of
- * its own. Each kind has its own glyph and its own typographic form, and a screen
- * reader hears the kind in front of every one.
+ * its own. Each kind has its own glyph and its own typographic form. There is no
+ * legend: the kind is the tooltip, and a screen reader hears it in front of every one.
  */
 interface Props {
   skills: readonly SkillId[];
@@ -18,19 +18,19 @@ const { skills, traits, lesson } = Astro.props;
 
 <ul class="tl-signals">
   {skills.map((id) => (
-    <li class="tl-sig tl-sig--skill">
+    <li class="tl-sig tl-sig--skill" title="Skill">
       <SignalGlyph kind="skill" />
       <span><span class="tl-sr">Skill: </span>{SKILLS[id]}</span>
     </li>
   ))}
   {traits.map((id) => (
-    <li class="tl-sig tl-sig--trait">
+    <li class="tl-sig tl-sig--trait" title="Trait">
       <SignalGlyph kind="trait" />
       <span><span class="tl-sr">Trait: </span>{TRAITS[id]}</span>
     </li>
   ))}
   {lesson && (
-    <li class="tl-sig tl-sig--lesson">
+    <li class="tl-sig tl-sig--lesson" title="Lesson">
       <SignalGlyph kind="lesson" />
       <span><span class="tl-sr">Lesson: </span>{lesson}</span>
     </li>

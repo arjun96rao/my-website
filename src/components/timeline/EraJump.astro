@@ -1,0 +1,33 @@
+---
+/**
+ * The era jump: the six eras as a row of tabs under an era's name, in page order, so
+ * the tab to the right is the era further down. Each tab is a plain link to its era
+ * and rests on a rule of that era's hue; the era being read is lit.
+ *
+ * Every era's pinned context carries a copy, so the row is always under the thumb.
+ * Only the first (`primary`) is the page's navigation landmark and takes keyboard
+ * focus: six copies of the same six links would bury the stories in tab stops.
+ */
+interface Props {
+  eras: readonly { readonly id: string; readonly short: string }[];
+  /** The era this copy is pinned to. */
+  current: string;
+  primary: boolean;
+}
+
+const { eras, current, primary } = Astro.props;
+const Tag = primary ? "nav" : "div";
+---
+
+<Tag class="tl-jump" aria-label={primary ? "Eras" : undefined} aria-hidden={primary ? undefined : "true"}>
+  {eras.map((era) => (
+    <a
+      href={`#${era.id}`}
+      data-era={era.id}
+      tabindex={primary ? undefined : -1}
+      aria-current={era.id === current ? "location" : undefined}
+    >
+      {era.short}
+    </a>
+  ))}
+</Tag>

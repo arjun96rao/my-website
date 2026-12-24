@@ -10,7 +10,7 @@
 
 .tl {
     /* Height of the pinned era bar on narrow screens (anchors clear it). */
-    --tl-pin-h: 4.25rem;
+    --tl-pin-h: 4.5rem;
     /* Fallback hue for anything outside an era. */
     --era: var(--orange);
     --era-bright: var(--orange-bright);
@@ -42,10 +42,9 @@
 
 /* ------------------------------------------------------------------ intro */
 
+/* Just the title: the first era starts right under it. */
 .tl-intro {
-    display: grid;
-    gap: 1rem;
-    padding: clamp(2rem, 6vw, 3.75rem) 0 clamp(1.75rem, 4vw, 2.75rem);
+    padding: clamp(1.5rem, 5vw, 3.25rem) 0 clamp(1rem, 3vw, 2rem);
 }
 
 .tl-intro h1 {
@@ -53,86 +52,13 @@
     line-height: 1.1;
 }
 
-.tl-lede {
-    margin: 0;
-    max-width: 44ch;
-    color: var(--muted);
-    font-size: clamp(1rem, 1.6vw, 1.125rem);
-}
-
-/*
- * The era index: the six era names in page order, each under a rule of its hue. Two
- * columns of names on narrow screens (the pinned bars carry the years there).
- */
-.tl-index ol {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.35rem 1.25rem;
-    margin: 0.5rem 0 0;
-    padding: 0;
-    list-style: none;
-}
-
-.tl-index a {
-    display: flex;
-    align-items: baseline;
-    gap: 0.6rem;
-    padding: 0.45rem 0;
-    border-top: 2px solid var(--era-rest);
-    transition: border-color 160ms ease;
-}
-
-.tl-index-range {
-    display: none;
-}
-
-.tl-index a:hover,
-.tl-index a:focus-visible {
-    border-top-color: var(--era-bright);
-}
-
-.tl-index-name {
-    font-family: var(--font-display);
-    font-size: 0.6875rem;
-    letter-spacing: 0.12em;
-    color: var(--text);
-}
-
-.tl-index-range {
-    font-size: 0.75rem;
-    font-weight: 500;
-    color: var(--muted);
-    white-space: nowrap;
-}
-
-@media (min-width: 900px) {
-    .tl-index ol {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.5rem 1.75rem;
-    }
-
-    .tl-index a {
-        display: inline-flex;
-        padding: 0.35rem 0;
-    }
-
-    .tl-index-range {
-        display: inline;
-    }
-}
-
 /* ---------------------------------------------------------------- signals */
-
-.tl-signals,
-.tl-key {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}
 
 .tl-signals {
     display: flex;
+    margin: 0;
+    padding: 0;
+    list-style: none;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.45rem 1.15rem;
@@ -180,27 +106,6 @@
 
 .tl-signals .tl-sig--lesson .tl-glyph {
     margin-top: 0.32em;
-}
-
-.tl-key {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem 1.5rem;
-}
-
-.tl-key li {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 0.5rem;
-}
-
-.tl-key .tl-sig {
-    align-items: center;
-}
-
-.tl-key-meaning {
-    font-size: 0.8125rem;
-    color: var(--muted);
 }
 
 /* -------------------------------------------------------------------- era */
@@ -266,79 +171,75 @@
     line-height: 1.5;
 }
 
-/* The proportional rail: six spans, each as wide as its era was long. */
-.tl-rail {
+/*
+ * The era jump: the six eras as tabs under the era's name, in page order. A tab is a
+ * word on a rule of its own era's hue, tall enough for a thumb; the era being read is
+ * lit. Every tab is as wide as its word, so the row sits the same in every era's bar.
+ */
+.tl-jump {
     display: flex;
     gap: 2px;
 }
 
-.tl-rail a {
-    flex: var(--w) 1 0;
-    min-width: 3px;
-    display: flex;
-    align-items: center;
-    height: 1rem;
+.tl-jump a {
+    position: relative;
+    flex: 1 1 auto;
+    display: grid;
+    place-items: center;
+    min-height: 2.5rem;
+    padding: 0 0.1rem 3px;
+    border-radius: 6px 6px 0 0;
+    font-size: clamp(0.625rem, 2.9vw, 0.75rem);
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    color: var(--muted);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: color 160ms ease, background-color 160ms ease;
 }
 
-.tl-rail a::before {
+.tl-jump a::after {
     content: "";
-    width: 100%;
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
     height: 3px;
     border-radius: 2px;
-    background: var(--line);
-    transition: background-color 160ms ease;
+    background: var(--era-rest);
+    transition: background-color 160ms ease, box-shadow 160ms ease;
 }
 
-.tl-rail a:hover::before {
-    background: var(--muted);
-}
-
-.tl-rail a[data-current]::before {
-    height: 4px;
-    background: var(--era);
-    box-shadow: 0 0 10px var(--era-glow);
-}
-
-/* The key behind three glyphs, for the pinned bar on narrow screens. */
-.tl-keypop {
-    position: relative;
-}
-
-.tl-keypop summary {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
-    min-width: 44px;
-    min-height: 32px;
-    justify-content: flex-end;
-    list-style: none;
-    cursor: pointer;
-    border-radius: 6px;
-}
-
-.tl-keypop summary::-webkit-details-marker {
-    display: none;
-}
-
-.tl-keypop[open] summary .tl-glyph {
+.tl-jump a:hover,
+.tl-jump a:focus-visible {
+    background: color-mix(in srgb, var(--era) 12%, transparent);
     color: var(--text);
 }
 
-.tl-keypop .tl-key {
-    position: absolute;
-    top: calc(100% + 0.6rem);
-    right: 0;
-    z-index: 2;
-    flex-direction: column;
-    flex-wrap: nowrap;
-    gap: 0.55rem;
-    width: max-content;
-    max-width: calc(100vw - 2.5rem);
-    padding: 0.85rem 1rem;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--graphite);
-    box-shadow: 0 14px 34px rgba(3, 9, 20, 0.5);
+.tl-jump a:hover::after,
+.tl-jump a:focus-visible::after {
+    background: var(--era);
+}
+
+.tl-jump a:focus-visible {
+    outline: 2px solid var(--era-bright);
+    outline-offset: -2px;
+}
+
+/* A press answers at once, also where there is no hover. */
+.tl-jump a:active {
+    background: color-mix(in srgb, var(--era) 24%, transparent);
+    color: var(--text);
+}
+
+.tl-jump a[aria-current] {
+    color: var(--era-bright);
+}
+
+.tl-jump a[aria-current]::after {
+    background: var(--era-bright);
+    box-shadow: 0 0 10px var(--era-glow);
 }
 
 /* Narrow screens: the era's context is a bar pinned under the title bar. */
@@ -347,10 +248,11 @@
     top: var(--bar-h);
     z-index: 4;
     display: grid;
-    gap: 0.25rem;
+    align-content: space-between;
+    gap: 0.15rem;
     min-height: var(--tl-pin-h);
     margin: 0 -1.25rem;
-    padding: 0.55rem 1.25rem 0.3rem;
+    padding: 0.55rem 1.25rem 0;
     border-bottom: 1px solid var(--line);
     background: color-mix(in srgb, var(--navy) 90%, transparent);
     -webkit-backdrop-filter: blur(12px) saturate(1.2);
@@ -359,15 +261,14 @@
 
 .tl-pin-head {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    align-items: center;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
     column-gap: 0.6rem;
 }
 
 .tl-pin .tl-era-blurb,
 .tl-slot,
-.tl-dots,
-.tl-key--pin {
+.tl-dots {
     display: none;
 }
 
@@ -888,14 +789,22 @@ html:has(.tl-drawer[open]) {
         row-gap: 0.5rem;
     }
 
-    .tl-keypop,
     .tl-era-blurb--flow {
         display: none;
     }
 
+    .tl-jump {
+        margin-top: 0.9rem;
+    }
+
+    .tl-jump a {
+        min-height: 2.25rem;
+        font-size: 0.75rem;
+    }
+
     .tl-pin .tl-era-blurb {
         display: block;
-        margin-top: 0.75rem;
+        margin-top: 1.1rem;
     }
 
     .tl-era-range {
@@ -1010,18 +919,6 @@ html:has(.tl-drawer[open]) {
         box-shadow: 0 0 8px var(--era-glow);
     }
 
-    .tl-rail {
-        margin-top: 0.6rem;
-    }
-
-    .tl-key--pin {
-        display: grid;
-        gap: 0.35rem;
-        margin-top: 1.5rem;
-        padding-top: 1.1rem;
-        border-top: 1px solid var(--line);
-    }
-
     .tl-beat {
         scroll-margin-top: calc(var(--bar-h) + 1.25rem);
     }
@@ -1055,7 +952,7 @@ html:has(.tl-drawer[open]) {
     }
 }
 
-/* A short wide window: the stage gives its room to the era's name, rail and key. */
+/* A short wide window: the stage gives its room to the era's name and the era jump. */
 @media (min-width: 900px) and (max-height: 640px) {
     .tl-slot {
         display: none;
