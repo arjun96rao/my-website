@@ -118,7 +118,7 @@ export const BRICK_BEAT: Readonly<Record<string, string>> = {
   "origins/pokemon-roms": "origins-pokemon-roms",
   "origins/fusion-cooking": "origins-fusion-cooking",
   "mit-manipal/applied-cs": "manipal-applied-cs",
-  "mit-manipal/vr-glove": "manipal-applied-cs",
+  "mit-manipal/vr-glove": "manipal-hci-capstone",
   "mit-manipal/sponsorships": "manipal-sponsorships",
   "mit-manipal/poker-ev": "manipal-poker",
   "cerner/prod-ops": "cerner-prod-ops",

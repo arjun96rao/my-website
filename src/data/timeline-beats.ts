@@ -1,5 +1,5 @@
 /**
- * The public story of the timeline: 26 beats, one per chapter, in chronological order.
+ * The public story of the timeline: 27 beats, one per chapter, in chronological order.
  *
  * This is a curated, subtracted copy written for the site. The private story notes in
  * `docs/story-canon/` are never imported here or anywhere under `src/`; `npm run build`
@@ -11,20 +11,22 @@
  * level; `TOPOLOGY_ERRORS` reports one that does not.
  */
 
-/** The four kinds of takeaway a beat can leave behind. Shown as glyphs; the key names them. */
-export type SignalKind = "skill" | "trait" | "learning" | "behavior";
+/**
+ * The three kinds of takeaway a beat can leave behind, shown as glyphs. A trait covers
+ * both who someone is and what they keep doing: the two read as one thing to a reader.
+ */
+export type SignalKind = "skill" | "trait" | "learning";
 
 export const SIGNAL_NOUNS: Readonly<Record<SignalKind, string>> = {
   skill: "Skill",
   trait: "Trait",
   learning: "Learning",
-  behavior: "Behavior",
 };
 
 export interface BeatSignal {
   /**
-   * Stable id. A behavior that shares its id with other beats is a recurring thread of
-   * the "Why?" engine: the page marks it and links each occurrence to the one before.
+   * Stable id. A takeaway that shares its id with other beats shows up across stories:
+   * the page marks it and links each occurrence to the next one in reading order.
    */
   readonly id: string;
   readonly kind: SignalKind;
@@ -34,11 +36,11 @@ export interface BeatSignal {
 
 /** Contextual line icon of a beat (drawer button and visual poster). See `BeatIcon.astro`. */
 export type BeatIconKey =
-  | "compass" | "pages" | "headset" | "layers"
+  | "compass" | "scan" | "glasses" | "layers"
   | "award" | "mesh" | "morph" | "flame" | "nozzle" | "layout"
-  | "pencil" | "dna"
-  | "pulse" | "mic" | "terminal" | "gauge"
-  | "play" | "hand" | "phone" | "cards"
+  | "diploma" | "dna"
+  | "pulse" | "presenter" | "terminal" | "gauge"
+  | "play" | "gate" | "handpoints" | "ticket" | "cards"
   | "joint" | "triad" | "spin" | "ball" | "pixel" | "pan";
 
 /**
@@ -80,14 +82,13 @@ export interface TimelineBeat {
   readonly drawer: BeatDrawer;
 }
 
-// Recurring behaviors (the "Why?" engine), shared by id across beats.
-const STEPS_UP: BeatSignal = { id: "steps-up", kind: "behavior", text: "Steps up unasked" };
-const SELF_TAUGHT: BeatSignal = { id: "self-taught", kind: "behavior", text: "Self-directed learning" };
-const ASKS_WHY: BeatSignal = { id: "asks-why", kind: "behavior", text: "Asks why before building" };
-const REMIXES: BeatSignal = { id: "remixes", kind: "behavior", text: "Remixes parts into new systems" };
+// Recurring traits (the "Why?" engine), shared by id across beats.
+const STEPS_UP: BeatSignal = { id: "steps-up", kind: "trait", text: "Steps up unasked" };
+const SELF_TAUGHT: BeatSignal = { id: "self-taught", kind: "trait", text: "Self-directed learning" };
+const ASKS_WHY: BeatSignal = { id: "asks-why", kind: "trait", text: "Asks why before building" };
+const REMIXES: BeatSignal = { id: "remixes", kind: "trait", text: "Remixes parts into new systems" };
 
-// Shared non-behavior signals.
-const OWNERSHIP: BeatSignal = { id: "ownership", kind: "trait", text: "Ownership under ambiguity" };
+// Other shared takeaways.
 const DISCOVERY: BeatSignal = { id: "customer-discovery", kind: "skill", text: "Customer discovery" };
 
 export const TIMELINE_BEATS: readonly TimelineBeat[] = [
@@ -100,7 +101,7 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     when: "2004 — 2008",
     title: "Bionicle & Technic",
     dek: "An older brother's decade-old LEGO bucket, plus Bionicle and Technic kits, and never a manual. Ball-and-socket joints and motorized rovers started an interest in robotics and electronics.",
-    signals: [REMIXES, { id: "maker", kind: "trait", text: "Maker instinct" }],
+    signals: [REMIXES],
     icon: "joint",
     visual: { tier: "T3" },
     drawer: {
@@ -215,16 +216,26 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     year: 2016.2,
     impact: 0.21,
     when: "2015 — 2018",
-    title: "Applied CS and a VR glove",
-    dek: "Thrived wherever the work was applied: computer networks, cryptography, data structures, switching circuits. The HCI capstone explored sensor gloves for handling 3D objects in VR.",
-    signals: [
-      { id: "applied-cs", kind: "skill", text: "Applied computer science" },
-      { id: "hci", kind: "skill", text: "Human-computer interaction" },
-    ],
-    icon: "hand",
+    title: "Where computer science clicked",
+    dek: "Rote exams never landed, but applied courses did: computer networks, cryptography, data structures and switching circuits. Anything that could be built and tested came easily.",
+    signals: [{ id: "applied-cs", kind: "skill", text: "Applied computer science" }],
+    icon: "gate",
+    visual: { tier: "T2" },
+    drawer: {},
+  },
+  {
+    id: "manipal-hci-capstone",
+    eraId: "mit-manipal",
+    year: 2017.4,
+    impact: 0.2,
+    when: "2017 — 2018",
+    title: "Reaching into 3D space",
+    dek: "The final-year capstone in human-computer interaction asked how people could handle 3D digital objects directly, with prosthetics and sensor gloves as the input instead of a mouse.",
+    signals: [{ id: "hci", kind: "skill", text: "Human-computer interaction" }],
+    icon: "handpoints",
     visual: { tier: "T2" },
     drawer: {
-      work: ["Capstone: prosthetic and sensor gloves as an input for 3D digital spaces."],
+      work: ["Explored prosthetics and sensor gloves as an input for 3D digital spaces in VR."],
     },
   },
   {
@@ -236,7 +247,7 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     title: "Head of Sponsorships",
     dek: "Ran sponsorships for a major college fest in year three, cold-calling local, statewide and national sponsors to close deals. The first real sales and pitching work.",
     signals: [{ id: "b2b-sales", kind: "skill", text: "B2B sales" }, STEPS_UP],
-    icon: "phone",
+    icon: "ticket",
     visual: { tier: "T2" },
     drawer: {
       outcome: "Social range, working across a wide student community far from the hometown bubble.",
@@ -294,7 +305,7 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
       { id: "test-design", kind: "skill", text: "Test design" },
       { id: "tech-communication", kind: "skill", text: "Technical communication" },
     ],
-    icon: "mic",
+    icon: "presenter",
     visual: { tier: "T3", figure: { value: "2×", label: "DevCon talks" } },
     drawer: {
       context: "Almost unheard of for a junior engineer at a large multinational.",
@@ -327,7 +338,7 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     when: "2020",
     title: "−90% load, 3× throughput",
     dek: "Spotted a recurring bottleneck in a distributed Hadoop pipeline that throttled clusters shared by hospital teams, proposed the fix, and rewrote the MapReduce algorithm.",
-    signals: [{ id: "distributed-systems", kind: "skill", text: "Distributed-systems performance" }, OWNERSHIP],
+    signals: [{ id: "distributed-systems", kind: "skill", text: "Distributed-systems performance" }, { id: "ownership", kind: "trait", text: "Ownership under ambiguity" }],
     icon: "gauge",
     visual: { tier: "T2", figure: { value: "−90%", label: "cluster load · 3× throughput" } },
     drawer: {
@@ -363,7 +374,7 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
       { id: "design-thinking", kind: "skill", text: "Design thinking" },
       { id: "latent-needs", kind: "learning", text: "Latent needs over stated asks" },
     ],
-    icon: "pencil",
+    icon: "diploma",
     visual: { tier: "T3" },
     drawer: {
       work: [
@@ -498,7 +509,7 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     when: "2024 — now",
     title: "Sole AI PM, hire number three",
     dek: "One of the first three hires, owning the whole AI roadmap. Drove the pivot from light AI features to an AI-first agentic platform, and led AI, frontend and backend engineers for six months.",
-    signals: [OWNERSHIP, STEPS_UP],
+    signals: [STEPS_UP],
     icon: "compass",
     visual: { tier: "T1", figure: { value: "6 mo", label: "leading engineering" } },
     drawer: {
@@ -523,7 +534,7 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
       { id: "unstructured-data", kind: "skill", text: "Unstructured-data pipelines" },
       { id: "domain-intuition", kind: "learning", text: "Domain intuition over default advice" },
     ],
-    icon: "pages",
+    icon: "scan",
     visual: { tier: "T1", figure: { value: "1,000+", label: "pages per manual" } },
     drawer: {
       work: [
@@ -546,7 +557,7 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
       { id: "hardware-prototyping", kind: "skill", text: "Hardware prototyping" },
       { id: "field-reality", kind: "learning", text: "Field reality over spec sheets" },
     ],
-    icon: "headset",
+    icon: "glasses",
     visual: { tier: "T1", figure: { value: "2 wks → 6 hrs", label: "machine outage, fixed live" } },
     drawer: {
       work: [

@@ -43,12 +43,11 @@ const eras = [...TIMELINE_ERAS].reverse().map((era) => ({
 const flowBeats = eras.flatMap((era) => era.beats);
 const titleOf = new Map(TIMELINE_BEATS.map((beat) => [beat.id, beat.title]));
 
-// Recurring behaviors (the "Why?" engine): each occurrence links to the one before it in
-// time, and the oldest links back to the newest, so the thread can be followed around.
+// Takeaways shared by several beats: each occurrence links to the one before it in time
+// (the next one down the page), and the oldest links back to the newest.
 const thread = new Map<string, TimelineBeat[]>();
 for (const beat of TIMELINE_BEATS) {
   for (const signal of beat.signals) {
-    if (signal.kind !== "behavior") continue;
     const list = thread.get(signal.id) ?? [];
     list.push(beat);
     thread.set(signal.id, list);

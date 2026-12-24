@@ -104,9 +104,9 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
       [
         // Labels on the front and the back only: Cerner's plate overhangs both sides,
         // and its name would sit across a title there.
-        { x: 0, z: 4, w: 6, d: 2, title: "Applied CS & HCI", id: "applied-cs", faces: ["+z"] },
+        { x: 0, z: 4, w: 6, d: 2, title: "Applied CS", id: "applied-cs", faces: ["+z"] },
         { x: 6, z: 4, w: 2, d: 2, title: "Sponsorships", id: "sponsorships", faces: ["+z"] },
-        { x: 0, z: 0, w: 4, d: 2, title: "VR Glove Capstone", id: "vr-glove", faces: ["-z"] },
+        { x: 0, z: 0, w: 4, d: 2, title: "HCI Capstone", id: "vr-glove", faces: ["-z"] },
         { x: 4, z: 0, w: 4, d: 2, title: "Poker & EV", id: "poker-ev", faces: ["-z"] },
         { x: 0, z: 2, w: 2, d: 2 },
         { x: 2, z: 2, w: 4, d: 2 },
