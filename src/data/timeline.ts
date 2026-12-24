@@ -1,3 +1,5 @@
+import { TIMELINE_BEATS } from "./timeline-beats";
+
 export interface TimelineEra {
   readonly id: string;
   readonly title: string;
@@ -12,6 +14,8 @@ export interface TimelineEra {
 }
 
 export interface TimelineMoment {
+  /** The beat on `/timeline/` this moment stands for (`TIMELINE_BEATS[].id`). */
+  readonly beatId: string;
   readonly year: number;
   /** Relative vertical height (always shorter than the shortest era line). */
   readonly impact: number;
@@ -68,7 +72,7 @@ export const TIMELINE_ERAS: readonly TimelineEra[] = [
       "Custom Competitive Beyblades",
       "Basketball & Volleyball",
       "Building Custom Pokémon Games",
-      "Fusion Cooking & Damascus Knives",
+      "Fusion Cooking",
     ],
   },
   {
@@ -141,29 +145,19 @@ export const TIMELINE_ERAS: readonly TimelineEra[] = [
 ];
 
 /**
- * Smaller-height muted notable moments at their true timestamps (not an even ruler).
+ * Smaller-height muted notable moments at their true timestamps (not an even ruler):
+ * one per `/timeline/` beat, derived from `TIMELINE_BEATS` so the Home rail and the
+ * timeline page can never disagree. Sorted by year.
  */
-export const TIMELINE_MOMENTS: readonly TimelineMoment[] = [
-  { year: 2006.0, impact: 0.16, eraId: "origins", label: "Pokémon & Duel Masters type systems" },
-  { year: 2008.0, impact: 0.22, eraId: "origins", label: "Custom competitive Beyblades" },
-  { year: 2009.0, impact: 0.19, eraId: "origins", label: "Basketball & volleyball courts" },
-  { year: 2010.0, impact: 0.28, eraId: "origins", label: "Building custom Pokémon ROM games" },
-  { year: 2010.6, impact: 0.23, eraId: "origins", label: "Poker & expected value" },
-  { year: 2012.0, impact: 0.24, eraId: "origins", label: "Fusion cooking & Damascus knives" },
-  { year: 2015.9, impact: 0.21, eraId: "mit-manipal", label: "Computer networks & switching labs" },
-  { year: 2017.2, impact: 0.26, eraId: "mit-manipal", label: "Cryptography & applied systems" },
-  { year: 2019.5, impact: 0.28, eraId: "cerner", label: "7 dogs trained → biotech spark" },
-  { year: 2020.3, impact: 0.36, eraId: "cerner", label: "Hadoop rewrite (−90% load, 3× speed)" },
-  { year: 2021.3, impact: 0.31, eraId: "covid-transition", label: "COVID reset & 6-country PGDID" },
-  { year: 2022.9, impact: 0.35, eraId: "uc-san-diego", label: "AI native since Day 1" },
-  { year: 2023.4, impact: 0.32, eraId: "uc-san-diego", label: "Sitewise Networks · StartR Silver" },
-  { year: 2023.55, impact: 0.26, eraId: "uc-san-diego", label: "Publicis Sapient · GenAI lifecycle" },
-  { year: 2023.82, impact: 0.30, eraId: "uc-san-diego", label: "i4NS · Wildfire recon & MQ-9 pitch" },
-  { year: 2024.3, impact: 0.25, eraId: "uc-san-diego", label: "Rady leadership & Dean's Award" },
-  { year: 2025.2, impact: 0.34, eraId: "ambytech", label: "Custom OSHA POV optics kit" },
-  { year: 2025.8, impact: 0.38, eraId: "ambytech", label: "6 live US/India pilots (2 wks → 6 hrs)" },
-  { year: 2026.25, impact: 0.32, eraId: "ambytech", label: "Agentic software factory" },
-];
+export const TIMELINE_MOMENTS: readonly TimelineMoment[] = [...TIMELINE_BEATS]
+  .sort((a, b) => a.year - b.year)
+  .map((beat) => ({
+    beatId: beat.id,
+    year: beat.year,
+    impact: beat.impact,
+    eraId: beat.eraId,
+    label: beat.title,
+  }));
 
 /**
  * Five visual scrubber groups matching the five vertical levels of the 3D LEGO sculpture.

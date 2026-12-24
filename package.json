@@ -7,6 +7,8 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
+    "postbuild": "node scripts/check-leaks.mjs",
+    "check:leaks": "node scripts/check-leaks.mjs",
     "preview": "astro preview"
   },
   "dependencies": {

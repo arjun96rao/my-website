@@ -1,69 +1,1081 @@
 ---
+/**
+ * `/timeline/`: the story behind the Home sculpture, read from the top of the tower down
+ * (AmbyTech first, Origins last). Desktop is a sticky split: the stage on the left holds
+ * the era in view and the active beat's visual; the editorial scroll on the right holds
+ * the beats. Below 1024px the stage gives way to an era band pinned under the title bar.
+ *
+ * Colour belongs to the eras (the Home Reef / Tokyo palettes); shape belongs to the
+ * takeaway kinds (monochrome glyphs). Copy comes only from `src/data/timeline-beats.ts`.
+ */
 import Layout from "../layouts/Layout.astro";
+import SignalGlyph from "../components/timeline/SignalGlyph.astro";
+import BeatIcon from "../components/timeline/BeatIcon.astro";
+import { FIRST_ERA_START, TIMELINE_END, TIMELINE_ERAS } from "../data/timeline";
+import {
+  SIGNAL_NOUNS,
+  TIMELINE_BEATS,
+  type TimelineBeat,
+} from "../data/timeline-beats";
+import { DEFAULT_THEME, THEMES, scrubberThemeColors, type ThemeId } from "../lib/lego3d/palettes";
+
+
+// Era colours for both themes, keyed by `data-era`; the script picks the theme.
+const eraCss = (Object.keys(THEMES) as ThemeId[])
+  .flatMap((theme) => {
+    const palette = scrubberThemeColors(theme);
+    return TIMELINE_ERAS.map((era) => {
+      const c = palette[era.id];
+      return c
+        ? `.tl[data-theme="${theme}"] [data-era="${era.id}"]{--era:${c.active};--era-bright:${c.bright};--era-glow:${c.glow};--era-rest:${c.rest}}`
+        : "";
+    });
+  })
+  .join("");
+
+// Top of the tower first: newest era, newest beat.
+const byYearDesc = (a: TimelineBeat, b: TimelineBeat) => b.year - a.year;
+const eras = [...TIMELINE_ERAS].reverse().map((era) => ({
+  ...era,
+  name: era.title,
+  beats: TIMELINE_BEATS.filter((beat) => beat.eraId === era.id).sort(byYearDesc),
+}));
+const flowBeats = eras.flatMap((era) => era.beats);
+const titleOf = new Map(TIMELINE_BEATS.map((beat) => [beat.id, beat.title]));
+
+// Takeaways shared by several beats: each occurrence links to the one before it in time
+// (the next one down the page), and the oldest links back to the newest.
+const thread = new Map<string, TimelineBeat[]>();
+for (const beat of TIMELINE_BEATS) {
+  for (const signal of beat.signals) {
+    const list = thread.get(signal.id) ?? [];
+    list.push(beat);
+    thread.set(signal.id, list);
+  }
+}
+for (const list of thread.values()) list.sort((a, b) => a.year - b.year);
+
+function echoOf(beat: TimelineBeat, signalId: string) {
+  const list = thread.get(signalId);
+  if (!list || list.length < 2) return null;
+  const i = list.findIndex((b) => b.id === beat.id);
+  const prev = list[(i - 1 + list.length) % list.length];
+  // Reading order is newest first, so the older story sits below; the oldest wraps to the top.
+  const others = list.length - 1;
+  return {
+    others,
+    label: `+${others} ${others === 1 ? "story" : "stories"}`,
+    down: i > 0,
+    href: `#${prev.id}`,
+    nextTitle: titleOf.get(prev.id) ?? "",
+  };
+}
+
+// Mini rail on the stage: eras side by side at their true length, a tick per beat.
+const railSpan = TIMELINE_END - FIRST_ERA_START;
+const railEras = TIMELINE_ERAS.map((era) => ({
+  id: era.id,
+  name: era.title,
+  grow: ((era.end - era.start) / railSpan).toFixed(4),
+  ticks: TIMELINE_BEATS.filter((beat) => beat.eraId === era.id).map((beat) => {
+    // A beat whose stem sits just before its era (it shares a level) is pinned to the edge.
+    const at = (beat.year - era.start) / (era.end - era.start);
+    return { id: beat.id, title: beat.title, left: `${(Math.min(0.97, Math.max(0.03, at)) * 100).toFixed(1)}%` };
+  }),
+}));
+
+const first = flowBeats[0];
+const firstEra = eras[0];
 ---
 
-<Layout title="Timeline — Arjun Rao" description="Arjun Rao — timeline.">
-    <section class="page">
-        <h1>Timeline</h1>
-        <p class="tagline">Always Ready</p>
-        <p class="status"><span class="dot"></span>Timeline entries coming soon</p>
-        <a class="back-link" href="/">&larr; Back to Home</a>
-    </section>
+<Layout
+  title="Timeline — Arjun Rao"
+  description="Arjun Rao's timeline: from LEGO Technic and Pokémon ROM hacks to Cerner, a Rady MBA and leading AI product at AmbyTech."
+>
+  <Fragment set:html={`<style>${eraCss}</style>`} />
+
+  <div class="tl" data-timeline data-theme={DEFAULT_THEME}>
+    <header class="tl-intro">
+      <h1>Timeline</h1>
+    </header>
+
+    <div class="tl-body">
+      {/* Desktop stage. It repeats what the flow already says, so it is hidden from screen readers. */}
+      <aside class="tl-stage" data-stage data-era={first.eraId} aria-hidden="true">
+        <div class="tl-stage-head">
+          <span class="tl-stage-mark"></span>
+          <div>
+            <p class="tl-stage-era" data-stage-era>{firstEra.name}</p>
+            <p class="tl-stage-range" data-stage-range>{firstEra.range}</p>
+          </div>
+        </div>
+
+        <div class="tl-minirail">
+          {railEras.map((era) => (
+            <div class="tl-seg" data-era={era.id} style={`flex-grow: ${era.grow}`}>
+              <span class="tl-seg-line"></span>
+              {era.ticks.map((tick) => (
+                <a class="tl-tick" href={`#${tick.id}`} data-tick={tick.id} style={`left: ${tick.left}`} tabindex="-1" title={tick.title}></a>
+              ))}
+            </div>
+          ))}
+        </div>
+
+        <div class="tl-frame">
+          {flowBeats.map((beat, i) => (
+            <figure
+              class:list={["tl-poster", { "is-active": i === 0 }]}
+              data-poster={beat.id}
+              data-era={beat.eraId}
+              data-exhibit={beat.visual.exhibitId}
+            >
+              <BeatIcon name={beat.icon} size={112} class="tl-poster-icon" />
+              {beat.visual.figure && (
+                <figcaption class="tl-poster-figure">
+                  <span class="tl-fig-value">{beat.visual.figure.value}</span>
+                  <span class="tl-fig-label">{beat.visual.figure.label}</span>
+                </figcaption>
+              )}
+            </figure>
+          ))}
+          <div class="tl-exhibit-host" data-exhibit-host hidden></div>
+        </div>
+      </aside>
+
+      <div class="tl-flow">
+        {eras.map((era) => (
+          <section
+            class="tl-era"
+            id={era.id}
+            data-era={era.id}
+            data-era-section
+            data-era-title={era.name}
+            data-era-range={era.range}
+            aria-labelledby={`${era.id}-title`}
+          >
+            <header class="tl-era-head">
+              <span class="tl-era-mark" aria-hidden="true"></span>
+              <h2 id={`${era.id}-title`}>{era.name}</h2>
+              <span class="tl-era-range">{era.range}</span>
+              <span class="tl-era-dots" aria-hidden="true">
+                {era.beats.map((beat) => <i data-dot={beat.id}></i>)}
+              </span>
+              <span class="tl-era-rule" aria-hidden="true"></span>
+            </header>
+
+            <ol class="tl-beats">
+              {era.beats.map((beat) => (
+                <li>
+                  <article class="tl-beat" id={beat.id} data-beat data-era={beat.eraId} aria-labelledby={`${beat.id}-title`}>
+                    <span class="tl-node" aria-hidden="true"></span>
+                    <p class="tl-when" data-when>{beat.when}</p>
+                    <h3 id={`${beat.id}-title`}>{beat.title}</h3>
+                    <p class="tl-dek">{beat.dek}</p>
+                    {beat.visual.figure && (
+                      <p class="tl-inline-figure">
+                        <span class="tl-fig-value">{beat.visual.figure.value}</span>
+                        <span class="tl-fig-label">{beat.visual.figure.label}</span>
+                      </p>
+                    )}
+                    <div class="tl-beat-foot">
+                      <ul class="tl-signals" aria-label="Takeaways">
+                        {beat.signals.map((signal) => {
+                          const echo = echoOf(beat, signal.id);
+                          return (
+                            <li class="tl-signal">
+                              <span class="tl-glyph" data-noun={SIGNAL_NOUNS[signal.kind]} title={SIGNAL_NOUNS[signal.kind]}>
+                                <SignalGlyph kind={signal.kind} />
+                              </span>
+                              <span class="sr-only">{SIGNAL_NOUNS[signal.kind]}: </span>
+                              <span class="tl-signal-text">
+                                {signal.text}
+                                {echo && (
+                                <a
+                                  class="tl-echo"
+                                  href={echo.href}
+                                  title={`Also shows up in ${echo.others} other ${echo.others === 1 ? "story" : "stories"}. Next: ${echo.nextTitle}`}
+                                  aria-label={`Also in ${echo.others} other ${echo.others === 1 ? "story" : "stories"}. Go to ${echo.nextTitle}`}
+                                >
+                                  <span aria-hidden="true">{echo.label}</span>
+                                  <span class="tl-echo-arrow" aria-hidden="true">{echo.down ? "↓" : "↑"}</span>
+                                </a>
+                                )}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                      <button
+                        type="button"
+                        class="tl-open"
+                        data-open={beat.id}
+                        aria-haspopup="dialog"
+                        aria-label={`More on ${beat.title}`}
+                        title="More"
+                      >
+                        <BeatIcon name={beat.icon} size={20} />
+                      </button>
+                    </div>
+
+                    <template data-drawer>
+                      <figure class="tl-d-poster" data-era={beat.eraId}>
+                        <BeatIcon name={beat.icon} size={72} class="tl-poster-icon" />
+                        {beat.visual.figure && (
+                          <figcaption class="tl-poster-figure">
+                            <span class="tl-fig-value">{beat.visual.figure.value}</span>
+                            <span class="tl-fig-label">{beat.visual.figure.label}</span>
+                          </figcaption>
+                        )}
+                      </figure>
+                      {beat.drawer.context && (
+                        <section class="tl-d-section">
+                          <h3>Context</h3>
+                          <p>{beat.drawer.context}</p>
+                        </section>
+                      )}
+                      {beat.drawer.work && (
+                        <section class="tl-d-section">
+                          <h3>Work</h3>
+                          <ul>
+                            {beat.drawer.work.map((line) => <li>{line}</li>)}
+                          </ul>
+                        </section>
+                      )}
+                      {beat.drawer.outcome && (
+                        <section class="tl-d-section">
+                          <h3>Outcome</h3>
+                          <p>{beat.drawer.outcome}</p>
+                        </section>
+                      )}
+                      <section class="tl-d-section">
+                        <h3>Takeaways</h3>
+                        <ul class="tl-d-signals">
+                          {beat.signals.map((signal) => (
+                            <li>
+                              <span class="tl-d-glyph"><SignalGlyph kind={signal.kind} size={18} /></span>
+                              <span class="tl-d-noun">{SIGNAL_NOUNS[signal.kind]}</span>
+                              <span>{signal.text}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    </template>
+                  </article>
+                </li>
+              ))}
+            </ol>
+          </section>
+        ))}
+      </div>
+    </div>
+
+    <dialog class="tl-drawer" data-drawer-dialog aria-labelledby="tl-drawer-title">
+      <div class="tl-drawer-inner">
+        <header class="tl-drawer-head">
+          <p class="tl-drawer-meta">
+            <span data-drawer-era></span>
+            <span class="tl-drawer-sep" aria-hidden="true">·</span>
+            <span data-drawer-when></span>
+          </p>
+          <h2 id="tl-drawer-title" data-drawer-title></h2>
+          <button type="button" class="tl-drawer-close" data-drawer-close aria-label="Close">
+            <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+              <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+            </svg>
+          </button>
+        </header>
+        <div class="tl-drawer-body" data-drawer-body></div>
+      </div>
+    </dialog>
+  </div>
 </Layout>
 
 <style>
-    .page {
-        max-width: 1200px;
-        min-height: calc(100vh - var(--bar-h));
-        margin: 0 auto;
-        padding: 0 1.25rem;
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
-        gap: 1.25rem;
+  .tl {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 0 1.25rem 6rem;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  /* ------------------------------------------------------------------ intro */
+  .tl-intro {
+    max-width: 46rem;
+    padding: clamp(2.5rem, 7vw, 4.5rem) 0 clamp(2rem, 5vw, 3.5rem);
+  }
+
+  h1 {
+    font-size: clamp(2.25rem, 7vw, 4.25rem);
+    line-height: 1.1;
+  }
+
+  /* ------------------------------------------------------------------- body */
+  .tl-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* --------------------------------------------------------- desktop stage */
+  .tl-stage {
+    display: none;
+  }
+
+  @media (min-width: 1024px) {
+    .tl-body {
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      gap: 4rem;
     }
-    h1 {
-        font-size: clamp(2.25rem, 7vw, 4.25rem);
-        line-height: 1.1;
+
+    .tl-stage {
+      position: sticky;
+      top: calc(var(--bar-h) + 1.5rem);
+      align-self: start;
+      height: calc(100vh - var(--bar-h) - 3rem);
+      max-height: 720px;
+      display: flex;
+      flex-direction: column;
+      gap: 1.4rem;
     }
-    .tagline {
-        margin: 0;
-        font-size: clamp(1rem, 2.2vw, 1.35rem);
-        font-weight: 500;
-        letter-spacing: 0.2em;
-        text-transform: uppercase;
-        color: var(--orange-bright);
+  }
+
+  .tl-stage-head {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+  }
+
+  .tl-stage-mark {
+    width: 4px;
+    height: 2.6rem;
+    border-radius: 2px;
+    background: var(--era);
+    box-shadow: 0 0 18px var(--era-glow);
+    transition: background-color 400ms ease, box-shadow 400ms ease;
+  }
+
+  .tl-stage-era {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 1.2rem;
+    letter-spacing: 0.06em;
+    line-height: 1.3;
+  }
+
+  .tl-stage-range {
+    margin: 0.15rem 0 0;
+    font-size: 0.8125rem;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Mini rail: every era at its true length, one tick per beat. */
+  .tl-minirail {
+    display: flex;
+    gap: 3px;
+    height: 14px;
+  }
+
+  .tl-seg {
+    position: relative;
+    flex-basis: 0;
+    min-width: 0;
+  }
+
+  .tl-seg-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 3px;
+    margin-top: -1.5px;
+    border-radius: 2px;
+    background: var(--era-rest);
+    opacity: 0.35;
+    transition: opacity 300ms ease;
+  }
+
+  .tl-stage[data-era="origins"] .tl-seg[data-era="origins"] .tl-seg-line,
+  .tl-stage[data-era="mit-manipal"] .tl-seg[data-era="mit-manipal"] .tl-seg-line,
+  .tl-stage[data-era="cerner"] .tl-seg[data-era="cerner"] .tl-seg-line,
+  .tl-stage[data-era="covid-transition"] .tl-seg[data-era="covid-transition"] .tl-seg-line,
+  .tl-stage[data-era="uc-san-diego"] .tl-seg[data-era="uc-san-diego"] .tl-seg-line,
+  .tl-stage[data-era="ambytech"] .tl-seg[data-era="ambytech"] .tl-seg-line {
+    background: var(--era);
+    opacity: 1;
+    box-shadow: 0 0 10px var(--era-glow);
+  }
+
+  .tl-tick {
+    position: absolute;
+    top: 50%;
+    width: 5px;
+    height: 5px;
+    margin: -2.5px 0 0 -2.5px;
+    border-radius: 50%;
+    background: var(--muted);
+    opacity: 0.6;
+    transition: transform 240ms ease, background-color 240ms ease, opacity 240ms ease;
+  }
+
+  .tl-tick.is-active {
+    background: var(--text);
+    opacity: 1;
+    transform: scale(1.7);
+  }
+
+  /* The visual slot. Posters crossfade; an exhibit, when one is registered, covers them. */
+  .tl-frame {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    border: 1px solid var(--line);
+    border-radius: calc(var(--radius) * 1.6);
+    overflow: hidden;
+    background: color-mix(in srgb, var(--graphite) 55%, var(--navy));
+  }
+
+  .tl-poster {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1.6rem;
+    padding: 2rem;
+    background: radial-gradient(90% 70% at 50% 38%, color-mix(in srgb, var(--era) 24%, transparent), transparent 70%);
+    opacity: 0;
+    transform: translateY(10px);
+    transition: opacity 420ms ease, transform 520ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+
+  .tl-poster.is-active {
+    opacity: 1;
+    transform: none;
+  }
+
+  .tl-stage[data-exhibit-live] .tl-poster {
+    opacity: 0;
+  }
+
+  .tl-exhibit-host {
+    position: absolute;
+    inset: 0;
+  }
+
+  .tl-poster :global(.tl-poster-icon),
+  .tl-d-poster :global(.tl-poster-icon) {
+    color: var(--era-bright);
+    stroke-width: 1.1;
+    filter: drop-shadow(0 0 18px var(--era-glow));
+  }
+
+  .tl-poster-figure {
+    display: grid;
+    justify-items: center;
+    gap: 0.4rem;
+    text-align: center;
+  }
+
+  .tl-fig-value {
+    font-family: var(--font-display);
+    font-size: clamp(1.8rem, 3.2vw, 2.6rem);
+    line-height: 1.1;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tl-fig-label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  /* --------------------------------------------------------------- the flow */
+  .tl-era {
+    position: relative;
+    padding-bottom: 2rem;
+    scroll-margin-top: var(--bar-h);
+  }
+
+  /* Title on the left; on the right, the years with one dot per story beneath them. */
+  .tl-era-head {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    grid-template-areas:
+      "mark title range"
+      ".    .     dots"
+      "rule rule  rule";
+    align-items: center;
+    column-gap: 0.75rem;
+    padding: 0 0 1.75rem;
+  }
+
+  .tl-era-mark {
+    grid-area: mark;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--era);
+    box-shadow: 0 0 12px var(--era-glow);
+  }
+
+  .tl-era-head h2 {
+    grid-area: title;
+    font-size: clamp(1.05rem, 2.2vw, 1.4rem);
+    letter-spacing: 0.05em;
+    line-height: 1.3;
+  }
+
+  .tl-era-dots {
+    grid-area: dots;
+    justify-self: end;
+    display: inline-flex;
+    gap: 4px;
+    margin-top: 0.4rem;
+  }
+
+  .tl-era-dots i {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--era-rest);
+    opacity: 0.55;
+    transition: background-color 240ms ease, opacity 240ms ease;
+  }
+
+  .tl-era-dots i:global(.is-active) {
+    background: var(--era-bright);
+    opacity: 1;
+  }
+
+  .tl-era-range {
+    grid-area: range;
+    justify-self: end;
+    font-size: 0.8125rem;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* The line that stretches in when an era first comes into view. */
+  .tl-era-rule {
+    grid-area: rule;
+    margin-top: 0.7rem;
+    height: 1px;
+    background: linear-gradient(90deg, var(--era), color-mix(in srgb, var(--era) 10%, transparent) 75%, transparent);
+    transform-origin: left center;
+  }
+
+  .tl[data-ready] .tl-era-rule {
+    transform: scaleX(0);
+    transition: transform 900ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+
+  .tl[data-ready] .tl-era:global(.is-entered) .tl-era-rule {
+    transform: scaleX(1);
+  }
+
+  /* Below the split, the era header becomes the band pinned under the title bar. */
+  @media (max-width: 1023px) {
+    .tl-era-head {
+      position: sticky;
+      top: var(--bar-h);
+      z-index: 5;
+      margin: 0 -1.25rem 1.5rem;
+      padding: 0.75rem 1.25rem 0;
+      background: color-mix(in srgb, var(--navy) 88%, transparent);
+      -webkit-backdrop-filter: blur(12px) saturate(1.2);
+      backdrop-filter: blur(12px) saturate(1.2);
     }
-    .status {
-        align-self: flex-start;
-        display: inline-flex;
-        align-items: center;
-        gap: 0.6rem;
-        margin: 0.75rem 0 0;
-        padding: 0.5rem 0.9rem;
-        background: var(--graphite);
-        border: 1px solid var(--line);
-        border-radius: var(--radius);
-        color: var(--muted);
-        font-size: 0.9rem;
+  }
+
+  /* The spine: one line per era in its colour, a node per beat. */
+  .tl-beats {
+    position: relative;
+    margin: 0;
+    padding: 0 0 0 1.9rem;
+    list-style: none;
+  }
+
+  .tl-beats::before {
+    content: "";
+    position: absolute;
+    left: 5px;
+    top: 0.7rem;
+    bottom: 0;
+    width: 2px;
+    border-radius: 1px;
+    background: linear-gradient(var(--era), color-mix(in srgb, var(--era) 20%, transparent));
+    opacity: 0.5;
+  }
+
+  .tl-beat {
+    position: relative;
+    padding: 0 0 2.75rem;
+    scroll-margin-top: calc(var(--bar-h) + 5rem);
+  }
+
+  @media (min-width: 1024px) {
+    .tl-beat {
+      scroll-margin-top: calc(var(--bar-h) + 2rem);
     }
-    .dot {
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        background: var(--orange);
+  }
+
+  .tl-node {
+    position: absolute;
+    left: calc(-1.9rem + 1px);
+    top: 0.45rem;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--navy);
+    border: 2px solid var(--era-rest);
+    transition: background-color 260ms ease, border-color 260ms ease, box-shadow 260ms ease;
+  }
+
+  .tl-beat:global(.is-active) .tl-node {
+    background: var(--era);
+    border-color: var(--era-bright);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--era) 22%, transparent), 0 0 16px var(--era-glow);
+  }
+
+  .tl-beat:global(.is-arrived) .tl-node {
+    animation: tl-arrive 1.4s ease-out 2;
+  }
+
+  .tl-beat:global(.is-arrived) h3 {
+    animation: tl-arrive-title 2.4s ease-out;
+  }
+
+  @keyframes tl-arrive {
+    from {
+      box-shadow: 0 0 0 0 var(--era-glow), 0 0 16px var(--era-glow);
     }
-    .back-link {
-        align-self: flex-start;
-        margin-top: 0.5rem;
-        color: var(--orange-bright);
-        text-decoration: none;
-        font-weight: 600;
-        font-size: 0.9rem;
-        letter-spacing: 0.04em;
+    to {
+      box-shadow: 0 0 0 16px transparent, 0 0 16px var(--era-glow);
     }
-    .back-link:hover {
-        text-decoration: underline;
-        text-underline-offset: 4px;
+  }
+
+  @keyframes tl-arrive-title {
+    from {
+      color: var(--era-bright);
     }
+  }
+
+  .tl-when {
+    margin: 0;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tl-beat h3 {
+    margin: 0.3rem 0 0.55rem;
+    font-size: clamp(1.25rem, 2.4vw, 1.6rem);
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: -0.005em;
+  }
+
+  .tl-dek {
+    max-width: 40rem;
+    margin: 0;
+    color: color-mix(in srgb, var(--text) 84%, var(--muted));
+  }
+
+  /* Below the split the stage is gone: a figure sits inline with its beat. */
+  .tl-inline-figure {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.35rem 0.75rem;
+    margin: 1rem 0 0;
+    padding-left: 0.85rem;
+    border-left: 2px solid var(--era);
+  }
+
+  .tl-inline-figure .tl-fig-value {
+    font-size: 1.35rem;
+    color: var(--era-bright);
+  }
+
+  @media (min-width: 1024px) {
+    .tl-inline-figure {
+      display: none;
+    }
+  }
+
+  .tl-beat-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-top: 1rem;
+  }
+
+  .tl-signals {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem 1.4rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .tl-signal {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    font-size: 0.9375rem;
+    font-weight: 500;
+    line-height: 1.35;
+  }
+
+  /* The pill flows after the last word, so a long takeaway wraps as text, not as a column. */
+  .tl-signal-text .tl-echo {
+    margin-left: 0.45rem;
+    vertical-align: 0.08em;
+  }
+
+  .tl-glyph {
+    display: inline-flex;
+    margin-top: 0.06rem;
+    color: color-mix(in srgb, var(--text) 72%, var(--muted));
+    cursor: help;
+  }
+
+  /* "+n stories": the same takeaway shows up elsewhere; each tap walks to the next one. */
+  .tl-echo {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.1rem 0.55rem;
+    white-space: nowrap;
+    letter-spacing: 0.02em;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    color: var(--muted);
+    text-decoration: none;
+    font-variant-numeric: tabular-nums;
+    transition: color 160ms ease, border-color 160ms ease;
+  }
+
+  .tl-echo:hover,
+  .tl-echo:focus-visible {
+    color: var(--text);
+    border-color: var(--muted);
+  }
+
+  /* Contextual circular button: the beat's own icon, a slight twist on hover. */
+  .tl-open {
+    flex: none;
+    width: 42px;
+    height: 42px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    transition: color 180ms ease, border-color 180ms ease, background-color 180ms ease;
+  }
+
+  .tl-open :global(.beat-icon) {
+    transition: transform 260ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+
+  .tl-open:hover,
+  .tl-open:focus-visible {
+    color: var(--era-bright);
+    border-color: color-mix(in srgb, var(--era) 70%, var(--line));
+    background: color-mix(in srgb, var(--era) 10%, transparent);
+  }
+
+  .tl-open:hover :global(.beat-icon),
+  .tl-open:focus-visible :global(.beat-icon) {
+    transform: rotate(-14deg) scale(1.06);
+  }
+
+  /* ----------------------------------------------------------------- drawer */
+  .tl-drawer {
+    width: min(31rem, 100vw);
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0 0 0 auto;
+    padding: 0;
+    border: 0;
+    border-left: 1px solid var(--line);
+    background: var(--navy);
+    color: var(--text);
+    box-shadow: -24px 0 48px rgba(3, 9, 20, 0.55);
+  }
+
+  .tl-drawer[open] {
+    animation: tl-drawer-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .tl-drawer::backdrop {
+    background: rgba(5, 12, 24, 0.58);
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
+  }
+
+  @keyframes tl-drawer-in {
+    from {
+      opacity: 0;
+      transform: translateX(28px);
+    }
+  }
+
+  .tl-drawer-inner {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    max-height: inherit;
+  }
+
+  .tl-drawer-head {
+    position: relative;
+    flex: none;
+    padding: 1.6rem 3.75rem 1.25rem 1.5rem;
+    border-bottom: 1px solid var(--line);
+    box-shadow: inset 0 3px 0 var(--era);
+  }
+
+  .tl-drawer-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin: 0 0 0.45rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .tl-drawer-meta [data-drawer-era] {
+    color: var(--era-bright);
+  }
+
+  .tl-drawer-head h2 {
+    font-family: var(--font-body);
+    font-size: 1.45rem;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+
+  .tl-drawer-close {
+    position: absolute;
+    top: 1.1rem;
+    right: 1rem;
+    width: 36px;
+    height: 36px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .tl-drawer-close:hover,
+  .tl-drawer-close:focus-visible {
+    color: var(--text);
+    border-color: var(--muted);
+  }
+
+  .tl-drawer-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: grid;
+    align-content: start;
+    gap: 1.6rem;
+    padding: 1.4rem 1.5rem 2.5rem;
+  }
+
+  .tl-d-poster {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1.4rem;
+    min-height: 10rem;
+    padding: 1.5rem;
+    border: 1px solid var(--line);
+    border-radius: calc(var(--radius) * 1.4);
+    background: radial-gradient(90% 80% at 50% 40%, color-mix(in srgb, var(--era) 22%, transparent), transparent 75%);
+  }
+
+  .tl-d-poster .tl-poster-figure {
+    justify-items: start;
+    text-align: left;
+  }
+
+  .tl-d-poster .tl-fig-value {
+    font-size: 1.6rem;
+  }
+
+  .tl-d-section h3 {
+    margin: 0 0 0.55rem;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .tl-d-section p {
+    margin: 0;
+  }
+
+  .tl-d-section ul {
+    display: grid;
+    gap: 0.55rem;
+    margin: 0;
+    padding-left: 1.1rem;
+  }
+
+  .tl-d-section li::marker {
+    color: var(--era);
+  }
+
+  .tl-d-section .tl-d-signals {
+    padding: 0;
+    list-style: none;
+  }
+
+  .tl-d-signals li {
+    display: grid;
+    grid-template-columns: auto auto 1fr;
+    align-items: center;
+    gap: 0.6rem;
+    font-weight: 500;
+  }
+
+  .tl-d-glyph {
+    display: inline-flex;
+    color: var(--text);
+  }
+
+  .tl-d-noun {
+    min-width: 4.8rem;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  @media (max-width: 640px) {
+    .tl-drawer {
+      width: 100vw;
+      height: auto;
+      max-height: 88dvh;
+      margin: auto 0 0;
+      border-left: 0;
+      border-top: 1px solid var(--line);
+      border-radius: 16px 16px 0 0;
+      box-shadow: 0 -18px 40px rgba(3, 9, 20, 0.55);
+    }
+
+    .tl-drawer[open] {
+      animation-name: tl-sheet-in;
+    }
+
+    .tl-drawer-inner {
+      max-height: 88dvh;
+    }
+
+    @keyframes tl-sheet-in {
+      from {
+        opacity: 0;
+        transform: translateY(32px);
+      }
+    }
+  }
+
+  /* Tap tooltip naming a glyph on touch screens (created by the script). */
+  .tl :global(.tl-tip) {
+    position: fixed;
+    z-index: 30;
+    padding: 0.3rem 0.6rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--graphite);
+    color: var(--text);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    pointer-events: none;
+    opacity: 0;
+    transform: translate(-50%, calc(-100% - 6px));
+    transition: opacity 160ms ease;
+  }
+
+  .tl :global(.tl-tip.is-on) {
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .tl-poster,
+    .tl-node,
+    .tl-tick,
+    .tl-stage-mark,
+    .tl-open,
+    .tl-open :global(.beat-icon),
+    .tl-era-dots i,
+    .tl-seg-line {
+      transition: none;
+    }
+
+    .tl[data-ready] .tl-era-rule {
+      transform: none;
+      transition: none;
+    }
+
+    .tl-poster {
+      transform: none;
+    }
+
+    .tl-drawer[open],
+    .tl-beat:global(.is-arrived) .tl-node,
+    .tl-beat:global(.is-arrived) h3 {
+      animation: none;
+    }
+  }
 </style>
+
+<script>
+  import "../scripts/timeline";
+</script>

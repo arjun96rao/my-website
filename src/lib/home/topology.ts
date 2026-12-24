@@ -99,34 +99,47 @@ export function momentNearYear(year: number): number {
 }
 
 /**
- * Which labelled brick tells the story of which notable moment: brick id → the year
- * of its entry in `TIMELINE_MOMENTS`. Scrubbing near that moment's stem glows the
- * brick; tapping the brick takes the thumb to the moment. A join only, kept apart
- * from both data sets: no title, footprint or moment changes for it, a brick or a
- * moment may be left out, and two bricks may share one moment.
+ * Which labelled brick tells the story of which `/timeline/` beat: brick id → beat id.
+ * Every beat is a moment on the rail (`TIMELINE_MOMENTS` is derived from the beats), so
+ * this one table drives all three links: scrubbing near the beat's stem glows the brick,
+ * tapping the brick takes the thumb to the beat's year, and a double tap (or Enter with
+ * the brick pinned) opens `/timeline/#<beat id>`.
  *
- * A brick only joins a moment on its own level (the thumb must land inside the level
- * the tap focuses), which is why "Poker & EV" and "AI Native" stay unjoined: their
- * moments sit in the years of another level.
+ * A join only, kept apart from both data sets: no title, footprint or beat changes for
+ * it, a brick or a beat may be left out, and two bricks may share one beat. A brick only
+ * joins a beat on its own level (the thumb must land inside the level the tap focuses).
+ * Brick ids are explicit in `blueprint.ts`, so renaming a brick's title keeps its links.
  */
-export const BRICK_MOMENT_YEAR: Readonly<Record<string, number>> = {
-  "origins/beyblades": 2008.0,
-  "origins/court-sports": 2009.0,
-  "origins/pokemon-roms": 2010.0,
-  "origins/fusion-cooking": 2012.0,
-  "mit-manipal/cs-networks": 2015.9,
-  "mit-manipal/cryptography-labs": 2017.2,
-  "covid-transition/dog-training": 2019.5,
-  "cerner/hadoop-mapreduce": 2020.3,
-  "covid-transition/emeritus-pgdid": 2021.3,
-  "uc-san-diego/sitewise-3d": 2023.4,
-  "uc-san-diego/publicis-genai": 2023.55,
-  "uc-san-diego/i4ns-wildfire": 2023.82,
-  "uc-san-diego/rady-mba": 2024.3,
-  "ambytech/pov-optics-kit": 2025.2,
-  "ambytech/6-factory-pilots": 2025.8,
-  "ambytech/agentic-workflows": 2026.25,
-  "ambytech/software-factory": 2026.25,
+export const BRICK_BEAT: Readonly<Record<string, string>> = {
+  "origins/bionicle-technic": "origins-bionicle",
+  "origins/pokemon-duel-masters": "origins-pokemon-types",
+  "origins/beyblades": "origins-beyblades",
+  "origins/court-sports": "origins-court-sports",
+  "origins/pokemon-roms": "origins-pokemon-roms",
+  "origins/fusion-cooking": "origins-fusion-cooking",
+  "mit-manipal/applied-cs": "manipal-applied-cs",
+  "mit-manipal/vr-glove": "manipal-hci-capstone",
+  "mit-manipal/sponsorships": "manipal-sponsorships",
+  "mit-manipal/poker-ev": "manipal-poker",
+  "cerner/prod-ops": "cerner-prod-ops",
+  "cerner/hadoop-mapreduce": "cerner-hadoop",
+  "cerner/population-health": "cerner-pop-health",
+  "cerner/devcon": "cerner-devcon",
+  "covid-transition/design-thinking": "covid-design-thinking",
+  "covid-transition/dog-training": "covid-dog-training",
+  "uc-san-diego/publicis-genai": "ucsd-publicis",
+  "uc-san-diego/sitewise": "ucsd-sitewise",
+  "uc-san-diego/i4ns-wildfire": "ucsd-i4ns",
+  "uc-san-diego/design-lab": "ucsd-design-lab",
+  "uc-san-diego/rady-mba": "ucsd-rady",
+  "uc-san-diego/fluid-ui": "ucsd-fluid-ui",
+  "uc-san-diego/club-leadership": "ucsd-rady",
+  "ambytech/context-layer": "ambytech-context-layer",
+  "ambytech/field-kit": "ambytech-field-kit",
+  "ambytech/tenant-platform": "ambytech-platform",
+  "ambytech/ai-native": "ambytech-sole-pm",
+  "ambytech/sole-ai-pm": "ambytech-sole-pm",
+  "ambytech/software-factory": "ambytech-platform",
 };
 
 export interface MomentJoin {
@@ -137,19 +150,21 @@ export interface MomentJoin {
   readonly errors: string[];
 }
 
-/** Resolves `BRICK_MOMENT_YEAR` against the built pieces; a bad entry is reported and skipped. */
+/** Resolves `BRICK_BEAT` against the built pieces; a bad entry is reported and skipped. */
 export function joinMoments(
   pieces: readonly { readonly index: number; readonly id: string; readonly era: number; readonly kind: string }[],
 ): MomentJoin {
   const momentOf = new Int16Array(pieces.length).fill(-1);
   const piecesOf: number[][] = TIMELINE_MOMENTS.map(() => []);
   const errors: string[] = [];
-  for (const [id, year] of Object.entries(BRICK_MOMENT_YEAR)) {
+  for (const [id, beat] of Object.entries(BRICK_BEAT)) {
     const piece = pieces.find((p) => p.id === id);
-    const moment = TIMELINE_MOMENTS.findIndex((m) => m.year === year);
+    const moment = TIMELINE_MOMENTS.findIndex((m) => m.beatId === beat);
     if (!piece || piece.kind !== "brick") errors.push(`MOMENT_NO_BRICK ${id}`);
-    else if (moment < 0) errors.push(`MOMENT_NO_YEAR ${id} ${year}`);
-    else if (levelOfEra(eraForYear(year)) !== levelOfEra(piece.era)) errors.push(`MOMENT_OTHER_LEVEL ${id} ${year}`);
+    else if (moment < 0) errors.push(`MOMENT_NO_BEAT ${id} ${beat}`);
+    else if (levelOfEra(eraForYear(TIMELINE_MOMENTS[moment].year)) !== levelOfEra(piece.era)) {
+      errors.push(`MOMENT_OTHER_LEVEL ${id} ${beat}`);
+    }
     else {
       momentOf[piece.index] = moment;
       piecesOf[moment].push(piece.index);
@@ -158,7 +173,7 @@ export function joinMoments(
   return { momentOf, piecesOf, errors };
 }
 
-/** Mismatches between the derived levels and the hand-kept `TIMELINE_GROUPS`. */
+/** Mismatches between the derived levels and the hand-kept `TIMELINE_GROUPS`, and beats outside their level. */
 export const TOPOLOGY_ERRORS: readonly string[] = (() => {
   const errors: string[] = [];
   if (TIMELINE_GROUPS.length !== HOME_LEVELS.length) {
@@ -174,5 +189,12 @@ export const TOPOLOGY_ERRORS: readonly string[] = (() => {
   derived.levelOf.forEach((level, era) => {
     if (level < 0) errors.push(`ERA_NO_LEVEL ${TIMELINE_ERAS[era].id}`);
   });
+  // Each beat's stem must stand inside its own era's level, so a brick of that era can
+  // join it and the thumb lands on the level the beat belongs to.
+  for (const moment of TIMELINE_MOMENTS) {
+    const era = TIMELINE_ERAS.findIndex((e) => e.id === moment.eraId);
+    if (era < 0) errors.push(`MOMENT_NO_ERA ${moment.beatId}`);
+    else if (levelOfEra(eraForYear(moment.year)) !== levelOfEra(era)) errors.push(`MOMENT_OTHER_LEVEL ${moment.beatId}`);
+  }
   return errors;
 })();

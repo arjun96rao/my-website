@@ -19,6 +19,7 @@
  */
 import { normToYear, yearToNorm } from "../../data/timeline";
 import { DEFAULT_THEME, THEMES, type ThemeId } from "../lego3d/palettes";
+import { savedTheme, saveTheme } from "../theme-memory";
 import { eraForYear, eraHomeNorm, levelOfEra, momentNearYear } from "./topology";
 
 /** Who is holding a pointer gesture: the rail, the stage, or nobody. */
@@ -87,7 +88,8 @@ export function createHomeStore(): HomeStore {
     nearMoment: -1,
     norm: 0,
     exploded: false,
-    theme: DEFAULT_THEME,
+    // The theme picked earlier this session (here or carried from the timeline), else the default.
+    theme: savedTheme() ?? DEFAULT_THEME,
     autoRotate: true,
     driver: "none",
   };
@@ -212,7 +214,9 @@ export function createHomeStore(): HomeStore {
       commit({ phase });
     },
     setTheme(theme) {
-      if (Object.prototype.hasOwnProperty.call(THEMES, theme)) commit({ theme });
+      if (!Object.prototype.hasOwnProperty.call(THEMES, theme)) return;
+      commit({ theme });
+      saveTheme(theme);
     },
     setAutoRotate(on) {
       commit({ autoRotate: on });
