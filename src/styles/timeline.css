@@ -9,8 +9,10 @@
  */
 
 .tl {
-    /* Height of the pinned era bar on narrow screens (anchors clear it). */
-    --tl-pin-h: 4.5rem;
+    /* Height of the era jump, pinned under the title bar (everything below clears it). */
+    --tl-jump-h: 2.5rem;
+    /* Height of the pinned era bar on narrow screens (anchors clear it too). */
+    --tl-pin-h: 2.25rem;
     /* Fallback hue for anything outside an era. */
     --era: var(--orange);
     --era-bright: var(--orange-bright);
@@ -113,7 +115,7 @@
 .tl-era {
     position: relative;
     padding: clamp(1.25rem, 4vw, 3rem) 0 clamp(1.75rem, 5vw, 3.5rem);
-    scroll-margin-top: var(--bar-h);
+    scroll-margin-top: calc(var(--bar-h) + var(--tl-jump-h));
 }
 
 /* The era's rule. With the script on, it stretches out as the era comes into view. */
@@ -126,6 +128,11 @@
     height: 1px;
     background: linear-gradient(90deg, var(--era-bright), var(--era) 30%, color-mix(in srgb, var(--era) 12%, transparent));
     transform-origin: left center;
+}
+
+/* The first era starts right under the era jump, whose own rules already draw the line. */
+.tl-era:first-of-type::before {
+    display: none;
 }
 
 .tl[data-js] .tl-era::before {
@@ -172,13 +179,23 @@
 }
 
 /*
- * The era jump: the six eras as tabs under the era's name, in page order. A tab is a
- * word on a rule of its own era's hue, tall enough for a thumb; the era being read is
- * lit. Every tab is as wide as its word, so the row sits the same in every era's bar.
+ * The era jump: one bar for the whole page, pinned under the title bar, with the six
+ * eras as tabs in page order. A tab is a word on a rule of its own era's hue, tall
+ * enough for a thumb. The script lights the tab of the era being read.
  */
 .tl-jump {
+    position: sticky;
+    top: var(--bar-h);
+    z-index: 5;
     display: flex;
     gap: 2px;
+    box-sizing: border-box;
+    height: var(--tl-jump-h);
+    margin: 0 -1.25rem;
+    padding: 0 1.25rem;
+    background: color-mix(in srgb, var(--navy) 92%, transparent);
+    -webkit-backdrop-filter: blur(12px) saturate(1.2);
+    backdrop-filter: blur(12px) saturate(1.2);
 }
 
 .tl-jump a {
@@ -186,7 +203,6 @@
     flex: 1 1 auto;
     display: grid;
     place-items: center;
-    min-height: 2.5rem;
     padding: 0 0.1rem 3px;
     border-radius: 6px 6px 0 0;
     font-size: clamp(0.625rem, 2.9vw, 0.75rem);
@@ -211,15 +227,25 @@
     transition: background-color 160ms ease, box-shadow 160ms ease;
 }
 
-.tl-jump a:hover,
 .tl-jump a:focus-visible {
     background: color-mix(in srgb, var(--era) 12%, transparent);
     color: var(--text);
 }
 
-.tl-jump a:hover::after,
 .tl-jump a:focus-visible::after {
     background: var(--era);
+}
+
+/* Only where a pointer can hover: on a touch screen a tapped tab would stay tinted. */
+@media (hover: hover) {
+    .tl-jump a:hover {
+        background: color-mix(in srgb, var(--era) 12%, transparent);
+        color: var(--text);
+    }
+
+    .tl-jump a:hover::after {
+        background: var(--era);
+    }
 }
 
 .tl-jump a:focus-visible {
@@ -242,17 +268,17 @@
     box-shadow: 0 0 10px var(--era-glow);
 }
 
-/* Narrow screens: the era's context is a bar pinned under the title bar. */
+/* Narrow screens: the era's name and dates are a bar pinned under the era jump. */
 .tl-pin {
     position: sticky;
-    top: var(--bar-h);
+    top: calc(var(--bar-h) + var(--tl-jump-h));
     z-index: 4;
     display: grid;
-    align-content: space-between;
-    gap: 0.15rem;
+    align-content: center;
+    box-sizing: border-box;
     min-height: var(--tl-pin-h);
     margin: 0 -1.25rem;
-    padding: 0.55rem 1.25rem 0;
+    padding: 0.25rem 1.25rem;
     border-bottom: 1px solid var(--line);
     background: color-mix(in srgb, var(--navy) 90%, transparent);
     -webkit-backdrop-filter: blur(12px) saturate(1.2);
@@ -306,7 +332,7 @@
     align-items: start;
     padding: 1.35rem 0 1.35rem 1.75rem;
     border-bottom: 1px solid var(--line);
-    scroll-margin-top: calc(var(--bar-h) + var(--tl-pin-h) + 0.5rem);
+    scroll-margin-top: calc(var(--bar-h) + var(--tl-jump-h) + var(--tl-pin-h) + 0.5rem);
 }
 
 .tl-beat:last-child {
@@ -498,7 +524,7 @@
     gap: 1.25rem;
     padding: clamp(2rem, 5vw, 3.5rem) 0 1rem;
     border-top: 1px solid color-mix(in srgb, var(--orange) 60%, var(--line));
-    scroll-margin-top: calc(var(--bar-h) + 0.5rem);
+    scroll-margin-top: calc(var(--bar-h) + var(--tl-jump-h) + 0.5rem);
 }
 
 .tl-coda-mark {
@@ -514,6 +540,14 @@
 .tl-coda h2 {
     font-size: clamp(1.1rem, 3.4vw, 1.5rem);
     line-height: 1.25;
+}
+
+.tl-coda-line {
+    margin: 0.75rem 0 0;
+    max-width: 62ch;
+    font-size: 1rem;
+    line-height: 1.6;
+    color: var(--muted);
 }
 
 .tl-coda-hook {
@@ -763,6 +797,14 @@ html:has(.tl-drawer[open]) {
 /* ------------------------------------------------------------ wide screens */
 
 @media (min-width: 900px) {
+    .tl {
+        --tl-jump-h: 2.75rem;
+    }
+
+    .tl-jump a {
+        font-size: 0.8125rem;
+    }
+
     .tl-era {
         display: grid;
         grid-template-columns: minmax(15rem, 20rem) minmax(0, 1fr);
@@ -772,7 +814,7 @@ html:has(.tl-drawer[open]) {
 
     /* The pinned stage: the era's context, held beside its beats. */
     .tl-pin {
-        top: calc(var(--bar-h) + 1.5rem);
+        top: calc(var(--bar-h) + var(--tl-jump-h) + 1.5rem);
         z-index: auto;
         gap: 0;
         min-height: 0;
@@ -793,18 +835,9 @@ html:has(.tl-drawer[open]) {
         display: none;
     }
 
-    .tl-jump {
-        margin-top: 0.9rem;
-    }
-
-    .tl-jump a {
-        min-height: 2.25rem;
-        font-size: 0.75rem;
-    }
-
     .tl-pin .tl-era-blurb {
         display: block;
-        margin-top: 1.1rem;
+        margin-top: 0.75rem;
     }
 
     .tl-era-range {
@@ -920,7 +953,7 @@ html:has(.tl-drawer[open]) {
     }
 
     .tl-beat {
-        scroll-margin-top: calc(var(--bar-h) + 1.25rem);
+        scroll-margin-top: calc(var(--bar-h) + var(--tl-jump-h) + 1.25rem);
     }
 
     .tl-beats::before {
@@ -952,7 +985,7 @@ html:has(.tl-drawer[open]) {
     }
 }
 
-/* A short wide window: the stage gives its room to the era's name and the era jump. */
+/* A short wide window: the stage gives its room to the era's name and blurb. */
 @media (min-width: 900px) and (max-height: 640px) {
     .tl-slot {
         display: none;

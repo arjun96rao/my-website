@@ -32,7 +32,7 @@ const connects = beat.connects ?? [];
     <p class="tl-hook">{beat.hook}</p>
     <SignalList skills={beat.skills} traits={beat.traits} lesson={beat.lesson} />
   </div>
-  <button type="button" class="tl-open" data-tl-open aria-haspopup="dialog" aria-label={`Open the story: ${beat.title}`}>
+  <button type="button" class="tl-open" data-tl-open aria-haspopup="dialog" aria-label={`Read more about ${beat.title}`}>
     <BeatIcon icon={beat.icon} />
   </button>
   <div class="tl-story" data-tl-story hidden>

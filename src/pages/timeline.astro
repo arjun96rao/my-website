@@ -14,10 +14,11 @@ import { THEME_IDS, THEME_STORAGE_KEY } from "../lib/theme";
  * The timeline: the Home tower, unrolled. Six eras, newest first, so the top of the
  * page is the top brick and scrolling down walks the levels to the base.
  *
- * No cards. Each era is one section with a pinned context (the era, its range, the
- * era jump and a visual stage): a sticky left column on wide screens, a sticky bar
- * under the title bar on narrow ones. Its story beats run down a spine in the era's
- * colour, separated by hairlines.
+ * No cards. One bar under the title bar, the era jump, skips between the eras and
+ * shows which one is being read. Each era is one section with a pinned context (its
+ * name, its range and a visual stage): a sticky left column on wide screens, a sticky
+ * bar under the era jump on narrow ones. Its story beats run down a spine in the
+ * era's colour, separated by hairlines.
  *
  * Everything is static HTML. `src/scripts/timeline.ts` adds the reading position, the
  * drawer and the exhibit slots; without it the page reads the same and the stories
@@ -80,7 +81,7 @@ const boot =
 const pad = (n: number) => String(n).padStart(2, "0");
 ---
 
-<Layout title="Timeline — Arjun Rao" description="Arjun Rao's timeline: six eras, newest first, from sole AI PM at an industrial AI startup back to the first LEGO bucket.">
+<Layout title="Timeline — Arjun Rao" description="Arjun Rao's timeline, newest first, from sole AI PM at an industrial AI startup back to a first bucket of LEGO.">
   <div class="tl" data-tl data-theme={DEFAULT_THEME}>
     <script is:inline data-rerun set:html={boot}></script>
     <Fragment set:html={`<style>${eraCss}</style>`} />
@@ -89,7 +90,9 @@ const pad = (n: number) => String(n).padStart(2, "0");
       <h1>Timeline</h1>
     </header>
 
-    {eras.map((era, i) => (
+    <EraJump eras={eras} />
+
+    {eras.map((era) => (
       <section class="tl-era" id={era.id} data-era={era.id} data-tl-era aria-labelledby={`${era.id}-name`}>
         <header class="tl-pin">
           <div class="tl-pin-head">
@@ -98,7 +101,6 @@ const pad = (n: number) => String(n).padStart(2, "0");
               <span class="tl-y1">{era.from}</span><span class="tl-y2"> — {era.to}</span>
             </p>
           </div>
-          <EraJump eras={eras} current={era.id} primary={i === 0} />
           <p class="tl-era-blurb">{era.blurb}</p>
 
           {/* The visual stage: the icon of the beat being read, until an exhibit takes the slot. */}
@@ -129,6 +131,7 @@ const pad = (n: number) => String(n).padStart(2, "0");
       <div class="tl-coda-body">
         <h2 id="why-engine-title">{WHY_ENGINE.title}</h2>
         <p class="tl-coda-hook">{WHY_ENGINE.hook}</p>
+        {WHY_ENGINE.story.map((line) => <p class="tl-coda-line">{line}</p>)}
         <ul class="tl-domains">
           {WHY_ENGINE.domains.map((domain) => <li>{domain}</li>)}
         </ul>

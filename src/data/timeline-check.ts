@@ -64,5 +64,21 @@ export function timelineProblems(): string[] {
     if (!beats.has(beatId)) problems.push(`EXHIBIT_NO_BEAT ${beatId}`);
   }
 
+  // The voice rules of the copy: commas at most, and never the site's own word "era".
+  const copy: [string, string][] = [
+    ...TIMELINE_PAGE_ERAS.map((era): [string, string] => [era.id, era.blurb]),
+    ...TIMELINE_BEATS.flatMap((beat) =>
+      [beat.title, beat.hook, beat.lesson ?? "", ...beat.story].map((text): [string, string] => [beat.id, text]),
+    ),
+    ...[WHY_ENGINE.title, WHY_ENGINE.hook, ...WHY_ENGINE.story, ...WHY_ENGINE.domains].map((text): [string, string] => [WHY_ENGINE.id, text]),
+    ...WHY_ENGINE.threads.flatMap((thread) =>
+      [thread.name, ...thread.steps.map((step) => step.label)].map((text): [string, string] => [WHY_ENGINE.id, text]),
+    ),
+  ];
+  for (const [where, text] of copy) {
+    if (/[:;—–]| - /.test(text)) problems.push(`COPY_PUNCTUATION ${where}: ${text}`);
+    if (/\beras?\b/i.test(text)) problems.push(`COPY_SAYS_ERA ${where}: ${text}`);
+  }
+
   return problems;
 }

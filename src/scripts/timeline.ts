@@ -3,7 +3,7 @@
  * adds four things:
  *
  *  - the reading position: which beat is being read, shown on the spine, on the
- *    era's pinned dots and on its visual stage;
+ *    era's pinned dots and on its visual stage, and which era, shown on the era jump;
  *  - the era rule that stretches out as an era comes into view;
  *  - the drawer, a native `<dialog>` filled from the story markup each beat already carries;
  *  - the exhibit slots (`src/exhibits/registry.ts`), on the stage and in the drawer.
@@ -121,8 +121,36 @@ function mount() {
     setActive(beat);
   }
 
+  // ------------------------------------------------------------------ era jump
+  const eras = [...root.querySelectorAll<HTMLElement>("[data-tl-era]")];
+  const jump = root.querySelector<HTMLElement>("[data-tl-jump]");
+  const tabs = jump ? [...jump.querySelectorAll<HTMLAnchorElement>('a[href^="#"]')] : [];
+  let litEra: string | null = null;
+
+  /**
+   * Lights the tab of the era under the bar: the last era whose top has reached it.
+   * Above the first era that is the first one; past the last era's end, none.
+   */
+  function lightEra() {
+    if (!jump || !eras.length) return;
+    const edge = jump.getBoundingClientRect().bottom + 1;
+    let id = eras[0].id;
+    for (const era of eras) {
+      const box = era.getBoundingClientRect();
+      if (box.top > edge) break;
+      id = box.bottom > edge ? era.id : "";
+    }
+    if (id === litEra) return;
+    litEra = id;
+    for (const tab of tabs) {
+      if (tab.hash === `#${id}`) tab.setAttribute("aria-current", "location");
+      else tab.removeAttribute("aria-current");
+    }
+  }
+
   /** The last beat whose top has passed the reading line. */
   function readPosition() {
+    lightEra();
     if (!beats.length) return;
     const viewport = window.innerHeight;
     const left = document.documentElement.scrollHeight - viewport - window.scrollY;
@@ -158,7 +186,6 @@ function mount() {
   readPosition();
 
   // ------------------------------------------------------------------ era rule
-  const eras = root.querySelectorAll<HTMLElement>("[data-tl-era]");
   if ("IntersectionObserver" in window) {
     const seen = new IntersectionObserver(
       (entries) => {
