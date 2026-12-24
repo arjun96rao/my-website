@@ -114,19 +114,58 @@ export const BRICK_MOMENT_YEAR: Readonly<Record<string, number>> = {
   "origins/court-sports": 2009.0,
   "origins/pokemon-roms": 2010.0,
   "origins/fusion-cooking": 2012.0,
-  "mit-manipal/cs-networks": 2015.9,
-  "mit-manipal/cryptography-labs": 2017.2,
+  "mit-manipal/networks-crypto": 2015.9,
+  "mit-manipal/vr-glove-hci": 2017.9,
   "covid-transition/dog-training": 2019.5,
   "cerner/hadoop-mapreduce": 2020.3,
-  "covid-transition/emeritus-pgdid": 2021.3,
+  "covid-transition/design-thinking": 2021.3,
   "uc-san-diego/sitewise-3d": 2023.4,
   "uc-san-diego/publicis-genai": 2023.55,
   "uc-san-diego/i4ns-wildfire": 2023.82,
   "uc-san-diego/rady-mba": 2024.3,
-  "ambytech/pov-optics-kit": 2025.2,
-  "ambytech/6-factory-pilots": 2025.8,
-  "ambytech/agentic-workflows": 2026.25,
+  "ambytech/hands-free-kit": 2025.2,
   "ambytech/software-factory": 2026.25,
+};
+
+/**
+ * Which labelled brick opens which story beat on `/timeline/`: brick id → the beat's
+ * anchor id (`<era>-<beat>`). A double-tap on the brick, or Enter while it is pinned,
+ * lands on that beat; a brick without an entry, and every build plate, lands on its
+ * era. Two bricks may share one beat.
+ *
+ * A join only, like `BRICK_MOMENT_YEAR`: plain ids, so the Home bundle never carries
+ * the timeline's copy. The timeline page checks both ends at build time (every brick
+ * exists, every beat exists, every labelled brick is joined) and fails the build otherwise.
+ */
+export const BRICK_BEAT: Readonly<Record<string, string>> = {
+  "origins/bionicle-technic": "origins-bionicle-technic",
+  "origins/beyblades": "origins-beyblades",
+  "origins/court-sports": "origins-court-sports",
+  "origins/pokemon-roms": "origins-pokemon-roms",
+  "origins/fusion-cooking": "origins-fusion-cooking",
+  "mit-manipal/networks-crypto": "mit-manipal-applied-cs",
+  "mit-manipal/vr-glove-hci": "mit-manipal-applied-cs",
+  "mit-manipal/sponsor-sales": "mit-manipal-sponsorships",
+  "mit-manipal/poker-ev": "mit-manipal-poker",
+  "cerner/hadoop-mapreduce": "cerner-hadoop",
+  "cerner/live-prod-ops": "cerner-prod-ops",
+  "cerner/devcon-speaker": "cerner-devcon",
+  "cerner/population-health": "cerner-pop-health",
+  "covid-transition/design-thinking": "covid-transition-design-thinking",
+  "covid-transition/dog-training": "covid-transition-dog-trainer",
+  "uc-san-diego/rady-mba": "uc-san-diego-rady-mba",
+  "uc-san-diego/club-leadership": "uc-san-diego-rady-mba",
+  "uc-san-diego/3d-printing": "uc-san-diego-3d-printing",
+  "uc-san-diego/fluid-ui": "uc-san-diego-fluid-ui",
+  "uc-san-diego/i4ns-wildfire": "uc-san-diego-i4ns",
+  "uc-san-diego/publicis-genai": "uc-san-diego-publicis",
+  "uc-san-diego/sitewise-3d": "uc-san-diego-sitewise",
+  "ambytech/sole-ai-pm": "ambytech-sole-ai-pm",
+  "ambytech/context-layer": "ambytech-context-layer",
+  "ambytech/tenant-platform": "ambytech-tenant-platform",
+  "ambytech/software-factory": "ambytech-software-factory",
+  "ambytech/hands-free-kit": "ambytech-hands-free-kit",
+  "ambytech/ai-native": "ambytech-ai-native",
 };
 
 export interface MomentJoin {

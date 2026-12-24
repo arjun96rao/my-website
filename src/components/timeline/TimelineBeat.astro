@@ -1,0 +1,50 @@
+---
+import BeatIcon from "./BeatIcon.astro";
+import SignalList from "./SignalList.astro";
+import type { TimelineBeat } from "../../data/timeline-beats";
+
+/**
+ * One story beat: a row on the era's spine, not a card. The date, the title, what
+ * happened and what it shows are all in view; the round icon button opens the rest
+ * in the drawer. The story itself is rendered here, hidden, so the drawer only moves
+ * existing markup and the page still tells everything without JavaScript.
+ */
+interface Props {
+  beat: TimelineBeat;
+  eraTitle: string;
+  /** Anchor id → title, for the "connects to" links. */
+  titles: ReadonlyMap<string, string>;
+}
+
+const { beat, eraTitle, titles } = Astro.props;
+const connects = beat.connects ?? [];
+---
+
+<li class:list={["tl-beat", `tl-beat--${beat.weight}`]} id={beat.id} data-beat data-era-id={beat.era} data-era-title={eraTitle}>
+  <span class="tl-dot" aria-hidden="true"></span>
+  <div class="tl-beat-main">
+    {beat.when && (
+      <p class="tl-when">
+        <span class="tl-y1">{beat.when.a}</span>{beat.when.b && <span class="tl-y2"> — {beat.when.b}</span>}
+      </p>
+    )}
+    <h3 class="tl-title">{beat.title}</h3>
+    <p class="tl-hook">{beat.hook}</p>
+    <SignalList skills={beat.skills} traits={beat.traits} lesson={beat.lesson} />
+  </div>
+  <button type="button" class="tl-open" data-tl-open aria-haspopup="dialog" aria-label={`Read more about ${beat.title}`}>
+    <BeatIcon icon={beat.icon} />
+  </button>
+  <div class="tl-story" data-tl-story hidden>
+    <ul class="tl-facts">
+      {beat.story.map((line) => <li>{line}</li>)}
+    </ul>
+    {connects.length > 0 && (
+      <ul class="tl-connects" data-tl-connects>
+        {connects.map((id) => (
+          <li><a href={`#${id}`}>{titles.get(id)}</a></li>
+        ))}
+      </ul>
+    )}
+  </div>
+</li>

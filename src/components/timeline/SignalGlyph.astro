@@ -1,0 +1,13 @@
+---
+import { SIGNAL_GLYPHS } from "../../data/timeline-icons";
+import type { SignalKind } from "../../data/timeline-beats";
+
+/** The small mark in front of a takeaway signal: a stud, a hexagon or a quotation mark. */
+interface Props {
+  kind: SignalKind;
+}
+
+const { kind } = Astro.props;
+---
+
+<svg class="tl-glyph" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false" set:html={SIGNAL_GLYPHS[kind]} />

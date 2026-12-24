@@ -15,10 +15,14 @@
  *    thumb out from under a finger on the rail, and the other way round.
  *
  * A store belongs to one Home shell element. A client-side navigation builds a new
- * shell, hence a new store: no state survives in the module between visits.
+ * shell, hence a new store: no state survives in the module between visits. The one
+ * thing that outlives a shell is the colour theme, which is the visitor's choice for
+ * the whole site: a new store starts from the stored theme and `setTheme` stores it
+ * (`src/lib/theme.ts`), so the timeline page and the next visit wear the same colours.
  */
 import { normToYear, yearToNorm } from "../../data/timeline";
-import { DEFAULT_THEME, THEMES, type ThemeId } from "../lego3d/palettes";
+import { THEMES, type ThemeId } from "../lego3d/palettes";
+import { readSiteTheme, writeSiteTheme } from "../theme";
 import { eraForYear, eraHomeNorm, levelOfEra, momentNearYear } from "./topology";
 
 /** Who is holding a pointer gesture: the rail, the stage, or nobody. */
@@ -87,7 +91,7 @@ export function createHomeStore(): HomeStore {
     nearMoment: -1,
     norm: 0,
     exploded: false,
-    theme: DEFAULT_THEME,
+    theme: readSiteTheme(),
     autoRotate: true,
     driver: "none",
   };
@@ -212,7 +216,9 @@ export function createHomeStore(): HomeStore {
       commit({ phase });
     },
     setTheme(theme) {
-      if (Object.prototype.hasOwnProperty.call(THEMES, theme)) commit({ theme });
+      if (!Object.prototype.hasOwnProperty.call(THEMES, theme)) return;
+      writeSiteTheme(theme);
+      commit({ theme });
     },
     setAutoRotate(on) {
       commit({ autoRotate: on });

@@ -73,7 +73,7 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
         { x: 10, z: 2, w: 2, d: 2 },
         { x: 10, z: 4, w: 2, d: 4, title: "Pokémon ROMs", faces: ["+x"] },
         // Front row
-        { x: 0, z: 8, w: 4, d: 2, title: "LEGO & Technic", faces: ["+z"] },
+        { x: 0, z: 8, w: 4, d: 2, title: "Bionicle & Technic", faces: ["+z"] },
         { x: 4, z: 8, w: 2, d: 2 },
         { x: 6, z: 8, w: 4, d: 2, title: "Beyblades", faces: ["+z"] },
         { x: 10, z: 8, w: 2, d: 2 },
@@ -98,9 +98,9 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
       [
         // Labels on the front and the back only: Cerner's plate overhangs both sides,
         // and its name would sit across a title there.
-        { x: 0, z: 4, w: 6, d: 2, title: "CS & Networks", faces: ["+z"] },
-        { x: 6, z: 4, w: 2, d: 2 },
-        { x: 0, z: 0, w: 4, d: 2, title: "Cryptography & Labs", faces: ["-z"] },
+        { x: 0, z: 4, w: 6, d: 2, title: "Networks & Crypto", faces: ["+z"] },
+        { x: 6, z: 4, w: 2, d: 2, title: "Sponsor Sales", faces: ["+z"] },
+        { x: 0, z: 0, w: 4, d: 2, title: "VR-Glove HCI", faces: ["-z"] },
         { x: 4, z: 0, w: 4, d: 2, title: "Poker & EV", faces: ["-z"] },
         { x: 0, z: 2, w: 2, d: 2 },
         { x: 2, z: 2, w: 4, d: 2 },
@@ -120,10 +120,10 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
       [
         // The Hadoop rewrite is the era's biggest brick. Nothing is labelled on the
         // back (-z) side: that is the seam against the COVID transition.
-        { x: 0, z: 0, w: 2, d: 4, title: "Hospital Analytics", faces: ["-x"] },
+        { x: 0, z: 0, w: 2, d: 4, title: "Live Prod Ops", faces: ["-x"] },
         { x: 2, z: 2, w: 6, d: 2, title: "Hadoop MapReduce", faces: ["+z"] },
         { x: 8, z: 2, w: 2, d: 2, title: "Population Health", faces: ["+z", "+x"] },
-        { x: 8, z: 0, w: 2, d: 2, title: "Cerner Internship", faces: ["+x"] },
+        { x: 8, z: 0, w: 2, d: 2, title: "DevCon Speaker", faces: ["+x"] },
         { x: 2, z: 0, w: 4, d: 2 },
         { x: 6, z: 0, w: 2, d: 2 },
       ],
@@ -141,7 +141,7 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
     plateFaces: ["-z"],
     layers: [
       [
-        { x: 0, z: 0, w: 4, d: 2, title: "Emeritus PGDID", faces: ["-z"] },
+        { x: 0, z: 0, w: 4, d: 2, title: "Design Thinking", faces: ["-z"] },
         { x: 4, z: 0, w: 2, d: 2, title: "Dog Training", faces: ["-z"] },
       ],
     ],
@@ -159,15 +159,16 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
         { x: 0, z: 2, w: 2, d: 2, title: "Publicis GenAI", faces: ["+z"] },
         { x: 2, z: 2, w: 4, d: 2, title: "Sitewise 3D", faces: ["+z"] },
         { x: 0, z: 0, w: 2, d: 2, title: "i4NS Wildfire", faces: ["-z"] },
-        { x: 2, z: 0, w: 4, d: 2 },
+        { x: 2, z: 0, w: 4, d: 2, title: "Fluid UI", faces: ["-z"] },
       ],
       [
         // Both end bricks run front to back, bridging the long seam of the layer below.
-        // RSA Club is labelled on its front end: the next era's plate overhangs the sides.
+        // 3D Printing is labelled on its front end: the next era's plate overhangs the sides.
+        // It is the top brick under AmbyTech, the era that thread carries on into.
         { x: 0, z: 0, w: 1, d: 4 },
         { x: 1, z: 2, w: 3, d: 2, title: "Rady MBA", faces: ["+z"] },
-        { x: 4, z: 0, w: 2, d: 4, title: "RSA Club", faces: ["+z"] },
-        { x: 1, z: 0, w: 3, d: 2, title: "Tech & Bio Clubs", faces: ["-z"] },
+        { x: 4, z: 0, w: 2, d: 4, title: "3D Printing", faces: ["+z"] },
+        { x: 1, z: 0, w: 3, d: 2, title: "Club Leadership", faces: ["-z"] },
       ],
     ],
   },
@@ -180,17 +181,19 @@ export const ERA_BLUEPRINTS: readonly EraBlueprint[] = [
     plateFaces: ["+z", "+x", "-z", "-x"],
     layers: [
       [
-        { x: 0, z: 2, w: 4, d: 2, title: "POV Optics Kit", faces: ["+z"] },
-        { x: 4, z: 2, w: 4, d: 2, title: "6 Factory Pilots", faces: ["+z"] },
+        // The platform work faces the visitor; the hands-free kit is one story among
+        // several and sits on the back.
+        { x: 0, z: 2, w: 4, d: 2, title: "Context Layer", faces: ["+z"] },
+        { x: 4, z: 2, w: 4, d: 2, title: "Tenant Platform", faces: ["+z"] },
         { x: 0, z: 0, w: 2, d: 2 },
-        { x: 2, z: 0, w: 4, d: 2 },
+        { x: 2, z: 0, w: 4, d: 2, title: "Hands-Free Kit", faces: ["-z"] },
         { x: 6, z: 0, w: 2, d: 2, title: "AI Native", faces: ["+x"] },
       ],
       [
         // A 1×4 at each end bridges the long seam of the layer below; no joint of this
         // layer sits over a joint of that one.
         { x: 0, z: 0, w: 1, d: 4 },
-        { x: 1, z: 2, w: 4, d: 2, title: "Agentic Workflows", faces: ["+z"] },
+        { x: 1, z: 2, w: 4, d: 2, title: "Sole AI PM", faces: ["+z"] },
         { x: 5, z: 2, w: 2, d: 2, title: "Software Factory", faces: ["+z"] },
         { x: 7, z: 0, w: 1, d: 4 },
         { x: 1, z: 0, w: 3, d: 2 },

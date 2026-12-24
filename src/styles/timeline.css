@@ -1,0 +1,1006 @@
+/*
+ * The timeline page (`src/pages/timeline.astro`). One stylesheet for the page and its
+ * components, every rule under `.tl`, tokens from `globals.css`.
+ *
+ * Colour rule: an era's hue (`--era`, `--era-bright`, `--era-glow`, `--era-rest`, set
+ * per theme by the page) lights only the spine, the era's name and rule, the active
+ * dot and the drawer's accent. Body copy stays in `--text` and `--muted`. The three
+ * signal kinds differ by glyph and type, never by colour.
+ */
+
+.tl {
+    /* Height of the era jump, pinned under the title bar (everything below clears it). */
+    --tl-jump-h: 2.5rem;
+    /* Height of the pinned era bar on narrow screens (anchors clear it too). */
+    --tl-pin-h: 2.25rem;
+    /* Fallback hue for anything outside an era. */
+    --era: var(--orange);
+    --era-bright: var(--orange-bright);
+    --era-glow: color-mix(in srgb, var(--orange) 55%, transparent);
+    --era-rest: color-mix(in srgb, var(--orange) 45%, transparent);
+
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 0 1.25rem 4rem;
+}
+
+.tl-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+}
+
+.tl a {
+    color: inherit;
+    text-decoration: none;
+}
+
+/* ------------------------------------------------------------------ intro */
+
+/* Just the title: the first era starts right under it. */
+.tl-intro {
+    padding: clamp(1.5rem, 5vw, 3.25rem) 0 clamp(1rem, 3vw, 2rem);
+}
+
+.tl-intro h1 {
+    font-size: clamp(2rem, 6vw, 3.5rem);
+    line-height: 1.1;
+}
+
+/* ---------------------------------------------------------------- signals */
+
+.tl-signals {
+    display: flex;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem 1.15rem;
+    margin-top: 0.9rem;
+}
+
+.tl-sig {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    color: var(--text);
+    line-height: 1.35;
+}
+
+.tl-glyph {
+    flex: none;
+    color: var(--muted);
+}
+
+/* Skill: a noun in tracked capitals. */
+.tl-sig--skill {
+    font-size: 0.71875rem;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+/* Trait: an adjective in sentence case. */
+.tl-sig--trait {
+    font-size: 0.9rem;
+    font-weight: 500;
+}
+
+/* Lesson: one sentence in italics, on a line of its own. */
+.tl-sig--lesson {
+    font-size: 0.95rem;
+    font-style: italic;
+    font-weight: 400;
+}
+
+.tl-signals .tl-sig--lesson {
+    flex-basis: 100%;
+    align-items: flex-start;
+}
+
+.tl-signals .tl-sig--lesson .tl-glyph {
+    margin-top: 0.32em;
+}
+
+/* -------------------------------------------------------------------- era */
+
+.tl-era {
+    position: relative;
+    padding: clamp(1.25rem, 4vw, 3rem) 0 clamp(1.75rem, 5vw, 3.5rem);
+    scroll-margin-top: calc(var(--bar-h) + var(--tl-jump-h));
+}
+
+/* The era's rule. With the script on, it stretches out as the era comes into view. */
+.tl-era::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, var(--era-bright), var(--era) 30%, color-mix(in srgb, var(--era) 12%, transparent));
+    transform-origin: left center;
+}
+
+/* The first era starts right under the era jump, whose own rules already draw the line. */
+.tl-era:first-of-type::before {
+    display: none;
+}
+
+.tl[data-js] .tl-era::before {
+    transform: scaleX(0);
+    transition: transform 900ms cubic-bezier(0.2, 0.75, 0.2, 1);
+}
+
+.tl[data-js] .tl-era.is-in::before {
+    transform: scaleX(1);
+}
+
+.tl-y1 {
+    color: var(--era-bright);
+}
+
+.tl-y2 {
+    color: var(--muted);
+}
+
+/* One line in the pinned bar, whatever the era's name: the bar's height is what anchors clear. */
+.tl-era-name {
+    overflow: hidden;
+    font-size: clamp(0.6875rem, 3.1vw, 0.875rem);
+    line-height: 1.2;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--era-bright);
+}
+
+.tl-era-range {
+    margin: 0;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+}
+
+.tl-era-blurb {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.9375rem;
+    line-height: 1.5;
+}
+
+/*
+ * The era jump: one bar for the whole page, pinned under the title bar, with the six
+ * eras as tabs in page order. A tab is a word on a rule of its own era's hue, tall
+ * enough for a thumb. The script lights the tab of the era being read.
+ */
+.tl-jump {
+    position: sticky;
+    top: var(--bar-h);
+    z-index: 5;
+    display: flex;
+    gap: 2px;
+    box-sizing: border-box;
+    height: var(--tl-jump-h);
+    margin: 0 -1.25rem;
+    padding: 0 1.25rem;
+    background: color-mix(in srgb, var(--navy) 92%, transparent);
+    -webkit-backdrop-filter: blur(12px) saturate(1.2);
+    backdrop-filter: blur(12px) saturate(1.2);
+}
+
+.tl-jump a {
+    position: relative;
+    flex: 1 1 auto;
+    display: grid;
+    place-items: center;
+    padding: 0 0.1rem 3px;
+    border-radius: 6px 6px 0 0;
+    font-size: clamp(0.625rem, 2.9vw, 0.75rem);
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    color: var(--muted);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: color 160ms ease, background-color 160ms ease;
+}
+
+.tl-jump a::after {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--era-rest);
+    transition: background-color 160ms ease, box-shadow 160ms ease;
+}
+
+.tl-jump a:focus-visible {
+    background: color-mix(in srgb, var(--era) 12%, transparent);
+    color: var(--text);
+}
+
+.tl-jump a:focus-visible::after {
+    background: var(--era);
+}
+
+/* Only where a pointer can hover: on a touch screen a tapped tab would stay tinted. */
+@media (hover: hover) {
+    .tl-jump a:hover {
+        background: color-mix(in srgb, var(--era) 12%, transparent);
+        color: var(--text);
+    }
+
+    .tl-jump a:hover::after {
+        background: var(--era);
+    }
+}
+
+.tl-jump a:focus-visible {
+    outline: 2px solid var(--era-bright);
+    outline-offset: -2px;
+}
+
+/* A press answers at once, also where there is no hover. */
+.tl-jump a:active {
+    background: color-mix(in srgb, var(--era) 24%, transparent);
+    color: var(--text);
+}
+
+.tl-jump a[aria-current] {
+    color: var(--era-bright);
+}
+
+.tl-jump a[aria-current]::after {
+    background: var(--era-bright);
+    box-shadow: 0 0 10px var(--era-glow);
+}
+
+/* Narrow screens: the era's name and dates are a bar pinned under the era jump. */
+.tl-pin {
+    position: sticky;
+    top: calc(var(--bar-h) + var(--tl-jump-h));
+    z-index: 4;
+    display: grid;
+    align-content: center;
+    box-sizing: border-box;
+    min-height: var(--tl-pin-h);
+    margin: 0 -1.25rem;
+    padding: 0.25rem 1.25rem;
+    border-bottom: 1px solid var(--line);
+    background: color-mix(in srgb, var(--navy) 90%, transparent);
+    -webkit-backdrop-filter: blur(12px) saturate(1.2);
+    backdrop-filter: blur(12px) saturate(1.2);
+}
+
+.tl-pin-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    column-gap: 0.6rem;
+}
+
+.tl-pin .tl-era-blurb,
+.tl-slot,
+.tl-dots {
+    display: none;
+}
+
+.tl-era-blurb--flow {
+    margin: 1.1rem 0 0.35rem;
+}
+
+/* ------------------------------------------------------------------ beats */
+
+.tl-beats {
+    position: relative;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+/* The spine. */
+.tl-beats::before {
+    content: "";
+    position: absolute;
+    top: 1.9rem;
+    bottom: 1.5rem;
+    left: 4px;
+    width: 2px;
+    border-radius: 2px;
+    background: linear-gradient(var(--era), var(--era-rest));
+    opacity: 0.7;
+}
+
+.tl-beat {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 1rem;
+    align-items: start;
+    padding: 1.35rem 0 1.35rem 1.75rem;
+    border-bottom: 1px solid var(--line);
+    scroll-margin-top: calc(var(--bar-h) + var(--tl-jump-h) + var(--tl-pin-h) + 0.5rem);
+}
+
+.tl-beat:last-child {
+    border-bottom: 0;
+}
+
+.tl-beat--lead {
+    padding-top: 1.75rem;
+    padding-bottom: 1.75rem;
+}
+
+.tl-dot {
+    position: absolute;
+    top: 1.7rem;
+    left: 0;
+    width: 10px;
+    height: 10px;
+    border: 2px solid var(--era);
+    border-radius: 50%;
+    background: var(--navy);
+    transition: background-color 240ms ease, box-shadow 240ms ease, transform 240ms ease;
+}
+
+.tl-beat--lead .tl-dot {
+    top: 2.1rem;
+}
+
+.tl-beat[data-active] .tl-dot {
+    background: var(--era-bright);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--era) 24%, transparent), 0 0 14px var(--era-glow);
+    transform: scale(1.1);
+}
+
+.tl-when {
+    margin: 0 0 0.3rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+}
+
+.tl-title {
+    margin: 0;
+    font-family: var(--font-body);
+    font-size: 1.0625rem;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--text);
+}
+
+.tl-beat--lead .tl-title {
+    font-size: clamp(1.3rem, 2.7vw, 1.75rem);
+    font-weight: 700;
+    line-height: 1.18;
+    letter-spacing: -0.012em;
+}
+
+.tl-hook {
+    margin: 0.4rem 0 0;
+    max-width: 62ch;
+    font-size: 0.9375rem;
+    line-height: 1.55;
+    color: var(--muted);
+}
+
+.tl-beat--lead .tl-hook {
+    margin-top: 0.6rem;
+    font-size: 1rem;
+    line-height: 1.6;
+    color: color-mix(in srgb, var(--text) 86%, var(--muted));
+}
+
+/* The deep-dive button: a quiet circle around the beat's own icon. */
+.tl-open {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    transition: color 180ms ease, border-color 180ms ease, background-color 180ms ease;
+}
+
+.tl-open svg {
+    width: 22px;
+    height: 22px;
+    transition: transform 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.tl-beat[data-active] .tl-open {
+    border-color: color-mix(in srgb, var(--era) 55%, var(--line));
+    color: var(--text);
+}
+
+.tl-open:hover,
+.tl-open:focus-visible {
+    border-color: var(--era);
+    background: color-mix(in srgb, var(--era) 12%, transparent);
+    color: var(--era-bright);
+}
+
+.tl-open:hover svg,
+.tl-open:focus-visible svg {
+    transform: rotate(-10deg) scale(1.08);
+}
+
+/* A beat a link has just landed on: one soft wash of the era's hue. */
+@keyframes tl-arrive {
+    from {
+        background-color: color-mix(in srgb, var(--era) 18%, transparent);
+    }
+    to {
+        background-color: transparent;
+    }
+}
+
+.tl-beat.is-arrived,
+.tl-coda.is-arrived {
+    animation: tl-arrive 1.8s ease-out 1;
+}
+
+/* The story, when it opens in place (no script, or no <dialog>). */
+.tl-story {
+    grid-column: 1 / -1;
+    margin-top: 1rem;
+}
+
+/* Without the script the stories simply stand open, and there is nothing to press. */
+.tl:not([data-js]) .tl-story[hidden] {
+    display: block;
+}
+
+.tl:not([data-js]) .tl-open {
+    display: none;
+}
+
+.tl-facts,
+.tl-connects {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.tl-facts li {
+    padding: 0.7rem 0;
+    border-top: 1px solid var(--line);
+    line-height: 1.55;
+}
+
+.tl-facts li:first-child {
+    border-top: 0;
+    padding-top: 0;
+}
+
+.tl-connects {
+    display: grid;
+    gap: 0.15rem;
+    margin-top: 0.75rem;
+}
+
+.tl-connects a {
+    display: inline-flex;
+    gap: 0.5rem;
+    padding: 0.3rem 0;
+    font-weight: 500;
+    color: var(--text);
+}
+
+.tl-connects a::before {
+    content: "\2192";
+    color: var(--muted);
+}
+
+.tl-connects a:hover,
+.tl-connects a:focus-visible {
+    color: var(--orange-bright);
+}
+
+/* ------------------------------------------------------------------- coda */
+
+.tl-coda {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 1.25rem;
+    padding: clamp(2rem, 5vw, 3.5rem) 0 1rem;
+    border-top: 1px solid color-mix(in srgb, var(--orange) 60%, var(--line));
+    scroll-margin-top: calc(var(--bar-h) + var(--tl-jump-h) + 0.5rem);
+}
+
+.tl-coda-mark {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 1px solid color-mix(in srgb, var(--orange) 60%, var(--line));
+    border-radius: 50%;
+    color: var(--orange-bright);
+}
+
+.tl-coda h2 {
+    font-size: clamp(1.1rem, 3.4vw, 1.5rem);
+    line-height: 1.25;
+}
+
+.tl-coda-line {
+    margin: 0.75rem 0 0;
+    max-width: 62ch;
+    font-size: 1rem;
+    line-height: 1.6;
+    color: var(--muted);
+}
+
+.tl-coda-hook {
+    margin: 0.6rem 0 0;
+    max-width: 58ch;
+    color: color-mix(in srgb, var(--text) 86%, var(--muted));
+}
+
+.tl-domains {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem 0;
+    margin: 1rem 0 0;
+    padding: 0;
+    list-style: none;
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+.tl-domains li:not(:last-child)::after {
+    content: "\00B7";
+    margin: 0 0.6rem;
+    color: var(--line);
+}
+
+.tl-threads {
+    display: grid;
+    gap: 1.25rem;
+    margin-top: 1.75rem;
+}
+
+.tl-thread h3 {
+    margin: 0 0 0.4rem;
+    font-size: 0.71875rem;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.tl-thread ol {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-weight: 500;
+}
+
+.tl-thread li:not(:last-child)::after {
+    content: "\2192";
+    margin: 0 0.6rem;
+    color: var(--muted);
+}
+
+.tl-thread a {
+    border-bottom: 1px solid var(--line);
+    transition: color 160ms ease, border-color 160ms ease;
+}
+
+.tl-thread a:hover,
+.tl-thread a:focus-visible {
+    color: var(--orange-bright);
+    border-bottom-color: var(--orange-bright);
+}
+
+.tl-thread span {
+    color: var(--muted);
+}
+
+.tl-foot {
+    margin: 3rem 0 0;
+}
+
+.tl-foot a {
+    color: var(--orange-bright);
+    font-size: 0.9rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+}
+
+.tl-foot a:hover {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+}
+
+/* ----------------------------------------------------------------- drawer */
+
+/* The page behind an open drawer stays where it is. */
+html:has(.tl-drawer[open]) {
+    overflow: hidden;
+}
+
+/* The dialog is the whole viewport, so a click beside the panel lands on it and closes. */
+.tl-drawer {
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    overflow: hidden;
+}
+
+.tl-drawer::backdrop {
+    background: rgba(3, 9, 20, 0.66);
+}
+
+.tl-drawer-panel {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    max-height: 88vh;
+    max-height: 88dvh;
+    border-top: 2px solid var(--era);
+    border-radius: 18px 18px 0 0;
+    background: color-mix(in srgb, var(--graphite) 34%, var(--navy));
+    box-shadow: 0 -18px 48px rgba(3, 9, 20, 0.55);
+}
+
+@keyframes tl-sheet-in {
+    from {
+        opacity: 0;
+        transform: translateY(28px);
+    }
+}
+
+@keyframes tl-panel-in {
+    from {
+        opacity: 0;
+        transform: translateX(28px);
+    }
+}
+
+.tl-drawer[open] .tl-drawer-panel {
+    animation: tl-sheet-in 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.tl-drawer-head {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 0.9rem;
+    padding: 1.25rem 1.25rem 1rem;
+    border-bottom: 1px solid var(--line);
+}
+
+.tl-drawer-icon {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 1px solid color-mix(in srgb, var(--era) 60%, var(--line));
+    border-radius: 50%;
+    color: var(--era-bright);
+}
+
+.tl-drawer-era {
+    margin: 0 0 0.3rem;
+    font-family: var(--font-display);
+    font-size: 0.625rem;
+    letter-spacing: 0.14em;
+    color: var(--era-bright);
+}
+
+.tl-drawer-heading h2 {
+    font-family: var(--font-body);
+    font-size: clamp(1.2rem, 4.5vw, 1.45rem);
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+}
+
+.tl-drawer-heading .tl-when {
+    margin: 0.45rem 0 0;
+}
+
+.tl-drawer-close {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+}
+
+.tl-drawer-close:hover,
+.tl-drawer-close:focus-visible {
+    color: var(--text);
+    background: color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+.tl-drawer-body {
+    display: grid;
+    gap: 1.5rem;
+    padding: 1.25rem 1.25rem 2rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.tl-drawer-hook {
+    margin: 0;
+    font-size: 1.0625rem;
+    line-height: 1.55;
+}
+
+/* The drawer's exhibit slot: 16 : 10, and only there when an exhibit is. */
+.tl-drawer-exhibit {
+    aspect-ratio: 16 / 10;
+    border-radius: var(--radius);
+    background: radial-gradient(70% 70% at 50% 45%, color-mix(in srgb, var(--era) 14%, transparent), transparent 72%);
+}
+
+.tl-drawer-body h3 {
+    margin: 0 0 0.75rem;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.tl-drawer-body .tl-signals {
+    margin-top: 0;
+    gap: 0.6rem 1.25rem;
+}
+
+.tl-drawer-body .tl-connects {
+    margin-top: 0;
+}
+
+.tl-drawer-body [hidden] {
+    display: none;
+}
+
+/* ------------------------------------------------------------ wide screens */
+
+@media (min-width: 900px) {
+    .tl {
+        --tl-jump-h: 2.75rem;
+    }
+
+    .tl-jump a {
+        font-size: 0.8125rem;
+    }
+
+    .tl-era {
+        display: grid;
+        grid-template-columns: minmax(15rem, 20rem) minmax(0, 1fr);
+        column-gap: clamp(2.5rem, 6vw, 5rem);
+        align-items: start;
+    }
+
+    /* The pinned stage: the era's context, held beside its beats. */
+    .tl-pin {
+        top: calc(var(--bar-h) + var(--tl-jump-h) + 1.5rem);
+        z-index: auto;
+        gap: 0;
+        min-height: 0;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        background: none;
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+
+    .tl-pin-head {
+        grid-template-columns: minmax(0, 1fr);
+        row-gap: 0.5rem;
+    }
+
+    .tl-era-blurb--flow {
+        display: none;
+    }
+
+    .tl-pin .tl-era-blurb {
+        display: block;
+        margin-top: 0.75rem;
+    }
+
+    .tl-era-range {
+        font-size: 0.8125rem;
+        letter-spacing: 0.12em;
+    }
+
+    .tl-era-name {
+        overflow: visible;
+        font-size: clamp(1.25rem, 2.1vw, 1.625rem);
+        letter-spacing: 0.04em;
+        white-space: normal;
+    }
+
+    .tl-slot {
+        position: relative;
+        display: block;
+        aspect-ratio: 4 / 3;
+        margin-top: 1.5rem;
+        border-radius: var(--radius);
+        background: radial-gradient(62% 62% at 50% 46%, color-mix(in srgb, var(--era) 15%, transparent), transparent 72%);
+    }
+
+    /* Two hairline brackets frame the stage without boxing it in. */
+    .tl-slot::before,
+    .tl-slot::after {
+        content: "";
+        position: absolute;
+        width: 16px;
+        height: 16px;
+        border: 0 solid color-mix(in srgb, var(--era) 55%, var(--line));
+    }
+
+    .tl-slot::before {
+        top: 0;
+        left: 0;
+        border-top-width: 1px;
+        border-left-width: 1px;
+    }
+
+    .tl-slot::after {
+        right: 0;
+        bottom: 0;
+        border-right-width: 1px;
+        border-bottom-width: 1px;
+    }
+
+    .tl-slot-icon {
+        position: absolute;
+        inset: 0;
+        width: 36%;
+        height: auto;
+        margin: auto;
+        color: var(--era-bright);
+        stroke-width: 0.9;
+        opacity: 0;
+        transform: scale(0.9) rotate(-6deg);
+        transition: opacity 320ms ease, transform 520ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+
+    .tl-slot-icon[data-on] {
+        opacity: 1;
+        transform: none;
+    }
+
+    .tl-slot-host {
+        position: absolute;
+        inset: 0;
+    }
+
+    .tl-slot-host[hidden] {
+        display: none;
+    }
+
+    /* An exhibit has the stage: the icons and the counter step aside. */
+    .tl-slot[data-exhibit] .tl-slot-icon,
+    .tl-slot[data-exhibit] .tl-slot-count {
+        opacity: 0;
+    }
+
+    .tl-slot-count {
+        position: absolute;
+        right: 0.75rem;
+        top: 0.6rem;
+        margin: 0;
+        font-size: 0.6875rem;
+        font-weight: 600;
+        letter-spacing: 0.14em;
+        color: var(--muted);
+    }
+
+    .tl-slot-count span {
+        color: var(--era-bright);
+    }
+
+    .tl-dots {
+        display: flex;
+        gap: 6px;
+        margin-top: 1.1rem;
+    }
+
+    .tl-dots span {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--line);
+        transition: background-color 240ms ease, box-shadow 240ms ease;
+    }
+
+    .tl-dots span[data-on] {
+        background: var(--era-bright);
+        box-shadow: 0 0 8px var(--era-glow);
+    }
+
+    .tl-beat {
+        scroll-margin-top: calc(var(--bar-h) + var(--tl-jump-h) + 1.25rem);
+    }
+
+    .tl-beats::before {
+        top: 2.3rem;
+    }
+
+    /* The drawer slides in from the right, full height. */
+    .tl-drawer-panel {
+        top: 0;
+        left: auto;
+        width: min(34rem, 46vw);
+        max-height: none;
+        border-top: 0;
+        border-left: 2px solid var(--era);
+        border-radius: 0;
+        box-shadow: -18px 0 48px rgba(3, 9, 20, 0.55);
+    }
+
+    .tl-drawer[open] .tl-drawer-panel {
+        animation-name: tl-panel-in;
+    }
+
+    .tl-drawer-head {
+        padding: 1.75rem 1.75rem 1.25rem;
+    }
+
+    .tl-drawer-body {
+        padding: 1.5rem 1.75rem 2.5rem;
+    }
+}
+
+/* A short wide window: the stage gives its room to the era's name and blurb. */
+@media (min-width: 900px) and (max-height: 640px) {
+    .tl-slot {
+        display: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tl *,
+    .tl *::before,
+    .tl *::after {
+        transition: none !important;
+        animation: none !important;
+    }
+
+    .tl[data-js] .tl-era::before {
+        transform: none;
+    }
+}

@@ -1,0 +1,21 @@
+---
+/**
+ * The era jump: one bar for the whole page, pinned under the title bar, with the six
+ * eras as tabs in page order, so the tab to the right is the era further down. Each
+ * tab is a plain link to its era and rests on a rule of that era's hue.
+ *
+ * `src/scripts/timeline.ts` lights the tab of the era being read as the page scrolls.
+ * Without it the bar is still six working links, with none lit.
+ */
+interface Props {
+  eras: readonly { readonly id: string; readonly short: string }[];
+}
+
+const { eras } = Astro.props;
+---
+
+<nav class="tl-jump" aria-label="Timeline sections" data-tl-jump>
+  {eras.map((era) => (
+    <a href={`#${era.id}`} data-era={era.id}>{era.short}</a>
+  ))}
+</nav>
