@@ -64,11 +64,6 @@ const firstColors = initialPalette[firstEra.id];
           <p class="tl-kicker">2026 &rarr; 2004 &middot; The Story So Far</p>
           <h1>Timeline</h1>
         </div>
-
-        <div class="tl-theme-seg" role="group" aria-label="Color theme">
-          <button type="button" data-tl-theme="tokyo" aria-pressed={DEFAULT_THEME === "tokyo"}>Tokyo</button>
-          <button type="button" data-tl-theme="reef" aria-pressed={DEFAULT_THEME === "reef"}>Reef</button>
-        </div>
       </div>
 
       {/* Interactive "Why?" Engine Throughline Lens */}
@@ -99,7 +94,6 @@ const firstColors = initialPalette[firstEra.id];
             aria-pressed="false"
             title={SIGNAL_META[kind].hint}
           >
-            <span class="sig-dot" aria-hidden="true"></span>
             {SIGNAL_META[kind].label}
           </button>
         ))}
@@ -140,7 +134,6 @@ const firstColors = initialPalette[firstEra.id];
                   aria-pressed="false"
                   title={`${SIGNAL_META[kind].label}: ${SIGNAL_META[kind].hint}`}
                 >
-                  <span class="sig-dot" aria-hidden="true"></span>
                   {SIGNAL_META[kind].label}
                 </button>
               ))}
@@ -220,8 +213,7 @@ const firstColors = initialPalette[firstEra.id];
                       <ul class="beat-signals" aria-label="Takeaway signals">
                         {beat.signals.map((sig) => (
                           <li class={`sig-chip sig-chip--${sig.kind}`} data-sig-kind={sig.kind}>
-                            <span class="sig-dot" aria-hidden="true"></span>
-                            <span>{sig.text}</span>
+                            {sig.text}
                           </li>
                         ))}
                       </ul>
@@ -330,40 +322,6 @@ const firstColors = initialPalette[firstEra.id];
     font-size: clamp(1.9rem, 4.4vw, 2.85rem);
     line-height: 1.08;
     letter-spacing: 0.03em;
-  }
-
-  .tl-theme-seg {
-    display: inline-grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 2px;
-    padding: 3px;
-    border: 1px solid var(--line);
-    border-radius: calc(var(--radius) - 2px);
-    background: rgba(28, 43, 64, 0.45);
-  }
-
-  .tl-theme-seg button {
-    border: 0;
-    padding: 0.32rem 0.7rem;
-    border-radius: calc(var(--radius) - 5px);
-    background: transparent;
-    color: var(--muted);
-    font: inherit;
-    font-size: 0.72rem;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    cursor: pointer;
-    transition: color 150ms ease, background-color 150ms ease;
-  }
-
-  .tl-theme-seg button:hover {
-    color: var(--text);
-  }
-
-  .tl-theme-seg button[aria-pressed="true"] {
-    color: var(--text);
-    background: rgba(232, 238, 246, 0.13);
   }
 
   /* "Why?" Engine Throughline Lens */
@@ -541,8 +499,7 @@ const firstColors = initialPalette[firstEra.id];
     appearance: none;
     display: inline-flex;
     align-items: center;
-    gap: 0.38rem;
-    padding: 0.24rem 0.56rem;
+    padding: 0.24rem 0.62rem;
     border-radius: 6px;
     border: 1px solid var(--sig-bd);
     background: var(--sig-bg);
@@ -563,45 +520,26 @@ const firstColors = initialPalette[firstEra.id];
     box-shadow: inset 0 0 0 1px var(--sig-fg);
   }
 
-  .sig-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--sig-dot);
-    flex: none;
-  }
-
-  /* 4 Calm, Subtle Tinted Semantic Signal Classes (zero rainbow clutter) */
+  /* 3 Maximally Distinct Calm Tints (Ice Blue · Warm Amber · Fresh Emerald) */
   .sig-key--skill,
   .sig-chip--skill {
-    --sig-bg: rgba(96, 174, 240, 0.09);
-    --sig-bd: rgba(96, 174, 240, 0.28);
-    --sig-fg: #bddcf8;
-    --sig-dot: #6ebcf5;
+    --sig-bg: rgba(72, 188, 245, 0.1);
+    --sig-bd: rgba(72, 188, 245, 0.34);
+    --sig-fg: #b8e6ff;
   }
 
   .sig-key--behavior,
   .sig-chip--behavior {
-    --sig-bg: rgba(242, 136, 82, 0.09);
-    --sig-bd: rgba(242, 136, 82, 0.28);
-    --sig-fg: #f3cbb2;
-    --sig-dot: #f29a68;
+    --sig-bg: rgba(244, 152, 74, 0.11);
+    --sig-bd: rgba(244, 152, 74, 0.36);
+    --sig-fg: #fbd5b0;
   }
 
   .sig-key--learning,
   .sig-chip--learning {
-    --sig-bg: rgba(168, 138, 248, 0.1);
-    --sig-bd: rgba(168, 138, 248, 0.3);
-    --sig-fg: #d6c8fb;
-    --sig-dot: #b49af8;
-  }
-
-  .sig-key--trait,
-  .sig-chip--trait {
-    --sig-bg: rgba(88, 214, 178, 0.09);
-    --sig-bd: rgba(88, 214, 178, 0.28);
-    --sig-fg: #bcebd9;
-    --sig-dot: #66d9b6;
+    --sig-bg: rgba(68, 214, 158, 0.1);
+    --sig-bd: rgba(68, 214, 158, 0.34);
+    --sig-fg: #b4f2d8;
   }
 
   /* ------------------------------------------------------------ Right Editorial Flow (Zero Cards!) */
@@ -861,8 +799,7 @@ const firstColors = initialPalette[firstEra.id];
   /* Soft-highlight lens for Takeaway Signal Filter */
   .tl-page[data-signal-filter="skill"] .sig-chip:not([data-sig-kind="skill"]),
   .tl-page[data-signal-filter="behavior"] .sig-chip:not([data-sig-kind="behavior"]),
-  .tl-page[data-signal-filter="learning"] .sig-chip:not([data-sig-kind="learning"]),
-  .tl-page[data-signal-filter="trait"] .sig-chip:not([data-sig-kind="trait"]) {
+  .tl-page[data-signal-filter="learning"] .sig-chip:not([data-sig-kind="learning"]) {
     opacity: 0.28;
   }
 

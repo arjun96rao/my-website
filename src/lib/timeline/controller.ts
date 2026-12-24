@@ -81,11 +81,10 @@ export function initTimelinePage(): void {
   const mobileStageWrap = root.querySelector<HTMLElement>("[data-mobile-stage-wrap]");
   const mobileStageViewport = root.querySelector<HTMLElement>("[data-mobile-stage-viewport]");
 
-  // Lenses & theme toggles
+  // Lenses
   const signalFilterBtns = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-signal-filter]"));
   const throughlineBtns = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-throughline-btn]"));
   const throughlineSummary = root.querySelector<HTMLElement>("[data-throughline-summary]");
-  const themeButtons = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-tl-theme]"));
 
   // Drawer
   const drawerBackdrop = root.querySelector<HTMLElement>("[data-drawer-backdrop]");
@@ -196,10 +195,6 @@ export function initTimelinePage(): void {
     saveTheme(next);
     palette = scrubberThemeColors(next);
     root.dataset.theme = next;
-
-    for (const btn of themeButtons) {
-      btn.setAttribute("aria-pressed", String(btn.dataset.tlTheme === next));
-    }
 
     for (const section of eraSections) {
       const id = section.dataset.eraSection ?? "";
@@ -677,17 +672,6 @@ export function initTimelinePage(): void {
       () => {
         const val = btn.dataset.throughlineBtn;
         setThroughline(val === "all" || !val ? null : (val as ThroughlineId));
-      },
-      { signal },
-    );
-  }
-
-  for (const btn of themeButtons) {
-    btn.addEventListener(
-      "click",
-      () => {
-        const t = btn.dataset.tlTheme;
-        if (t === "tokyo" || t === "reef") applyTheme(t);
       },
       { signal },
     );

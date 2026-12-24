@@ -8,7 +8,7 @@
  * smoothly right-to-left as the visitor scrolls down.
  */
 
-export type SignalKind = "skill" | "behavior" | "learning" | "trait";
+export type SignalKind = "skill" | "behavior" | "learning";
 
 export type ThroughlineId = "health-biotech" | "making-robotics";
 
@@ -27,10 +27,10 @@ export type BeatIconId =
   | "wireframe"
   | "mesh"
   | "helix"
-  | "iterate"
+  | "venn"
   | "pipeline"
   | "terminal"
-  | "mic"
+  | "keynote"
   | "pulse"
   | "glove"
   | "handshake"
@@ -84,12 +84,11 @@ export const SIGNAL_META: Record<
   { readonly label: string; readonly hint: string }
 > = {
   skill: { label: "Skill", hint: "Technical & product craft" },
-  behavior: { label: "Behavior", hint: "Ownership under ambiguity" },
+  behavior: { label: "Behavior", hint: "How I operate & show up" },
   learning: { label: "Learning", hint: "Mental models & judgment" },
-  trait: { label: "Trait", hint: "Enduring curiosity & wiring" },
 };
 
-export const SIGNAL_ORDER: readonly SignalKind[] = ["skill", "behavior", "learning", "trait"];
+export const SIGNAL_ORDER: readonly SignalKind[] = ["skill", "behavior", "learning"];
 
 export const THROUGHLINE_META: Record<
   ThroughlineId,
@@ -176,9 +175,9 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     icon: "compass",
     tier: "T1",
     signals: [
-      { kind: "behavior", text: "Full-stack ambiguity ownership" },
-      { kind: "skill", text: "Agentic workflow architecture" },
-      { kind: "learning", text: "Technical specs earn eng trust" },
+      { kind: "behavior", text: "Ambiguity ownership" },
+      { kind: "skill", text: "Agentic Workflows" },
+      { kind: "learning", text: "Technical specs earn trust" },
     ],
     throughlines: ["making-robotics"],
     drawer: {
@@ -206,9 +205,10 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     icon: "layers",
     tier: "T1",
     signals: [
-      { kind: "skill", text: "Dynamic RAG & Temporal + LangChain" },
-      { kind: "learning", text: "Structure beats uniform chunking" },
-      { kind: "behavior", text: "Betting on first-principles intuition" },
+      { kind: "skill", text: "Dynamic RAG" },
+      { kind: "skill", text: "Temporal" },
+      { kind: "learning", text: "Structure beats uniform chunks" },
+      { kind: "behavior", text: "First-principles bets" },
     ],
     throughlines: ["making-robotics"],
     drawer: {
@@ -236,9 +236,9 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     icon: "sliders",
     tier: "T1",
     signals: [
-      { kind: "skill", text: "Multi-tenant platform design" },
-      { kind: "learning", text: "Never force users to build agents" },
-      { kind: "skill", text: "Cross-industry abstraction" },
+      { kind: "skill", text: "Multi-Tenant Design" },
+      { kind: "learning", text: "Never force agent builders" },
+      { kind: "skill", text: "Platform Abstraction" },
     ],
     throughlines: ["making-robotics", "health-biotech"],
     drawer: {
@@ -266,8 +266,8 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     icon: "glasses",
     tier: "T1",
     signals: [
-      { kind: "skill", text: "Hardware-software ergonomics" },
-      { kind: "behavior", text: "Field-driven rapid iteration" },
+      { kind: "skill", text: "Hardware Ergonomics" },
+      { kind: "behavior", text: "Rapid field iteration" },
       { kind: "learning", text: "Physical constraints decide adoption" },
     ],
     throughlines: ["making-robotics"],
@@ -296,9 +296,9 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     icon: "spark",
     tier: "T2",
     signals: [
-      { kind: "trait", text: "Audio-visual learning velocity" },
-      { kind: "learning", text: "Not everyone wants a chatbot" },
-      { kind: "learning", text: "Reliable UX compounds data flywheels" },
+      { kind: "behavior", text: "Obsessive self-study" },
+      { kind: "learning", text: "Not everyone wants chat" },
+      { kind: "learning", text: "Reliable UX compounds data" },
     ],
     drawer: {
       context:
@@ -329,9 +329,9 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     icon: "graduation",
     tier: "T2",
     signals: [
-      { kind: "trait", text: "Front-bencher curiosity turnaround" },
-      { kind: "behavior", text: "Cross-disciplinary community leadership" },
-      { kind: "skill", text: "Lean startup & customer discovery" },
+      { kind: "behavior", text: "Front-row questioning" },
+      { kind: "behavior", text: "Cross-club leadership" },
+      { kind: "skill", text: "Customer Discovery" },
     ],
     throughlines: ["health-biotech"],
     drawer: {
@@ -359,9 +359,9 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     icon: "grid-morph",
     tier: "T2",
     signals: [
-      { kind: "skill", text: "Dynamic UX systems thinking" },
-      { kind: "trait", text: "Ahead-of-curve product intuition" },
-      { kind: "learning", text: "Balancing user agency & owner control" },
+      { kind: "skill", text: "Dynamic UX" },
+      { kind: "behavior", text: "Ahead-of-curve prototyping" },
+      { kind: "learning", text: "User agency needs guardrails" },
     ],
     drawer: {
       context:
@@ -387,8 +387,8 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     icon: "printer",
     tier: "T2",
     signals: [
-      { kind: "skill", text: "Additive manufacturing & DFM intuition" },
-      { kind: "trait", text: "Hands-on physical systems curiosity" },
+      { kind: "skill", text: "DFM" },
+      { kind: "behavior", text: "Hands-on physical tinkering" },
       { kind: "learning", text: "Orientation governs part strength" },
     ],
     throughlines: ["making-robotics"],
@@ -417,9 +417,9 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     icon: "radar",
     tier: "T3",
     signals: [
-      { kind: "skill", text: "Defense & stakeholder discovery" },
-      { kind: "behavior", text: "High-tempo 10-week synthesis" },
-      { kind: "learning", text: "Latency kills situational awareness" },
+      { kind: "skill", text: "Stakeholder Discovery" },
+      { kind: "behavior", text: "High-tempo synthesis" },
+      { kind: "learning", text: "Latency breaks situational awareness" },
     ],
     throughlines: ["making-robotics"],
     drawer: {
@@ -447,9 +447,9 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     icon: "wireframe",
     tier: "T2",
     signals: [
-      { kind: "skill", text: "Lifecycle product design" },
-      { kind: "behavior", text: "Rejecting generic chatbot defaults" },
-      { kind: "learning", text: "UI form must follow user intent" },
+      { kind: "skill", text: "Lifecycle UX" },
+      { kind: "behavior", text: "Rejecting chatbot defaults" },
+      { kind: "learning", text: "Form follows user intent" },
     ],
     drawer: {
       context:
@@ -476,9 +476,9 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     icon: "mesh",
     tier: "T1",
     signals: [
-      { kind: "skill", text: "Deep-tech customer discovery" },
-      { kind: "learning", text: "Urgent pain beats technical fit" },
-      { kind: "behavior", text: "Disciplined evidence-led pivoting" },
+      { kind: "skill", text: "Deep-Tech Discovery" },
+      { kind: "learning", text: "Urgent pain beats fit" },
+      { kind: "behavior", text: "Evidence-led pivoting" },
     ],
     throughlines: ["making-robotics", "health-biotech"],
     drawer: {
@@ -510,9 +510,9 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     icon: "helix",
     tier: "T3",
     signals: [
-      { kind: "trait", text: "High-agency self-directed mastery" },
-      { kind: "behavior", text: "Behavioral empathy & observation" },
-      { kind: "trait", text: "Authentic biotech & life-science pull" },
+      { kind: "behavior", text: "Self-directed mastery" },
+      { kind: "behavior", text: "Behavioral empathy" },
+      { kind: "behavior", text: "Following biotech curiosity" },
     ],
     throughlines: ["health-biotech"],
     drawer: {
@@ -536,12 +536,12 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     spanLabel: "9-Month Reset",
     title: "Design Thinking Diploma & Mobility Capstone",
     hook: "Took a deliberate 9-month creative reset (Emeritus PGDID) to formalize human-centered innovation—culminating in a modernized walking-assistant capstone for seniors and recovery patients.",
-    icon: "iterate",
+    icon: "venn",
     tier: "T3",
     signals: [
-      { kind: "skill", text: "Design thinking & Business Model Canvas" },
-      { kind: "learning", text: "Uncovering latent human needs" },
-      { kind: "behavior", text: "Intentional career reinvention" },
+      { kind: "skill", text: "Design Thinking" },
+      { kind: "learning", text: "Uncover latent human needs" },
+      { kind: "behavior", text: "Intentional reinvention" },
     ],
     throughlines: ["health-biotech"],
     drawer: {
@@ -573,9 +573,9 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     icon: "pipeline",
     tier: "T2",
     signals: [
-      { kind: "skill", text: "Distributed Hadoop MapReduce tuning" },
-      { kind: "behavior", text: "Proactive root-cause initiative" },
-      { kind: "learning", text: "Shared infra bottlenecks multiply pain" },
+      { kind: "skill", text: "MapReduce" },
+      { kind: "behavior", text: "Unprompted root-cause fixes" },
+      { kind: "learning", text: "Shared bottlenecks multiply pain" },
     ],
     throughlines: ["health-biotech"],
     drawer: {
@@ -603,9 +603,9 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     icon: "terminal",
     tier: "read-only",
     signals: [
-      { kind: "behavior", text: "Volunteering into high-stakes outages" },
-      { kind: "skill", text: "Splunk, Spinnaker, Hadoop & S3 triage" },
-      { kind: "learning", text: "Reliability is learned in production" },
+      { kind: "behavior", text: "Volunteering into live outages" },
+      { kind: "skill", text: "Prod Triage" },
+      { kind: "learning", text: "Reliability lives in production" },
     ],
     throughlines: ["health-biotech"],
     drawer: {
@@ -630,12 +630,12 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     spanLabel: "2020 · 2× Speaker",
     title: "Cerner DevCon Speaker (2×, Starting Year 1)",
     hook: "Advocated writing tests engineered to break fragile code—and presented twice at Cerner's annual developer conference alongside his senior lead starting in Year 1.",
-    icon: "mic",
+    icon: "keynote",
     tier: "read-only",
     signals: [
-      { kind: "behavior", text: "Raising engineering bar as a junior" },
-      { kind: "skill", text: "Adversarial testing & code review" },
-      { kind: "skill", text: "Technical storytelling on stage" },
+      { kind: "behavior", text: "Raising the bar early" },
+      { kind: "skill", text: "Adversarial Testing" },
+      { kind: "skill", text: "Stagecraft" },
     ],
     drawer: {
       context:
@@ -661,9 +661,9 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     icon: "pulse",
     tier: "read-only",
     signals: [
-      { kind: "skill", text: "Large-scale clinical data pipelines" },
-      { kind: "trait", text: "Native healthcare domain fluency" },
-      { kind: "behavior", text: "Asking customer reps 'why' before coding" },
+      { kind: "skill", text: "Clinical Pipelines" },
+      { kind: "behavior", text: "Asking customers why" },
+      { kind: "behavior", text: "Going beyond tickets" },
     ],
     throughlines: ["health-biotech"],
     drawer: {
@@ -695,9 +695,9 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     icon: "glove",
     tier: "T2",
     signals: [
-      { kind: "learning", text: "Environment shapes curiosity depth" },
-      { kind: "skill", text: "Networks, Cryptography & HCI prototyping" },
-      { kind: "trait", text: "Intellectual humility via self-study" },
+      { kind: "learning", text: "Environment unlocks curiosity depth" },
+      { kind: "skill", text: "VR HCI" },
+      { kind: "behavior", text: "Intellectual humility" },
     ],
     throughlines: ["making-robotics"],
     drawer: {
@@ -725,9 +725,9 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     icon: "handshake",
     tier: "T2",
     signals: [
-      { kind: "behavior", text: "Zero-fear cold-call pitching" },
-      { kind: "skill", text: "B2B negotiation & partner closing" },
-      { kind: "trait", text: "High social adaptability" },
+      { kind: "behavior", text: "Cold-call pitching" },
+      { kind: "skill", text: "B2B Closing" },
+      { kind: "behavior", text: "Adapting across crowds" },
     ],
     drawer: {
       context:
@@ -753,9 +753,9 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     icon: "cards",
     tier: "T2",
     signals: [
-      { kind: "learning", text: "Decision quality ≠ short-term outcome" },
-      { kind: "learning", text: "Dynamic commitment as new info lands" },
-      { kind: "skill", text: "Probabilistic EV & risk sizing" },
+      { kind: "learning", text: "Process beats noisy outcomes" },
+      { kind: "learning", text: "Re-evaluate as facts change" },
+      { kind: "skill", text: "Expected Value" },
     ],
     drawer: {
       context:
@@ -786,9 +786,9 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     icon: "flame",
     tier: "T1",
     signals: [
-      { kind: "trait", text: "Fearless cross-domain remixing" },
-      { kind: "skill", text: "Iterative flavor & technique synthesis" },
-      { kind: "learning", text: "Great fusion respects both structures" },
+      { kind: "behavior", text: "Fearless remixing" },
+      { kind: "skill", text: "Flavor Synthesis" },
+      { kind: "learning", text: "Fusion respects both structures" },
     ],
     drawer: {
       context:
@@ -815,9 +815,9 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     icon: "gamepad",
     tier: "T2",
     signals: [
-      { kind: "skill", text: "Systems & difficulty-curve balancing" },
-      { kind: "trait", text: "Self-taught builder via YouTube" },
-      { kind: "learning", text: "Constraints make experiences fun" },
+      { kind: "skill", text: "Systems Balancing" },
+      { kind: "behavior", text: "Self-teaching via YouTube" },
+      { kind: "learning", text: "Constraints make games fun" },
     ],
     drawer: {
       context:
@@ -843,8 +843,8 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     icon: "court",
     tier: "T1",
     signals: [
-      { kind: "behavior", text: "Team-first spatial anticipation" },
-      { kind: "trait", text: "Competitive composure under pressure" },
+      { kind: "behavior", text: "Unspoken team rhythm" },
+      { kind: "behavior", text: "Composure under pressure" },
     ],
     drawer: {
       context:
@@ -870,9 +870,9 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     icon: "spin",
     tier: "T1",
     signals: [
-      { kind: "learning", text: "Heavier isn't always better—context wins" },
-      { kind: "trait", text: "Hardware hacking & empirical testing" },
-      { kind: "skill", text: "Intuitive rotational physics" },
+      { kind: "learning", text: "Context beats raw weight" },
+      { kind: "behavior", text: "Empirical hardware hacking" },
+      { kind: "skill", text: "Rotational Physics" },
     ],
     throughlines: ["making-robotics"],
     drawer: {
@@ -900,8 +900,8 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     icon: "diamond",
     tier: "T3",
     signals: [
-      { kind: "learning", text: "Interactions beat raw individual stats" },
-      { kind: "trait", text: "Pattern recognition in rule systems" },
+      { kind: "learning", text: "Synergy beats raw stats" },
+      { kind: "behavior", text: "Spotting system patterns" },
     ],
     drawer: {
       context:
@@ -927,8 +927,8 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     icon: "joint",
     tier: "T3",
     signals: [
-      { kind: "trait", text: "Never-follow-the-manual builder instinct" },
-      { kind: "skill", text: "Mechanical joints & basic electronics" },
+      { kind: "behavior", text: "Tossing the manuals" },
+      { kind: "skill", text: "Electronics" },
     ],
     throughlines: ["making-robotics"],
     drawer: {

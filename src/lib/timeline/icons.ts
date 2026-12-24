@@ -54,11 +54,10 @@ const ICON_PATHS: Record<BeatIconId, string> = {
     `<path d="M6 3.2c0 3.4 8 3.4 8 6.8s-8 3.4-8 6.8"/>` +
     `<path d="M14 3.2c0 3.4-8 3.4-8 6.8s8 3.4 8 6.8"/>` +
     `<path d="M7.2 6.6h5.6M7.2 13.4h5.6"/>`,
-  iterate:
-    `<path d="M15.6 7.5A6.2 6.2 0 0 0 4.8 6.6"/>` +
-    `<path d="M15.8 4.4v3.3h-3.3"/>` +
-    `<path d="M4.4 12.5a6.2 6.2 0 0 0 10.8.9"/>` +
-    `<path d="M4.2 15.6v-3.3h3.3"/>`,
+  venn:
+    `<circle cx="10" cy="7.4" r="4"/>` +
+    `<circle cx="7.4" cy="12" r="4"/>` +
+    `<circle cx="12.6" cy="12" r="4"/>`,
   pipeline:
     `<path d="M2.8 6.2h4.4l2.4 2.3h2.8l2.4-2.3h2.4"/>` +
     `<path d="M2.8 13.8h4.4l2.4-2.3h2.8l2.4 2.3h2.4"/>` +
@@ -66,9 +65,10 @@ const ICON_PATHS: Record<BeatIconId, string> = {
   terminal:
     `<rect x="3" y="4.2" width="14" height="11.6" rx="1.8"/>` +
     `<path d="M6.2 8.4 8.8 10.4 6.2 12.4M10.6 12.4h3.2"/>`,
-  mic:
-    `<rect x="7.6" y="3.2" width="4.8" height="8" rx="2.4"/>` +
-    `<path d="M5.2 9.8a4.8 4.8 0 0 0 9.6 0M10 14.6v2.6M7.5 17.2h5"/>`,
+  keynote:
+    `<rect x="3.2" y="3.5" width="13.6" height="8.6" rx="1.5"/>` +
+    `<path d="M6.2 8.8 8.6 6.8 10.8 8.4 13.8 5.8"/>` +
+    `<path d="M10 12.1v4.4M7 16.5h6"/>`,
   pulse:
     `<path d="M2.6 10.4h3.2l1.8-4.8 2.8 8.6 2-3.8h5"/>`,
   glove:
