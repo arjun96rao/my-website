@@ -65,7 +65,6 @@ export interface TimelineBeat {
   readonly hook: string;
   readonly icon: BeatIconId;
   readonly tier: VisualTier;
-  readonly schematicCaption: string;
   readonly signals: readonly TakeawaySignal[];
   readonly throughlines?: readonly ThroughlineId[];
   readonly drawer: BeatDrawer;
@@ -176,7 +175,6 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     hook: "Joined as one of the first three hires, drove the pivot to an AI-first agentic platform, and led AI, frontend, and backend engineers for six months without an engineering lead.",
     icon: "compass",
     tier: "T1",
-    schematicCaption: "Zero-to-one product + engineering convergence & agentic software factory",
     signals: [
       { kind: "behavior", text: "Full-stack ambiguity ownership" },
       { kind: "skill", text: "Agentic workflow architecture" },
@@ -207,7 +205,6 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     hook: "Built an ingestion and enrichment pipeline for 1,000+ page scanned machine manuals with circuit diagrams, pushing dynamic RAG chunking six months ahead of industry consensus.",
     icon: "layers",
     tier: "T1",
-    schematicCaption: "Bulk PDF + circuit iconography → Temporal orchestration → durable context layer",
     signals: [
       { kind: "skill", text: "Dynamic RAG & Temporal + LangChain" },
       { kind: "learning", text: "Structure beats uniform chunking" },
@@ -238,7 +235,6 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     hook: "Architected a three-surface platform where tenant config sets adapt workflows across aerospace, medtech, and pharma R&D—upgrading with frontier models with zero code deploys.",
     icon: "sliders",
     tier: "T1",
-    schematicCaption: "Flutter Field App · Desktop Workbench · Dual-Scale Cloud & AI Layer",
     signals: [
       { kind: "skill", text: "Multi-tenant platform design" },
       { kind: "learning", text: "Never force users to build agents" },
@@ -269,7 +265,6 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     hook: "When all-in-one AR glasses failed factory heat, battery, and noise, assembled a two-unit OSHA-compliant POV kit validated across six US and India pilots—cutting a 2-week outage to 6 hours.",
     icon: "glasses",
     tier: "T1",
-    schematicCaption: "Unit 1: Bone-conduction boom headset · Unit 2: Safety glasses + 3D-printed top POV clip",
     signals: [
       { kind: "skill", text: "Hardware-software ergonomics" },
       { kind: "behavior", text: "Field-driven rapid iteration" },
@@ -300,7 +295,6 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     hook: "Grew alongside generative AI from the week ChatGPT launched—turning an obsessive builder/podcast flywheel into clear judgment on when to trust models and when not to.",
     icon: "spark",
     tier: "T2",
-    schematicCaption: "Hype wave vs. grounded reliability & compounding human-in-the-loop data",
     signals: [
       { kind: "trait", text: "Audio-visual learning velocity" },
       { kind: "learning", text: "Not everyone wants a chatbot" },
@@ -334,7 +328,6 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     hook: "In an environment that rewarded curiosity, sat in the front row, graduated with the Dean's Award, and led three Year-2 clubs across student governance, tech, and life sciences.",
     icon: "graduation",
     tier: "T2",
-    schematicCaption: "Rady Student Association · Tech Club · Life Sciences Club",
     signals: [
       { kind: "trait", text: "Front-bencher curiosity turnaround" },
       { kind: "behavior", text: "Cross-disciplinary community leadership" },
@@ -365,7 +358,6 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     hook: "Designed an early-AI capstone for adaptive browser interfaces that reshape site layouts to each user's preferences while giving site owners structured control over exposed elements.",
     icon: "grid-morph",
     tier: "T2",
-    schematicCaption: "Consistent personal layout schema adapting across arbitrary web domains",
     signals: [
       { kind: "skill", text: "Dynamic UX systems thinking" },
       { kind: "trait", text: "Ahead-of-curve product intuition" },
@@ -394,7 +386,6 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     hook: "Moved from UCSD Design Lab CNCs and printers to a personal 3D printer, developing a product thesis for physics-aware Design for Manufacturing software.",
     icon: "printer",
     tier: "T2",
-    schematicCaption: "Print orientation · anisotropic stress/strain · print-in-place joint geometry",
     signals: [
       { kind: "skill", text: "Additive manufacturing & DFM intuition" },
       { kind: "trait", text: "Hands-on physical systems curiosity" },
@@ -425,7 +416,6 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     hook: "Sponsored by the National Guard, interviewed Air Force and Navy stakeholders and pitched deploying off-duty MQ-9 Reaper drones right after ignition to bridge satellite blind spots.",
     icon: "radar",
     tier: "T3",
-    schematicCaption: "Ignition detection → off-duty MQ-9 recon → live fire-line containment loop",
     signals: [
       { kind: "skill", text: "Defense & stakeholder discovery" },
       { kind: "behavior", text: "High-tempo 10-week synthesis" },
@@ -456,7 +446,6 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     hook: "Refused to ship a generic text chatbot—designed a morphing GenAI assistant adapting its interface across awareness, shopping, purchase, and ownership for a global automaker.",
     icon: "wireframe",
     tier: "T2",
-    schematicCaption: "Abstract UI morphology shifting across 4 automotive lifecycle stages",
     signals: [
       { kind: "skill", text: "Lifecycle product design" },
       { kind: "behavior", text: "Rejecting generic chatbot defaults" },
@@ -486,7 +475,6 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     hook: "Partnered with a UCSD PhD on 3D Wi-Fi sensing, running 25–50+ discovery interviews across three pivots—from warehouse robotics and biotech to live construction mesh networks.",
     icon: "mesh",
     tier: "T1",
-    schematicCaption: "Pivot 1: Warehouses → Pivot 2: Biotech Assets → Pivot 3: Construction Mesh",
     signals: [
       { kind: "skill", text: "Deep-tech customer discovery" },
       { kind: "learning", text: "Urgent pain beats technical fit" },
@@ -521,7 +509,6 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     hook: "Turned self-taught behavioral training into paid local clients—fusing with family health-tech roots to ignite a lasting interest in veterinary biotech and life sciences.",
     icon: "helix",
     tier: "T3",
-    schematicCaption: "Behavioral feedback loops → genetics, protein biology & veterinary biotech",
     signals: [
       { kind: "trait", text: "High-agency self-directed mastery" },
       { kind: "behavior", text: "Behavioral empathy & observation" },
@@ -551,7 +538,6 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     hook: "Took a deliberate 9-month creative reset (Emeritus PGDID) to formalize human-centered innovation—culminating in a modernized walking-assistant capstone for seniors and recovery patients.",
     icon: "iterate",
     tier: "T3",
-    schematicCaption: "Empathize → frame latent need → Business Model Canvas → rapid prototype",
     signals: [
       { kind: "skill", text: "Design thinking & Business Model Canvas" },
       { kind: "learning", text: "Uncovering latent human needs" },
@@ -586,7 +572,6 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     hook: "Independently spotted a distributed pipeline bottleneck throttling shared hospital-team clusters, pitched the redesign, and cut cluster utilization by 90% at 3× throughput.",
     icon: "pipeline",
     tier: "T2",
-    schematicCaption: "Bottleneck expansion → 3× throughput surge → 90% lighter cluster footprint",
     signals: [
       { kind: "skill", text: "Distributed Hadoop MapReduce tuning" },
       { kind: "behavior", text: "Proactive root-cause initiative" },
@@ -617,7 +602,6 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     hook: "Voluntarily camped in an open US+India incident channel debugging Splunk, Hadoop, Spinnaker, and S3 outages—until US senior engineering leads started calling him out by name.",
     icon: "terminal",
     tier: "read-only",
-    schematicCaption: "Silent Year-1 log triage → Year-2 solo live incident resolution across US & India",
     signals: [
       { kind: "behavior", text: "Volunteering into high-stakes outages" },
       { kind: "skill", text: "Splunk, Spinnaker, Hadoop & S3 triage" },
@@ -648,7 +632,6 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     hook: "Advocated writing tests engineered to break fragile code—and presented twice at Cerner's annual developer conference alongside his senior lead starting in Year 1.",
     icon: "mic",
     tier: "read-only",
-    schematicCaption: "Adversarial testing discipline · Year-1 & Year-2 DevCon technical talks",
     signals: [
       { kind: "behavior", text: "Raising engineering bar as a junior" },
       { kind: "skill", text: "Adversarial testing & code review" },
@@ -677,7 +660,6 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     hook: "Built large-scale clinical analytics for sepsis, readmission, and palliative care—while family roots in Indian health-insurance TPA sparked the habit of asking customers why.",
     icon: "pulse",
     tier: "read-only",
-    schematicCaption: "Clinical risk streams (sepsis · VTE · readmission) + product 'Why?' spark",
     signals: [
       { kind: "skill", text: "Large-scale clinical data pipelines" },
       { kind: "trait", text: "Native healthcare domain fluency" },
@@ -712,7 +694,6 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     hook: "Rote exams suppressed curiosity and kept undergrad GPA modest—yet applied systems (Networks, Crypto, Switching) and a VR sensor-glove HCI capstone lit up YouTube University for life.",
     icon: "glove",
     tier: "T2",
-    schematicCaption: "Rote memorization friction vs. Applied CS + VR prosthetic sensor-glove HCI",
     signals: [
       { kind: "learning", text: "Environment shapes curiosity depth" },
       { kind: "skill", text: "Networks, Cryptography & HCI prototyping" },
@@ -743,7 +724,6 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     hook: "Led sponsorships for a major college festival—picking up the phone for direct cold calls to close local, statewide, and national brand partners.",
     icon: "handshake",
     tier: "T2",
-    schematicCaption: "Cold outreach → value framing → local, state & national sponsor closes",
     signals: [
       { kind: "behavior", text: "Zero-fear cold-call pitching" },
       { kind: "skill", text: "B2B negotiation & partner closing" },
@@ -772,7 +752,6 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     hook: "Years of Texas Hold'em forged a durable product framework: separate decision quality from short-term outcomes, compute EV live, and never let yesterday's bet lock tomorrow's move.",
     icon: "cards",
     tier: "T2",
-    schematicCaption: "Flop → Turn → River Bayesian update · EV quality vs. noisy outcome",
     signals: [
       { kind: "learning", text: "Decision quality ≠ short-term outcome" },
       { kind: "learning", text: "Dynamic commitment as new info lands" },
@@ -806,7 +785,6 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     hook: "From Indianized ramen-style Maggi to Paneer Butter Masala Lasagna (roti sheets + shredded paneer) and Rajma Shakshuka—learning fearless remixing by combining global technique with bold flavor.",
     icon: "flame",
     tier: "T1",
-    schematicCaption: "Two culinary grammars converging: roti-sheet lasagna & simmering rajma shakshuka",
     signals: [
       { kind: "trait", text: "Fearless cross-domain remixing" },
       { kind: "skill", text: "Iterative flavor & technique synthesis" },
@@ -836,7 +814,6 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     hook: "Discovered ROM editors on YouTube and built ~6 custom Gen 1–3 games—intuitively learning systems design, encounter curves, rarity math, and why Route 1 can't hold a Level 100.",
     icon: "gamepad",
     tier: "T2",
-    schematicCaption: "8-bit tile grid · wild encounter probability tables · difficulty pacing",
     signals: [
       { kind: "skill", text: "Systems & difficulty-curve balancing" },
       { kind: "trait", text: "Self-taught builder via YouTube" },
@@ -865,7 +842,6 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     hook: "Played competitively for school teams and houses from 7th grade—forging unspoken spatial rhythm, trust under pressure, and a genuine competitive edge.",
     icon: "court",
     tier: "T1",
-    schematicCaption: "Shot arc geometry · 2-player rally timing & spatial anticipation",
     signals: [
       { kind: "behavior", text: "Team-first spatial anticipation" },
       { kind: "trait", text: "Competitive composure under pressure" },
@@ -893,7 +869,6 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     hook: "Never ran stock Gen-1 builds—swapped metal weight disks, defense rings, and bases across plastic stadiums and homemade kadai wok arenas to explore torque, inertia, and spin decay.",
     icon: "spin",
     tier: "T1",
-    schematicCaption: "Layered part swaps · ripcord launch RPM · rotational speed-decay trade-off",
     signals: [
       { kind: "learning", text: "Heavier isn't always better—context wins" },
       { kind: "trait", text: "Hardware hacking & empirical testing" },
@@ -924,7 +899,6 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     hook: "Deck-building and dual-type matchup matrices taught an early systems truth: interacting variables and synergies consistently outperform brute-force stats.",
     icon: "diamond",
     tier: "T3",
-    schematicCaption: "Dual-type interaction matrix & combinatorial synergy graph",
     signals: [
       { kind: "learning", text: "Interactions beat raw individual stats" },
       { kind: "trait", text: "Pattern recognition in rule systems" },
@@ -952,7 +926,6 @@ export const TIMELINE_BEATS: readonly TimelineBeat[] = [
     hook: "Inherited a 10-year mixed LEGO bucket and tossed the manuals—moving from Bionicle ball-and-socket robotics and motorized Technic kits to a personal college electronics bench.",
     icon: "joint",
     tier: "T3",
-    schematicCaption: "Articulated ball-and-socket joints · Technic kinematics · breadboard electronics",
     signals: [
       { kind: "trait", text: "Never-follow-the-manual builder instinct" },
       { kind: "skill", text: "Mechanical joints & basic electronics" },

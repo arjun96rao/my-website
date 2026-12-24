@@ -470,8 +470,7 @@ function createSchematicVisual(ctx: VisualSlotContext): VisualModuleHandle {
   root.innerHTML =
     `<svg class="vs-svg" viewBox="0 0 360 200" preserveAspectRatio="xMidYMid meet" aria-hidden="true">` +
     schematicSvgFor(ctx.beat.id) +
-    `</svg>` +
-    `<p class="vs-caption">${ctx.beat.schematicCaption}</p>`;
+    `</svg>`;
 
   ctx.container.replaceChildren(root);
 
