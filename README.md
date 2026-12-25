@@ -1,6 +1,6 @@
 # my-website
 
-Arjun Rao's personal website. One static page, grayscale, no scripts.
+Arjun Rao's personal website. Static pages, grayscale, no scripts.
 
 ```bash
 npm install
@@ -15,11 +15,14 @@ npm run build    # static output in dist/
 | About text at the top | `src/copy/about.md` |
 | The stories, one file each | `src/copy/stories/` |
 | Contact links | `src/site.ts` |
-| Page structure | `src/pages/index.astro` |
+| Home page | `src/pages/index.astro` |
+| Story page | `src/pages/stories/[slug].astro` |
 | Colors and type | `src/styles/global.css` |
 
-To edit a story, edit its Markdown file. To add one, add a file with the same
-front matter and the next `order` number.
+To edit a story, edit its Markdown file. To add one, add a file with the front
+matter `slug`, `order`, `tier`, `where`, `role`, `when`, `title` and `summary`.
+`tier: flagship` lists it under Selected Work and also shows its `bullets`.
+`tier: earlier` lists it under Earlier Chapters.
 
 The earlier site (3D LEGO hero, timeline scrubber, timeline pages) lives on the
 `main` branch and its open pull requests.

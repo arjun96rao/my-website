@@ -5,7 +5,7 @@ export const site = {
   name: 'Arjun Rao',
   note: 'AI and technical product management. Software and hardware. San Diego, California.',
   description:
-    'Arjun Rao is a product manager who started as a software engineer. Four stories about how he works.',
+    'Arjun Rao is an AI technical product manager working across agentic systems and factory-floor hardware.',
   links: [
     { label: 'Email', href: '' },
     { label: 'LinkedIn', href: '' },

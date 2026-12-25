@@ -1,0 +1,54 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { site } from '../../site';
+
+export function getStaticPaths() {
+  const modules = import.meta.glob('../../copy/stories/*.md', { eager: true });
+  const stories = Object.values(modules).sort(
+    (a, b) => a.frontmatter.order - b.frontmatter.order,
+  );
+
+  return stories.map((story, i) => ({
+    params: { slug: story.frontmatter.slug },
+    props: {
+      story,
+      previous: stories[i - 1]?.frontmatter,
+      next: stories[i + 1]?.frontmatter,
+    },
+  }));
+}
+
+const { story, previous, next } = Astro.props;
+const { frontmatter, Content } = story;
+---
+<Layout
+  title={`${frontmatter.title} · ${site.name}`}
+  description={frontmatter.summary}
+  showBackNav={true}
+>
+  <article class="reading">
+    <p class="detail">{frontmatter.where} · {frontmatter.role} · {frontmatter.when}</p>
+    <h1>{frontmatter.title}</h1>
+    <Content />
+  </article>
+
+  <nav class="story-nav" aria-label="More stories">
+    {(previous || next) && (
+      <div class="pager">
+        {previous && (
+          <a class="previous" href={`/stories/${previous.slug}`}>
+            <span class="detail">← Previous</span>
+            <span>{previous.title}</span>
+          </a>
+        )}
+        {next && (
+          <a class="next" href={`/stories/${next.slug}`}>
+            <span class="detail">Next →</span>
+            <span>{next.title}</span>
+          </a>
+        )}
+      </div>
+    )}
+    <p><a href="/">← Back to home</a></p>
+  </nav>
+</Layout>

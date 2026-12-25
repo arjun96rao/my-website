@@ -4,14 +4,30 @@ import { Content as About } from '../copy/about.md';
 import { site } from '../site';
 
 const modules = import.meta.glob('../copy/stories/*.md', { eager: true });
-const stories = Object.values(modules).sort(
-  (a, b) => a.frontmatter.order - b.frontmatter.order,
-);
+const stories = Object.values(modules)
+  .map((story) => story.frontmatter)
+  .sort((a, b) => a.order - b.order);
+
+// Flagship stories get more weight and their bullets. Everything else is "earlier".
+const groups = [
+  {
+    id: 'selected',
+    heading: 'Selected Work · AmbyTech',
+    flagship: true,
+    stories: stories.filter((story) => story.tier === 'flagship'),
+  },
+  {
+    id: 'earlier',
+    heading: 'Earlier Chapters',
+    flagship: false,
+    stories: stories.filter((story) => story.tier !== 'flagship'),
+  },
+].filter((group) => group.stories.length > 0);
 const links = site.links.filter((link) => link.href);
 ---
 <Layout>
-  <section>
-    <h1>About me</h1>
+  <section class="intro">
+    <h1>I'm Arjun, an AI technical product manager working across agentic systems and factory-floor hardware.</h1>
     <About />
     {links.length > 0 && (
       <ul class="links">
@@ -23,12 +39,26 @@ const links = site.links.filter((link) => link.href);
     <p class="detail after">{site.note}</p>
   </section>
 
-  {stories.map(({ frontmatter: story, Content }) => (
-    <article>
-      <p class="detail">{story.where} · {story.role} · {story.when}</p>
-      <h2>{story.title}</h2>
-      <p>{story.dek}</p>
-      <Content />
-    </article>
+  {groups.map((group) => (
+    <section class:list={['work', { flagship: group.flagship }]} aria-labelledby={group.id}>
+      <h2 class="eyebrow" id={group.id}>{group.heading}</h2>
+      {group.stories.map((story) => (
+        <article>
+          <p class="detail">{story.where} · {story.role} · {story.when}</p>
+          <h3><a href={`/stories/${story.slug}`}>{story.title}</a></h3>
+          <p>{story.summary}</p>
+          {group.flagship && story.bullets && (
+            <ul class="proof">
+              {story.bullets.map((bullet) => <li>{bullet}</li>)}
+            </ul>
+          )}
+          <p class="more">
+            <a href={`/stories/${story.slug}`} aria-label={`${group.flagship ? 'Read the brief' : 'Read'}: ${story.title}`}>
+              {group.flagship ? 'Read the brief →' : 'Read →'}
+            </a>
+          </p>
+        </article>
+      ))}
+    </section>
   ))}
 </Layout>
