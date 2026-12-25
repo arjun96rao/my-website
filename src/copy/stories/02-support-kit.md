@@ -4,7 +4,7 @@ title: AR glasses won the demo and lost the repair
 where: AmbyTech
 role: AI Product Manager
 when: 2024 to now
-dek: I replaced a $3,000 AR headset with a $400 kit built from ordinary parts, because the headset failed the moment a real repair call began.
+dek: I replaced a $3,000 AR headset with a $1,200 kit built from an iPad and ordinary parts, because the headset failed the moment a real repair call began.
 ---
 
 When we started in 2024, remote support for technicians meant AR glasses. Microsoft's HoloLens had set the pattern, and glasses from Xreal and Ray-Ban Meta made it look inevitable. Our first kit followed it. We bought industrial AR glasses and built an app for them, and in a demo people loved it.
@@ -19,4 +19,4 @@ So I stopped looking for one device that did everything and assembled a kit from
 
 The iPad is too big for a pocket, so it needed a place on the body. Pilot kneeboards, heavy belt rigs and a pocket satchel all failed, the satchel because it twisted whenever someone crawled on the floor. What worked was a belt clip shaped like a tool holder. Technicians knew how to use it without being told. We rebuilt the back of the iPad case around a magnetic ring, so it pops off the clip and stands next to the work.
 
-The first kit cost a little over $3,000. The current one costs about $400 plus the iPad, about $1,200 in all. It has supported ten live repairs across four factories. On one of them, a machine expected to be down for two weeks was running again in six hours.
+The first kit cost a little over $3,000. The current one costs about $1,200, and the iPad is most of that. It has supported ten live repairs across four factories. On one of them, a machine expected to be down for two weeks was running again in six hours.

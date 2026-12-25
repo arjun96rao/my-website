@@ -15,4 +15,4 @@ Our second was tracking small, expensive equipment in biotech labs. Lab technici
 
 So we went to construction sites on campus and asked different questions. Steel and concrete block wireless signal, so crews were walking back to the office trailer in the heat just to update a drawing or submit a form. This time the customer pulled us in. We redesigned around battery-powered routers that form a mesh network and get moved as the building rises. Sitewise was runner-up at StartR's demo day in June 2023.
 
-It ended there. A first pilot would have cost more than the $3,000 we won, the customer would not pay up front, and there were two of us with little time. What I kept is the habit of finding out who pays before trusting who is excited. It shaped how I ran discovery on factory floors at AmbyTech.
+It ended there. A first pilot would have cost more than the $3,000 we won, the customer would not pay up front, and there were two of us with little time. What I kept is the habit of finding out who pays before trusting who is excited.
