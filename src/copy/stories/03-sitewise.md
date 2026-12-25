@@ -25,6 +25,6 @@ Rising steel and concrete kill wireless signal inside active builds, forcing cre
 
 ## Knowing when to stop
 
-Sitewise finished runner-up at StartR Demo Day in June 2023 and won $3,000. We stopped there honestly. Building the first pilot cost more than the $3,000 prize, the prospective customer would not pay upfront, and two students with limited time couldn't self-fund an unproven deployment.
+Sitewise finished runner-up at StartR Demo Day in June 2023 and won $3,000. We stopped there honestly. Building the first pilot would have cost more than the $3,000 prize, the prospective customer would not pay upfront, and two students with limited time couldn't self-fund an unproven deployment.
 
 I still start customer discovery with the three questions from that biotech pitch: who signs the check, what is the problem actually costing them, and how often does it happen?
