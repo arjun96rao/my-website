@@ -42,4 +42,4 @@ A PhD researcher at UC San Diego built a Wi-Fi sensing method capable of locatin
 
 ## The Call to Stop
 
-That construction direction finished runner-up at StartR Demo Day in June 2023 with a $3,000 prize. A first pilot cost more than $3,000, the customer would not pay upfront, and two students had limited runway—so we stopped honestly. When users are excited today, I still start with who pays.
+That construction direction finished runner-up at StartR Demo Day in June 2023 with a $3,000 prize. A first pilot would have cost more than $3,000, the customer would not pay upfront, and two students had limited runway—so we stopped honestly. When users are excited today, I still start with who pays.
