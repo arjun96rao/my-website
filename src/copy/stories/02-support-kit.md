@@ -4,7 +4,7 @@ title: AR glasses won the demo and lost the repair
 where: AmbyTech
 role: AI Product Manager
 when: 2024 to now
-dek: I replaced a $3,000 AR headset with a $1,200 kit built from an iPad and ordinary parts, because the headset failed the moment a real repair call began.
+dek: I replaced a $3,000 AR glasses kit with a $1,200 kit built from an iPad and ordinary parts, because the headset failed the moment a real repair call began.
 ---
 
 When we started in 2024, remote support for technicians meant AR glasses. Microsoft's HoloLens had set the pattern, and glasses from Xreal and Ray-Ban Meta made it look inevitable. Our first kit followed it. We bought industrial AR glasses and built an app for them, and in a demo people loved it.
