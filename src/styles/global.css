@@ -1,9 +1,9 @@
 /*
-  White page. Two colors and three text levels, nothing else.
+  White page. Ink and quiet text, a hairline, and one very light tint.
 
-  Level 1  heading   section and story titles
+  Level 1  heading   page, story and chapter titles
   Level 2  text      everything you read
-  Level 3  detail    the line above a title, and the note under About
+  Level 3  detail    metadata, section labels and notes
 
   If something seems to need a fourth treatment, it belongs in one of these.
 */
@@ -11,6 +11,8 @@
   --paper: #ffffff;
   --ink: #111111;
   --quiet: #6a6a6a;
+  --line: #e6e6e6;
+  --tint: #fafafa;
   --measure: 40rem;
   --font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 }
@@ -34,7 +36,15 @@ body {
   margin-inline: auto;
 }
 
-.bar { padding-block: 1.75rem; }
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: 1.75rem;
+}
+.back { color: var(--quiet); font-size: 0.875rem; text-decoration: none; }
+.back:hover { color: var(--ink); text-decoration: underline; }
 
 .brand {
   display: inline-flex;
@@ -48,11 +58,11 @@ body {
 
 main { padding-bottom: 6rem; }
 
-section, article { margin-top: 5rem; }
-section:first-child { margin-top: 2.5rem; }
+section { margin-top: 4rem; }
+section:first-child, article { margin-top: 2.5rem; }
 
 /* Level 1 */
-h1, h2 {
+h1, h2, h3 {
   margin: 0 0 1rem;
   font-size: 1.5rem;
   font-weight: 650;
@@ -60,6 +70,9 @@ h1, h2 {
   letter-spacing: -0.01em;
   text-wrap: balance;
 }
+
+h3 { margin-bottom: 0.4rem; font-size: 1.25rem; }
+.prose h2 { margin-top: 2.75rem; font-size: 1.25rem; }
 
 /* Level 2 */
 p, ul { margin: 0 0 1.1rem; }
@@ -87,3 +100,121 @@ li { margin-bottom: 0.35rem; }
 a { color: inherit; text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
 a:hover { text-decoration-thickness: 2px; }
 a:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 2px; }
+
+/* Level 3 labels */
+.eyebrow {
+  margin: 0 0 0.75rem;
+  color: var(--quiet);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.tag {
+  display: inline-block;
+  margin-right: 0.5rem;
+  padding: 0 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font-size: 0.75rem;
+}
+
+/* Home: tiered story index */
+.index { list-style: none; margin: 0; padding: 0; }
+.entry {
+  margin: 0;
+  padding-block: 1.75rem;
+  border-top: 1px solid var(--line);
+}
+.entry h3 a { text-decoration: none; }
+.entry h3 a:hover { text-decoration: underline; }
+.entry p { margin-bottom: 0.5rem; }
+.entry .detail { margin-bottom: 0.6rem; }
+.dek { font-weight: 600; line-height: 1.5; }
+.summary { color: var(--quiet); }
+.more { font-size: 0.9375rem; }
+
+.entry.compact { padding-block: 1.1rem; font-size: 0.9375rem; line-height: 1.55; }
+.compact h3 { font-size: 1.0625rem; }
+
+/* Story: header and snapshot */
+.subtitle { color: var(--quiet); font-size: 1.1875rem; line-height: 1.55; }
+
+.snapshot {
+  margin-top: 2rem;
+  padding: 1.1rem 1.25rem 0.35rem;
+  background: var(--tint);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.snapshot dl { margin: 0; font-size: 0.9375rem; line-height: 1.55; }
+.snapshot dl div {
+  display: grid;
+  grid-template-columns: 6.5rem 1fr;
+  gap: 0.25rem 1rem;
+  padding-block: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+.snapshot dt { font-weight: 650; }
+.snapshot dd { margin: 0; }
+
+/* Story: optional deep dives. Native <details>, no script. */
+.deeper { margin-top: 3.5rem; }
+.deep-dive {
+  margin-top: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--tint);
+}
+.deep-dive summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  padding: 0.9rem 1.25rem;
+  font-weight: 600;
+  line-height: 1.45;
+  cursor: pointer;
+  list-style: none;
+}
+.deep-dive summary::-webkit-details-marker { display: none; }
+.deep-dive summary::after {
+  content: '+';
+  content: '+' / '';
+  color: var(--quiet);
+  font-weight: 400;
+}
+.deep-dive[open] summary::after {
+  content: '\2212';
+  content: '\2212' / '';
+}
+.deep-dive summary:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 4px; }
+.deep-dive-body {
+  padding: 1rem 1.25rem 0.1rem;
+  border-top: 1px solid var(--line);
+  font-size: 1rem;
+}
+
+/* Story: previous, next, home */
+.pager {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+  margin-top: 4rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+.pager a { text-decoration: none; }
+.pager a:hover { text-decoration: underline; }
+.pager .previous, .pager .next { display: flex; flex-direction: column; }
+.pager .next { grid-column: 2; text-align: right; }
+.pager .home { grid-column: 1 / -1; color: var(--quiet); }
+
+@media (max-width: 30rem) {
+  .snapshot dl div { grid-template-columns: 1fr; }
+  .pager { grid-template-columns: 1fr; }
+  .pager .next { grid-column: 1; text-align: left; }
+}

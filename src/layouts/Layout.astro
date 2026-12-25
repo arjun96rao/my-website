@@ -3,7 +3,11 @@ import '../styles/global.css';
 import Logo from '../components/Logo.astro';
 import { site } from '../site';
 
-const { title = site.name, description = site.description } = Astro.props;
+const {
+  title = site.name,
+  description = site.description,
+  showBackNav = false,
+} = Astro.props;
 ---
 <!doctype html>
 <html lang="en">
@@ -20,7 +24,7 @@ const { title = site.name, description = site.description } = Astro.props;
         <Logo />
         <span>{site.name}</span>
       </a>
-      <!-- Right side left empty on purpose. A menu goes here when there is more than one page. -->
+      {showBackNav && <a class="back" href="/">← All stories</a>}
     </header>
     <main>
       <slot />

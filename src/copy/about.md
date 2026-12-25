@@ -1,5 +1,3 @@
-I'm a product manager who started as a software engineer. Today I'm the only product manager at AmbyTech, a startup that helps factories keep old, critical machines running. I own the AI platform and the hardware kit technicians wear on the floor.
+I'm the sole PM at AmbyTech, a startup I joined in 2024 as one of the first three hires to help factories keep aging, critical machines running. I own two products: our AI orchestration platform—where I define the agentic workflows, knowledge schemas, and technical specs, and lead two AI engineers—and the hands-free remote support kit technicians use on the plant floor.
 
-I moved into product because of one question. As an engineer at Cerner I could make our software faster, but I had no say in what it should do, and I wanted to know who gets to decide. Finding out took me through a design thinking diploma and an MBA at UC San Diego.
-
-I do my best work standing next to the person who has the problem.
+I started as a software engineer on Cerner's Population Health team. I could make distributed pipelines faster, and I wanted to decide what the software should do. That question took me through a Design Thinking diploma, an MBA at UC San Diego, and an early startup. Whether I'm shipping AI pipelines or belt-mounted hardware, I do my best work standing next to the person who has the problem.
