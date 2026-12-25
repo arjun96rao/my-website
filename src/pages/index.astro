@@ -4,14 +4,20 @@ import { Content as About } from '../copy/about.md';
 import { site } from '../site';
 
 const modules = import.meta.glob('../copy/stories/*.md', { eager: true });
-const stories = Object.values(modules).sort(
-  (a, b) => a.frontmatter.order - b.frontmatter.order,
-);
+const stories = Object.values(modules)
+  .map((module) => module.frontmatter)
+  .sort((a, b) => a.order - b.order);
+
+const groups = [
+  { id: 'flagship', label: 'At AmbyTech', stories: stories.filter((s) => s.tier === 'flagship') },
+  { id: 'earlier', label: 'Earlier', stories: stories.filter((s) => s.tier !== 'flagship') },
+].filter((group) => group.stories.length > 0);
+
 const links = site.links.filter((link) => link.href);
 ---
 <Layout>
-  <section>
-    <h1>About me</h1>
+  <section class="intro">
+    <h1>I'm Arjun. I build products by standing next to the people who have the problem.</h1>
     <About />
     {links.length > 0 && (
       <ul class="links">
@@ -23,12 +29,17 @@ const links = site.links.filter((link) => link.href);
     <p class="detail after">{site.note}</p>
   </section>
 
-  {stories.map(({ frontmatter: story, Content }) => (
-    <article>
-      <p class="detail">{story.where} · {story.role} · {story.when}</p>
-      <h2>{story.title}</h2>
-      <p>{story.dek}</p>
-      <Content />
-    </article>
+  {groups.map((group) => (
+    <section class:list={['group', group.id]} aria-labelledby={group.id}>
+      <h2 class="label" id={group.id}>{group.label}</h2>
+      {group.stories.map((story) => (
+        <article class="entry">
+          <p class="detail">{story.where} · {story.when}</p>
+          <h3><a href={`/stories/${story.slug}`}>{story.title}</a></h3>
+          <p>{story.summary}</p>
+          <a class="more" href={`/stories/${story.slug}`} aria-label={`Read story: ${story.title}`}>Read story →</a>
+        </article>
+      ))}
+    </section>
   ))}
 </Layout>

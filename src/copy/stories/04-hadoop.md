@@ -1,18 +1,26 @@
 ---
+slug: hadoop
 order: 4
-title: The slow cluster nobody asked me to fix
+tier: earlier
 where: Cerner
 role: Software Engineer, Population Health
 when: 2018–2021
-dek: A shared Hadoop cluster kept slowing down for every team on it. I traced the cause to one of my own team's jobs and cut its use of the cluster by 90 percent with one simple filter.
+title: Three Joins, Every Two Hours
+summary: A Hadoop cluster shared across hospital analytics teams kept slowing to a crawl, and nobody owned the problem. I got curious and started pulling the thread.
 ---
 
-I was a software engineer on population health, the analytics behind hospital programs for sepsis, readmission and palliative care. My work ran from the front end to the data pipelines.
+At Cerner I was a software engineer on the Population Health analytics team, building across the stack—from frontend screens to data pipelines behind hospital programs for sepsis, readmission, and palliative care.
 
-Our Hadoop cluster was shared by several teams, and every couple of hours it slowed down for all of them. Nobody had been asked to find out why. I went looking and traced it to a recurring job my own team ran.
+Those pipelines ran on a Hadoop cluster shared with other teams, and every couple of hours it bogged down for many of us at once. A slowdown like that is easy to let linger: it affects everyone a little, passes on its own, and belongs to no single ticket. Nobody had been assigned to investigate it.
 
-The job's purpose was to produce new observations when a patient's data changed. But in three separate joins it pulled in every patient record in the population, including people with no changes at all. We already stored which patients had changed since the last run. I put that filter ahead of the three joins.
+I started digging into cluster timings anyway and traced the spikes to a recurring job. It was one of ours.
 
-The job's use of the cluster fell by 90 percent and it finished three times faster, which gave capacity back to the other teams. The fix was easy. Noticing was the work. Many pipelines had been built from the same templates, and after mine about eight other teams found the same flaw in theirs.
+The job's purpose was sensible. Whenever a patient's data changed, it generated new observations for that patient. Across three separate joins, though, it pulled every patient record in the entire population, including all the patients for whom nothing had changed. It was doing an enormous amount of work to arrive at a small answer.
 
-It was also the limit of what I could change as an engineer, and that is what sent me toward product.
+What made it almost funny was that the system already knew the small answer. It stored which patients had changed since the last run—the filter was simply being applied too late, after the expensive joins were over. I moved it ahead of all three joins.
+
+The job's cluster utilization dropped by 90%, and it ran 3x faster, returning capacity to the other teams sharing the cluster. The flaw turned out not to be ours alone. Once I shared what I had found, roughly eight other teams built on the same pipeline templates checked their own jobs and fixed the exact same thing.
+
+I have never thought of this as a story about clever code. Any engineer who looked closely at those joins would have spotted it. The real work was noticing, and deciding that an unowned slowdown was worth an afternoon's curiosity.
+
+It also showed me where my reach ended. I could cut a job's cluster load by 90% and give capacity back to neighboring teams, yet from that seat I couldn't influence what the software was for or which hospital problems mattered most. That limit is what turned me toward product.

@@ -1,16 +1,12 @@
 /*
-  White page. Two colors and three text levels, nothing else.
-
-  Level 1  heading   section and story titles
-  Level 2  text      everything you read
-  Level 3  detail    the line above a title, and the note under About
-
-  If something seems to need a fourth treatment, it belongs in one of these.
+  White page. Ink for what you read, quiet for the lines around it,
+  hairlines between things. Titles step down from flagship to earlier.
 */
 :root {
   --paper: #ffffff;
   --ink: #111111;
   --quiet: #6a6a6a;
+  --rule: #eaeaea;
   --measure: 40rem;
   --font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 }
@@ -34,7 +30,16 @@ body {
   margin-inline: auto;
 }
 
-.bar { padding-block: 1.75rem; }
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: 1.75rem;
+}
+
+.back { color: var(--quiet); font-size: 0.875rem; text-decoration: none; }
+.back:hover { color: var(--ink); text-decoration: underline; }
 
 .brand {
   display: inline-flex;
@@ -48,11 +53,10 @@ body {
 
 main { padding-bottom: 6rem; }
 
-section, article { margin-top: 5rem; }
-section:first-child { margin-top: 2.5rem; }
+section { margin-top: 2.5rem; }
 
-/* Level 1 */
-h1, h2 {
+/* Titles */
+h1, h2, h3 {
   margin: 0 0 1rem;
   font-size: 1.5rem;
   font-weight: 650;
@@ -61,12 +65,12 @@ h1, h2 {
   text-wrap: balance;
 }
 
-/* Level 2 */
+/* Text */
 p, ul { margin: 0 0 1.1rem; }
 ul { padding-left: 1.2rem; }
 li { margin-bottom: 0.35rem; }
 
-/* Level 3 */
+/* Detail */
 .detail {
   margin: 0 0 0.35rem;
   color: var(--quiet);
@@ -87,3 +91,50 @@ li { margin-bottom: 0.35rem; }
 a { color: inherit; text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
 a:hover { text-decoration-thickness: 2px; }
 a:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 2px; }
+
+/* Homepage */
+.intro h1 { font-size: clamp(1.6rem, 5vw, 2.1rem); margin-bottom: 1.75rem; }
+
+.group { margin-top: 6rem; }
+
+.label {
+  margin: 0;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--rule);
+  color: var(--quiet);
+  font-size: 0.875rem;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.entry { padding-block: 3rem; border-bottom: 1px solid var(--rule); }
+.entry h3 { font-size: 1.75rem; margin-bottom: 0.75rem; }
+.entry h3 a { text-decoration: none; }
+.entry h3 a:hover { text-decoration: underline; }
+.entry p:not(.detail) { margin-bottom: 0.75rem; }
+.more { font-size: 0.9375rem; }
+
+.earlier { margin-top: 4.5rem; }
+.earlier .entry { padding-block: 1.75rem; }
+.earlier h3 { font-size: 1.25rem; margin-bottom: 0.5rem; }
+.earlier .entry p:not(.detail) { font-size: 1rem; }
+.earlier .more { font-size: 0.875rem; }
+
+/* Story page */
+.essay { margin-top: 2.5rem; line-height: 1.72; }
+.essay h1 { font-size: clamp(1.75rem, 6vw, 2.25rem); margin-bottom: 2.25rem; }
+.essay p { margin-bottom: 1.5rem; }
+.essay h3 { margin: 3rem 0 1rem; font-size: 1.125rem; }
+
+.story-nav { margin-top: 5rem; padding-top: 2rem; border-top: 1px solid var(--rule); }
+.pager { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-bottom: 2.5rem; }
+.pager a { line-height: 1.4; text-decoration: none; }
+.pager a:hover { text-decoration: underline; }
+.pager span { display: block; }
+.pager .next { grid-column: 2; text-align: right; }
+.home { color: var(--quiet); font-size: 0.875rem; }
+
+@media (max-width: 30rem) {
+  .pager { grid-template-columns: 1fr; }
+  .pager .next { grid-column: 1; text-align: left; }
+}

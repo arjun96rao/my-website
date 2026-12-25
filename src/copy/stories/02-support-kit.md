@@ -1,22 +1,38 @@
 ---
+slug: support-kit
 order: 2
-title: AR glasses won the demo and lost the repair
+tier: flagship
 where: AmbyTech
 role: AI Product Manager
 when: 2024–Present
-dek: I replaced a $3,000 AR glasses kit with a $1,200 kit built from an iPad and ordinary parts, because the headset failed the moment a real repair call began.
+title: The Glasses Looked Great in the Demo
+summary: We set out to put remote experts inside a technician's field of view with industrial AR glasses. Real factory breakdowns talked us into a clip-on camera, an iPad on a belt, and a call you join in one tap.
 ---
 
-When we started in 2024, remote support for technicians meant AR glasses. Microsoft's HoloLens had set the pattern, and glasses from Xreal and Ray-Ban Meta made it look inevitable. Our first kit followed it. We bought industrial AR glasses and built an app for them, and in a demo people loved it.
+In 2024, if you wanted a remote expert to see what a factory technician was seeing, the answer seemed settled. Devices like HoloLens, Xreal, and smart glasses made head-worn hardware feel inevitable. I owned our remote support product across both hardware and software, so we started where the industry pointed: industrial AR glasses paired with a custom app we built for them. On a conference-room table, it felt solved.
 
-Then technicians took real calls. A break-fix call lasts more than an hour, and the glasses streamed video for about twenty minutes on their own battery. On a battery pack they grew hot against the forehead and temples. Joining a call took a series of taps on a touchpad on the frame. A screen over one eye is a hazard beside running machinery. None of this shows up until you are on the floor for a whole repair.
+A demo is short, though, and happens in a quiet room. A break-fix call runs over an hour beside a machine that has stopped production.
 
-So I stopped looking for one device that did everything and assembled a kit from parts that each do one job well.
+On those real calls, the glasses came apart as an idea, one assumption at a time. They streamed for about 20 minutes on their internal battery. External battery packs solved runtime by growing uncomfortably hot against the forehead and temples. A screen over one eye—the feature that sold the demo—was a sightline hazard beside running machinery. And factory floor noise defeated standard audio.
 
-- Safety glasses carry a small wired camera in a clip we 3D print.
-- A bone-conduction headset with a boom mic works over foam earplugs.
-- An iPad runs the call. It works with Microsoft Teams out of the box, technicians already carry iPhones for work, and Apple devices pass security review more easily at these sites.
+### One tap
 
-The iPad is too big for a pocket, so it needed a place on the body. Pilot kneeboards, heavy belt rigs and a pocket satchel all failed, the satchel because it twisted whenever someone crawled on the floor. What worked was a belt clip shaped like a tool holder. Technicians knew how to use it without being told. We rebuilt the back of the iPad case around a magnetic ring, so it pops off the clip and stands next to the work.
+The software had a quieter problem, and we had created it ourselves by bending the app to the glasses. Input meant tapping a small touchpad on the frame where typing and navigating were painful, so joining a call relied on scanning a QR code and stepping through several menus. Every step made sense given the hardware.
 
-The first kit cost a little over $3,000. The current one costs about $1,200, and the iPad is most of that. It has supported ten live repairs across four factories. On one of them, a machine expected to be down for two weeks was running again in six hours.
+Then I watched technicians try to use it during real breakdowns. Under that pressure, every extra tap was something else to fumble. We started taking things out—fewer clicks, fewer taps, less to learn—until each version moved closer to tools people already knew.
+
+Eventually the whole software question came down to one line: how does someone get into a video call in one tap during a critical incident? Nobody should have to learn how to join a call when a line is down. So we stopped trying to teach our own interface, retired our custom calling flow, and moved the call onto Microsoft Teams—one tap into an app technicians already understood.
+
+### Taking the headset apart
+
+The glasses had already failed the hour-long call. The one-tap question decided what should replace them. The camera, audio, screen, and compute didn't belong inside one device on someone's face, so we split the jobs apart.
+
+The camera became a small wired point-of-view unit inside a 3D-printed clip snapped onto the brow bar of standard safety glasses. Audio became a separate bone-conduction headset with a boom mic that works over foam earplugs. The screen and call hub became an iPad—the least futuristic choice available, and easily the most useful. It runs Microsoft Teams natively, passes site security reviews smoothly, feels familiar to technicians who already carry iPhones for work, and made the one-tap join work.
+
+An iPad does not, however, fit in a pocket. We tried pilot kneeboards. We tried heavy belt rigs. We tried a pocket satchel, which twisted sideways the moment someone had to crawl on the floor. What worked was a belt clip shaped like a tool holder—something that needed no explanation to people who wear tools all day. We rebuilt the back of the iPad case around a magnetic ring so the tablet pops off the hip and stands next to the work.
+
+### What held up
+
+The kit costs about $1,200—most of it the iPad—down from a little over $3,000. It has supported ten live repairs across four factories; on one of them, a machine expected to be down for two weeks was running again in six hours.
+
+Nothing in the final kit would turn heads on a stage. It is a camera on a clip, a headset, and a tablet on a belt. The first version was built around what a device could do. This one was built around a person with a stopped machine, full hands, and earplugs in.

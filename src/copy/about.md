@@ -1,5 +1,5 @@
-I'm a product manager who started as a software engineer. Today I'm the only product manager at AmbyTech, a startup that helps factories keep old, critical machines running. I own the AI platform and the hardware kit technicians wear on the floor.
+I'm a product manager who started out as a software engineer. At Cerner I worked on Population Health analytics, where I could make data pipelines faster but had no say in what the software should do or why. I wanted to understand who gets to decide—a question that took me through a Design Thinking diploma and an MBA at UC San Diego.
 
-I moved into product because of one question. As an engineer at Cerner I could make our software faster, but I had no say in what it should do, and I wanted to know who gets to decide. Finding out took me through a design thinking diploma and an MBA at UC San Diego.
+In 2024 I joined AmbyTech as one of the first three hires and its only product manager. We help factories keep aging, critical machines running. I own both halves of what we ship: the AI orchestration platform, where I lead two AI engineers, and the hands-free support kit technicians use on the floor.
 
-I do my best work standing next to the person who has the problem.
+I do my best work standing next to the person who has the problem. The stories below are what I learned doing that—including one earlier time I was standing next to the wrong person.
