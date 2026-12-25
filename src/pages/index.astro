@@ -1,0 +1,50 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { Content as About } from '../copy/about.md';
+import { site } from '../site';
+
+const modules = import.meta.glob('../copy/stories/*.md', { eager: true });
+const stories = Object.values(modules).sort(
+  (a, b) => a.frontmatter.order - b.frontmatter.order,
+);
+const links = site.links.filter((link) => link.href);
+const pad = (n) => String(n).padStart(2, '0');
+---
+<Layout>
+  <section class="about" aria-labelledby="about-heading">
+    <h1 id="about-heading">About me</h1>
+    <div class="prose"><About /></div>
+    <p class="note">{site.note}</p>
+    {links.length > 0 && (
+      <ul class="links">
+        {links.map((link) => (
+          <li><a href={link.href}>{link.label}</a></li>
+        ))}
+      </ul>
+    )}
+  </section>
+
+  {stories.map(({ frontmatter: story, Content }) => (
+    <article class="story" id={`story-${pad(story.order)}`}>
+      <p class="meta">
+        <span class="num">{pad(story.order)}</span>
+        <span>{story.where}</span>
+        <span>{story.role}</span>
+        <span>{story.when}</span>
+      </p>
+      <h2>{story.title}</h2>
+      <p class="dek">{story.dek}</p>
+      <div class="prose"><Content /></div>
+    </article>
+  ))}
+
+  {links.length > 0 && (
+    <footer class="foot">
+      <ul class="links">
+        {links.map((link) => (
+          <li><a href={link.href}>{link.label}</a></li>
+        ))}
+      </ul>
+    </footer>
+  )}
+</Layout>

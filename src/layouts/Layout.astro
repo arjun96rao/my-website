@@ -1,0 +1,30 @@
+---
+import '../styles/global.css';
+import Logo from '../components/Logo.astro';
+import { site } from '../site';
+
+const { title = site.name, description = site.description } = Astro.props;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  </head>
+  <body>
+    <header class="bar">
+      <a class="brand" href="/" aria-label={`${site.name}, home`}>
+        <Logo />
+        <span>{site.name}</span>
+      </a>
+      <!-- Right side left empty on purpose. A menu goes here when there is more than one page. -->
+    </header>
+    <main>
+      <slot />
+    </main>
+  </body>
+</html>

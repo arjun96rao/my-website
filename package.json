@@ -1,0 +1,15 @@
+{
+  "name": "my-website",
+  "type": "module",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Arjun Rao's personal website.",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "astro": "^5.18.2"
+  }
+}
