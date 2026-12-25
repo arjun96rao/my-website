@@ -3,7 +3,7 @@ order: 2
 title: AR glasses won the demo and lost the repair
 where: AmbyTech
 role: AI Product Manager
-when: 2024 to now
+when: 2024–Present
 dek: I replaced a $3,000 AR glasses kit with a $1,200 kit built from an iPad and ordinary parts, because the headset failed the moment a real repair call began.
 ---
 

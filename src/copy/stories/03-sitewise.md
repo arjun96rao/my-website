@@ -1,9 +1,9 @@
 ---
 order: 3
 title: Sitewise Networks took three markets to find a real problem
-where: UC San Diego, Rady School of Management
-role: MBA
-when: 2022 to 2024
+where: UC San Diego
+role: MBA, Rady School of Management
+when: 2022–2024
 dek: I was the product and business half of a two-person startup built on a PhD researcher's Wi-Fi positioning technology. We got the customer wrong twice, and the second miss taught me how to do discovery properly.
 ---
 

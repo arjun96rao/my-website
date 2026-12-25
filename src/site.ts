@@ -1,5 +1,6 @@
 // Contact links shown under the About text and in the footer.
 // A link with an empty href is not rendered.
+// The note is the one small line under the About text.
 export const site = {
   name: 'Arjun Rao',
   note: 'AI and technical product management. Software and hardware. San Diego, California.',

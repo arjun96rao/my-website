@@ -8,13 +8,11 @@ const stories = Object.values(modules).sort(
   (a, b) => a.frontmatter.order - b.frontmatter.order,
 );
 const links = site.links.filter((link) => link.href);
-const pad = (n) => String(n).padStart(2, '0');
 ---
 <Layout>
-  <section class="about" aria-labelledby="about-heading">
-    <h1 id="about-heading">About me</h1>
-    <div class="prose"><About /></div>
-    <p class="note">{site.note}</p>
+  <section>
+    <h1>About me</h1>
+    <About />
     {links.length > 0 && (
       <ul class="links">
         {links.map((link) => (
@@ -22,29 +20,15 @@ const pad = (n) => String(n).padStart(2, '0');
         ))}
       </ul>
     )}
+    <p class="detail after">{site.note}</p>
   </section>
 
   {stories.map(({ frontmatter: story, Content }) => (
-    <article class="story" id={`story-${pad(story.order)}`}>
-      <p class="meta">
-        <span class="num">{pad(story.order)}</span>
-        <span>{story.where}</span>
-        <span>{story.role}</span>
-        <span>{story.when}</span>
-      </p>
+    <article>
+      <p class="detail">{story.where} · {story.role} · {story.when}</p>
       <h2>{story.title}</h2>
-      <p class="dek">{story.dek}</p>
-      <div class="prose"><Content /></div>
+      <p>{story.dek}</p>
+      <Content />
     </article>
   ))}
-
-  {links.length > 0 && (
-    <footer class="foot">
-      <ul class="links">
-        {links.map((link) => (
-          <li><a href={link.href}>{link.label}</a></li>
-        ))}
-      </ul>
-    </footer>
-  )}
 </Layout>

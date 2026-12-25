@@ -1,9 +1,9 @@
 ---
 order: 4
 title: The slow cluster nobody asked me to fix
-where: Cerner, Bangalore
+where: Cerner
 role: Software Engineer, Population Health
-when: 2018 to 2021
+when: 2018–2021
 dek: A shared Hadoop cluster kept slowing down for every team on it. I traced the cause to one of my own team's jobs and cut its use of the cluster by 90 percent with one simple filter.
 ---
 
