@@ -1,0 +1,89 @@
+/*
+  White page. Two colors and three text levels, nothing else.
+
+  Level 1  heading   section and story titles
+  Level 2  text      everything you read
+  Level 3  detail    the line above a title, and the note under About
+
+  If something seems to need a fourth treatment, it belongs in one of these.
+*/
+:root {
+  --paper: #ffffff;
+  --ink: #111111;
+  --quiet: #6a6a6a;
+  --measure: 40rem;
+  --font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; color-scheme: light; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 1.0625rem;      /* level 2 */
+  font-weight: 400;
+  line-height: 1.65;
+}
+
+.bar, main {
+  width: min(100% - 2.5rem, var(--measure));
+  margin-inline: auto;
+}
+
+.bar { padding-block: 1.75rem; }
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7rem;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.logo { width: 2rem; height: auto; display: block; fill: var(--ink); }
+
+main { padding-bottom: 6rem; }
+
+section, article { margin-top: 5rem; }
+section:first-child { margin-top: 2.5rem; }
+
+/* Level 1 */
+h1, h2 {
+  margin: 0 0 1rem;
+  font-size: 1.5rem;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+/* Level 2 */
+p, ul { margin: 0 0 1.1rem; }
+ul { padding-left: 1.2rem; }
+li { margin-bottom: 0.35rem; }
+
+/* Level 3 */
+.detail {
+  margin: 0 0 0.35rem;
+  color: var(--quiet);
+  font-size: 0.875rem;
+}
+.detail.after { margin: 1.6rem 0 0; }
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.4rem;
+  list-style: none;
+  margin: 0.6rem 0 0;
+  padding: 0;
+}
+.links li { margin: 0; }
+
+a { color: inherit; text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+a:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 2px; }
