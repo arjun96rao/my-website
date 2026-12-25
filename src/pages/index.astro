@@ -1,40 +1,34 @@
 ---
-import Layout from "../layouts/Layout.astro";
-import HeroLego3D from "../components/HeroLego3D.astro";
-import TimelineScrubber from "../components/TimelineScrubber.astro";
+import Layout from '../layouts/Layout.astro';
+import { Content as About } from '../copy/about.md';
+import { site } from '../site';
+
+const modules = import.meta.glob('../copy/stories/*.md', { eager: true });
+const stories = Object.values(modules).sort(
+  (a, b) => a.frontmatter.order - b.frontmatter.order,
+);
+const links = site.links.filter((link) => link.href);
 ---
-
 <Layout>
-  <section class="home-shell" aria-label="Home">
-    <div class="stage-zone">
-      <HeroLego3D />
-    </div>
-    <TimelineScrubber />
+  <section>
+    <h1>About me</h1>
+    <About />
+    {links.length > 0 && (
+      <ul class="links">
+        {links.map((link) => (
+          <li><a href={link.href}>{link.label}</a></li>
+        ))}
+      </ul>
+    )}
+    <p class="detail after">{site.note}</p>
   </section>
+
+  {stories.map(({ frontmatter: story, Content }) => (
+    <article>
+      <p class="detail">{story.where} · {story.role} · {story.when}</p>
+      <h2>{story.title}</h2>
+      <p>{story.dek}</p>
+      <Content />
+    </article>
+  ))}
 </Layout>
-
-<style>
-  .home-shell {
-    position: relative;
-    height: calc(100vh - var(--bar-h));
-    height: calc(100dvh - var(--bar-h));
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    overflow: hidden;
-    background: radial-gradient(
-      70% 52% at 50% 42%,
-      rgba(28, 43, 64, 0.56) 0%,
-      var(--navy) 72%
-    );
-  }
-
-  .stage-zone {
-    flex: 1 1 0;
-    min-height: 0;
-    width: 100%;
-    max-width: 1120px;
-    margin: 0 auto;
-    padding: 0.75rem 1rem 0;
-  }
-</style>
