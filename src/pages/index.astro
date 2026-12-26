@@ -8,26 +8,17 @@ const stories = Object.values(modules)
   .map((story) => story.frontmatter)
   .sort((a, b) => a.order - b.order);
 
-// Flagship stories get more weight and their bullets. Everything else is "earlier".
+// `tier` sets the group and the visual weight. To add a story, add a file.
 const groups = [
-  {
-    id: 'selected',
-    heading: 'Selected Work · AmbyTech',
-    flagship: true,
-    stories: stories.filter((story) => story.tier === 'flagship'),
-  },
-  {
-    id: 'earlier',
-    heading: 'Earlier Chapters',
-    flagship: false,
-    stories: stories.filter((story) => story.tier !== 'flagship'),
-  },
-].filter((group) => group.stories.length > 0);
+  { tier: 'flagship', label: 'Current' },
+  { tier: 'earlier', label: 'Earlier' },
+].map((group) => ({ ...group, stories: stories.filter((story) => story.tier === group.tier) }))
+  .filter((group) => group.stories.length > 0);
 const links = site.links.filter((link) => link.href);
 ---
 <Layout>
-  <section class="intro">
-    <h1>I'm Arjun, an AI technical product manager working across agentic systems and factory-floor hardware.</h1>
+  <section>
+    <h1>Hard problems, excellent teammates, and building fast without losing the details.</h1>
     <About />
     {links.length > 0 && (
       <ul class="links">
@@ -36,26 +27,19 @@ const links = site.links.filter((link) => link.href);
         ))}
       </ul>
     )}
-    <p class="detail after">{site.note}</p>
+    <p class="detail note">{site.note}</p>
   </section>
 
   {groups.map((group) => (
-    <section class:list={['work', { flagship: group.flagship }]} aria-labelledby={group.id}>
-      <h2 class="eyebrow" id={group.id}>{group.heading}</h2>
+    <section class={`work ${group.tier}`} aria-labelledby={group.tier}>
+      <h2 class="detail" id={group.tier}>{group.label}</h2>
       {group.stories.map((story) => (
         <article>
-          <p class="detail">{story.where} · {story.role} · {story.when}</p>
-          <h3><a href={`/stories/${story.slug}`}>{story.title}</a></h3>
-          <p>{story.summary}</p>
-          {group.flagship && story.bullets && (
-            <ul class="proof">
-              {story.bullets.map((bullet) => <li>{bullet}</li>)}
-            </ul>
-          )}
-          <p class="more">
-            <a href={`/stories/${story.slug}`} aria-label={`${group.flagship ? 'Read the brief' : 'Read'}: ${story.title}`}>
-              {group.flagship ? 'Read the brief →' : 'Read →'}
-            </a>
+          <p class="detail">{story.where} · {story.when}</p>
+          <h3><a href={`/stories/${story.slug}/`}>{story.title}</a></h3>
+          <p>
+            {story.summary}{' '}
+            <a class="read" href={`/stories/${story.slug}/`} aria-label={`Read: ${story.title}`}>Read →</a>
           </p>
         </article>
       ))}

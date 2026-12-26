@@ -21,8 +21,8 @@ npm run build    # static output in dist/
 
 To edit a story, edit its Markdown file. To add one, add a file with the front
 matter `slug`, `order`, `tier`, `where`, `role`, `when`, `title` and `summary`.
-`tier: flagship` lists it under Selected Work and also shows its `bullets`.
-`tier: earlier` lists it under Earlier Chapters.
+`tier: flagship` lists it under Current with a larger title.
+`tier: earlier` lists it under Earlier, set more compactly.
 
 The earlier site (3D LEGO hero, timeline scrubber, timeline pages) lives on the
 `main` branch and its open pull requests.

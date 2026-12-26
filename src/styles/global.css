@@ -1,11 +1,9 @@
 /*
-  White page. Two text colors, one hairline, three text levels.
+  White page. Two text colors, system type, whitespace instead of boxes.
 
   Level 1  heading   page and story titles
   Level 2  text      everything you read
-  Level 3  detail    metadata, section labels, the note under About
-
-  If something seems to need a fourth treatment, it belongs in one of these.
+  Level 3  detail    metadata, group labels, the note under About, footer nav
 */
 :root {
   --paper: #ffffff;
@@ -25,7 +23,7 @@ body {
   background: var(--paper);
   color: var(--ink);
   font-family: var(--font);
-  font-size: 1.0625rem;      /* level 2 */
+  font-size: 1.0625rem;
   font-weight: 400;
   line-height: 1.65;
 }
@@ -43,9 +41,6 @@ body {
   padding-block: 1.75rem;
 }
 
-.back { color: var(--quiet); font-size: 0.875rem; text-decoration: none; }
-.back:hover { color: var(--ink); text-decoration: underline; }
-
 .brand {
   display: inline-flex;
   align-items: center;
@@ -58,10 +53,8 @@ body {
 
 main { padding-bottom: 6rem; }
 
-main > section, main > article { margin-top: 5rem; }
 main > :first-child { margin-top: 2.5rem; }
 
-/* Level 1 */
 h1, h2, h3 {
   margin: 0 0 1rem;
   font-size: 1.5rem;
@@ -71,18 +64,14 @@ h1, h2, h3 {
   text-wrap: balance;
 }
 
-/* Level 2 */
-p, ul { margin: 0 0 1.1rem; }
-ul { padding-left: 1.2rem; }
-li { margin-bottom: 0.35rem; }
+p { margin: 0 0 1.1rem; }
 
-/* Level 3 */
 .detail {
   margin: 0 0 0.35rem;
   color: var(--quiet);
   font-size: 0.875rem;
 }
-.detail.after { margin: 1.6rem 0 0; }
+.note { margin-top: 1.6rem; }
 
 .links {
   display: flex;
@@ -92,59 +81,36 @@ li { margin-bottom: 0.35rem; }
   margin: 0.6rem 0 0;
   padding: 0;
 }
-.links li { margin: 0; }
 
-/* Homepage story lists. Flagship stories get more space, larger titles and
-   proof bullets. Earlier ones are set tighter and smaller. */
-.eyebrow {
-  margin: 0;
-  color: var(--quiet);
-  font-size: 0.875rem;
-  letter-spacing: 0.02em;
-}
-.work article {
-  margin-top: 1.5rem;
-  padding-top: 1.25rem;
-  border-top: 1px solid var(--rule);
-}
-.work h3 { margin-bottom: 0.4rem; font-size: 1.0625rem; }
+/* Homepage stories: current ones get more room, earlier ones sit tighter. */
+.work { margin-top: 5rem; }
+.work h2 { margin-bottom: 2rem; font-weight: 400; letter-spacing: 0; }
+.work article + article { margin-top: 3.5rem; }
+.work h3 { margin-bottom: 0.6rem; font-size: 1.35rem; }
 .work h3 a { text-decoration: none; }
 .work h3 a:hover { text-decoration: underline; }
-.work p { margin-bottom: 0.6rem; }
-.work .detail { margin-bottom: 0.35rem; }
-.work .more { margin: 0; font-size: 0.875rem; }
+.work p:last-child { margin: 0; }
+.read { white-space: nowrap; color: var(--quiet); }
+.earlier article + article { margin-top: 2.25rem; }
+.earlier h3 { margin-bottom: 0.35rem; font-size: 1.0625rem; }
 
-.flagship article { margin-top: 2.5rem; padding-top: 2rem; }
-.flagship article:first-of-type { margin-top: 1rem; }
-.flagship h3 { margin-bottom: 0.75rem; font-size: 1.35rem; }
-.proof { font-size: 0.9375rem; line-height: 1.55; }
-.flagship .more { margin-top: 0.9rem; font-size: 1.0625rem; }
-
-/* Story reading view */
+/* Story page */
 .reading h1 { margin-bottom: 1.75rem; font-size: 1.875rem; }
 .reading h2 { margin: 2.75rem 0 0.9rem; font-size: 1.25rem; }
 
-.story-nav {
+.pager {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
   margin-top: 4rem;
-  padding-top: 1.75rem;
+  padding-top: 1.5rem;
   border-top: 1px solid var(--rule);
 }
-.pager {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1.5rem;
-  margin-bottom: 2rem;
-}
-.pager a { line-height: 1.4; text-decoration: none; }
-.pager a:hover span:last-child { text-decoration: underline; }
-.pager span { display: block; }
-.pager .next { grid-column: 2; text-align: right; }
 
-@media (max-width: 30rem) {
-  .pager { grid-template-columns: 1fr; }
-  .pager .next { grid-column: 1; }
-}
+.home, .pager a { text-decoration: none; }
+.home { margin: 0; }
 
 a { color: inherit; text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
 a:hover { text-decoration-thickness: 2px; }
+.home:hover, .pager a:hover { color: var(--ink); text-decoration: underline; }
 a:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 2px; }

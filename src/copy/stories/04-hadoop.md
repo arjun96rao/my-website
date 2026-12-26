@@ -5,24 +5,20 @@ tier: earlier
 where: Cerner
 role: Software Engineer, Population Health
 when: 2018–2021
-title: One misplaced filter was slowing down everyone's cluster
-summary: I traced an unowned slowdown on a shared Hadoop cluster to my own team's job, cutting its cluster use by 90% and prompting roughly eight other teams to fix the same flaw.
+title: Take on the problem nobody owns
+summary: I traced a recurring shared-cluster slowdown to my own team's job, cut its cluster utilization by 90%, and saw why I wanted to move into product.
 ---
 
-At Cerner, I worked on the Population Health analytics team—spanning frontend interfaces to distributed data pipelines—supporting hospital programs for sepsis, readmission, and palliative care. Multiple teams shared the same Hadoop cluster, and every couple of hours it slowed down for everyone.
+At Cerner I was a software engineer on Population Health, working from frontend screens to data pipelines behind hospital programs for sepsis, readmission, and palliative care.
 
-A shared symptom with no ticket assigned is easy to treat as someone else's problem. I started digging into the cluster load anyway and traced the spikes back to a recurring job my own team owned.
+Our pipelines ran on a Hadoop cluster shared with other teams, and every couple of hours it slowed down for everyone. Nobody had been assigned to investigate, so I started looking.
 
-## The job read every patient to update a few
+## The cause was ours
 
-The job's purpose was narrow: emit new clinical observations whenever a patient's data changed. Across three separate joins, however, it pulled every patient record in the entire population—including patients whose records had not changed at all.
+I traced the slowdown to a recurring job owned by my own team. On every run it pulled the full patient population across three joins, even though the system already stored which patients had changed since the last run.
 
-The system already stored which patients had changed since the last run. The filter simply sat too late in the pipeline, after the expensive joins had already run. Moving that filter ahead of all three joins cut the job's cluster resource utilization by 90% and made it run 3x faster, immediately freeing capacity for neighboring teams.
+Moving that filter ahead of the joins cut the job's cluster utilization by 90% and made it run 3x faster. Because other pipelines shared the same templates, roughly eight other teams found and fixed the same flaw.
 
-Because many Population Health pipelines inherited the same internal templates, documenting the root cause multiplied the win: roughly eight other teams audited their own jobs and fixed the exact same flaw.
+## Why I moved on
 
-## The fix was small. Noticing was the work.
-
-Writing the code change took very little time; asking why a shared cluster kept stalling—and being willing to find the culprit in our own code—was the real work. I still look for problems everybody feels and nobody owns.
-
-It also made the ceiling of my engineering seat unmistakable. I could cut a pipeline's cluster load by 90% and triple its speed, yet I had no say in which hospital workflows we built or why they existed. Wanting a hand in those decisions is what led me into product management.
+Solving that bottleneck showed me the ceiling of my engineering seat. I could make a job far faster, yet I had little say in what we built or why—the questions that pulled me toward product.

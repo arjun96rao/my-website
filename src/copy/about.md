@@ -1,5 +1,3 @@
-At AmbyTech, I joined in 2024 as one of the first three hires and serve as the sole PM. We help manufacturers keep aging, critical machines running. I own two products end to end: our AI orchestration platform—where I lead two AI engineers—and the hands-free remote support kit technicians use during repairs.
+I'm a builder and a problem solver. I do my best work alongside people who are excellent at theirs, and I love technology because there's always more of it to learn.
 
-I started as a software engineer at Cerner's Population Health group. I could make pipelines faster, but the bigger question was whether we were building the right thing in the first place. Exploring who makes those calls took me through a Design Thinking diploma, an MBA at UC San Diego, and a two-person startup before AmbyTech.
-
-I still write the technical specs, and I do my best work standing next to the person who has the problem.
+Today I'm the sole PM at AmbyTech, where I own the AI platform and the technician field kit and lead two AI engineers. Before this, I started as a software engineer at Cerner, studied design thinking, earned an MBA at UC San Diego, and returned to building.
