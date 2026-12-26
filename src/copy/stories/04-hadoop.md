@@ -5,22 +5,14 @@ tier: earlier
 where: Cerner
 role: Software Engineer, Population Health
 when: 2018–2021
-title: Three Joins, Every Two Hours
-summary: A Hadoop cluster shared across hospital analytics teams kept slowing to a crawl, and nobody owned the problem. I got curious and started pulling the thread.
+title: Finding the Real Cause
+summary: Tracing a recurring shared healthcare cluster slowdown to my own team—and moving toward product.
 ---
 
-At Cerner I was a software engineer on the Population Health analytics team, building across the stack—from frontend screens to data pipelines behind hospital programs for sepsis, readmission, and palliative care.
+At Cerner, I worked as a software engineer in Population Health on pipelines supporting sepsis, readmission, and palliative care. We shared a Hadoop cluster with other teams, and every couple of hours it slowed to a crawl. Nobody had been assigned to investigate.
 
-Those pipelines ran on a Hadoop cluster shared with other teams, and every couple of hours it bogged down for many of us at once. A slowdown like that is easy to let linger: it affects everyone a little, passes on its own, and belongs to no single ticket. Nobody had been assigned to investigate it.
+Curiosity got the better of me, so I started tracing the recurring spikes—and the trail pointed straight back to my own team. One of our recurring jobs was pulling the full patient population across three joins on every run, even though a changed-patient list already existed. We were recomputing the whole population just to update a small slice of it.
 
-I started digging into cluster timings anyway and traced the spikes to a recurring job. It was one of ours.
+The fix was straightforward: filter for changed patients before the joins. That single change cut the job's cluster utilization by 90% and made it run 3x faster. Because the flaw lived in a shared template, roughly eight other teams checked their own pipelines and fixed the same issue.
 
-The job's purpose was sensible. Whenever a patient's data changed, it generated new observations for that patient. Across three separate joins, though, it pulled every patient record in the entire population, including all the patients for whom nothing had changed. It was doing an enormous amount of work to arrive at a small answer.
-
-What made it almost funny was that the system already knew the small answer. It stored which patients had changed since the last run—the filter was simply being applied too late, after the expensive joins were over. I moved it ahead of all three joins.
-
-The job's cluster utilization dropped by 90%, and it ran 3x faster, returning capacity to the other teams sharing the cluster. The flaw turned out not to be ours alone. Once I shared what I had found, roughly eight other teams built on the same pipeline templates checked their own jobs and fixed the exact same thing.
-
-I have never thought of this as a story about clever code. Any engineer who looked closely at those joins would have spotted it. The real work was noticing, and deciding that an unowned slowdown was worth an afternoon's curiosity.
-
-It also showed me where my reach ended. I could cut a job's cluster load by 90% and give capacity back to neighboring teams, yet from that seat I couldn't influence what the software was for or which hospital problems mattered most. That limit is what turned me toward product.
+I loved solving that puzzle and watching one quiet fix ripple across teams. Yet it also showed me the ceiling of staying purely inside engineering—pulling me upstream toward product, where you decide which problems deserve to be solved in the first place.

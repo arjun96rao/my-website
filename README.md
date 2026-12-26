@@ -22,7 +22,7 @@ npm run build    # static output in dist/
 
 To edit a story, edit its Markdown file. To add one, add a file with the same
 front matter, a unique `slug` and the next `order` number. `tier: flagship` lists
-it large under "At AmbyTech"; `tier: earlier` lists it under "Earlier".
+it under "Now"; `tier: earlier` lists it, a little quieter, under "Earlier".
 
 The earlier site (3D LEGO hero, timeline scrubber, timeline pages) lives on the
 `main` branch and its open pull requests.

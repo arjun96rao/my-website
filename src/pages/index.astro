@@ -9,7 +9,7 @@ const stories = Object.values(modules)
   .sort((a, b) => a.order - b.order);
 
 const groups = [
-  { id: 'flagship', label: 'At AmbyTech', stories: stories.filter((s) => s.tier === 'flagship') },
+  { id: 'flagship', label: 'Now', stories: stories.filter((s) => s.tier === 'flagship') },
   { id: 'earlier', label: 'Earlier', stories: stories.filter((s) => s.tier !== 'flagship') },
 ].filter((group) => group.stories.length > 0);
 
@@ -17,27 +17,27 @@ const links = site.links.filter((link) => link.href);
 ---
 <Layout>
   <section class="intro">
-    <h1>I'm Arjun. I build products by standing next to the people who have the problem.</h1>
+    <h1>I build useful technology with excellent people.</h1>
     <About />
     {links.length > 0 && (
-      <ul class="links">
-        {links.map((link) => (
-          <li><a href={link.href}>{link.label}</a></li>
-        ))}
-      </ul>
+      <p class="links">
+        {links.map((link) => <a href={link.href}>{link.label}</a>)}
+      </p>
     )}
-    <p class="detail after">{site.note}</p>
+    <p class="detail">{site.note}</p>
   </section>
 
   {groups.map((group) => (
     <section class:list={['group', group.id]} aria-labelledby={group.id}>
-      <h2 class="label" id={group.id}>{group.label}</h2>
+      <h2 class="detail" id={group.id}>{group.label}</h2>
       {group.stories.map((story) => (
         <article class="entry">
           <p class="detail">{story.where} · {story.when}</p>
-          <h3><a href={`/stories/${story.slug}`}>{story.title}</a></h3>
-          <p>{story.summary}</p>
-          <a class="more" href={`/stories/${story.slug}`} aria-label={`Read story: ${story.title}`}>Read story →</a>
+          <h3><a href={`/stories/${story.slug}/`}>{story.title}</a></h3>
+          <p>
+            {story.summary}{' '}
+            <a class="more" href={`/stories/${story.slug}/`} aria-label={`Read: ${story.title}`}>Read →</a>
+          </p>
         </article>
       ))}
     </section>

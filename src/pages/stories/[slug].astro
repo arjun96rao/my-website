@@ -32,23 +32,9 @@ const { frontmatter, Content } = story;
     <Content />
   </article>
 
-  <nav class="story-nav" aria-label="More stories">
-    {(previous || next) && (
-      <div class="pager">
-        {previous && (
-          <a href={`/stories/${previous.slug}`} rel="prev">
-            <span class="detail">← Previous</span>
-            {previous.title}
-          </a>
-        )}
-        {next && (
-          <a class="next" href={`/stories/${next.slug}`} rel="next">
-            <span class="detail">Next →</span>
-            {next.title}
-          </a>
-        )}
-      </div>
-    )}
-    <a class="home" href="/">← Back to home</a>
+  <nav class="story-nav detail" aria-label="More stories">
+    {previous && <a href={`/stories/${previous.slug}/`} rel="prev" aria-label={`Previous: ${previous.title}`}>← Previous</a>}
+    {next && <a href={`/stories/${next.slug}/`} rel="next" aria-label={`Next: ${next.title}`}>Next →</a>}
+    <a class="home" href="/">← Home</a>
   </nav>
 </Layout>
