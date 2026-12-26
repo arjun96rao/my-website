@@ -12,8 +12,8 @@ const earlier = stories.filter((story) => story.tier !== 'flagship');
 const links = site.links.filter((link) => link.href);
 ---
 <Layout>
-  <section>
-    <h1>I'm Arjun Rao, a technical product manager architecting AI systems and field hardware.</h1>
+  <section class="intro">
+    <h1>Build with precision, speed, and great people.</h1>
     <About />
     {links.length > 0 && (
       <ul class="links">
@@ -22,39 +22,25 @@ const links = site.links.filter((link) => link.href);
         ))}
       </ul>
     )}
-    <p class="detail after">{site.note}</p>
+    <p class="detail">{site.note}</p>
   </section>
 
-  {flagship.length > 0 && (
-    <section>
-      <h2 class="eyebrow">Selected Work · AmbyTech</h2>
-      <ul class="index">
-        {flagship.map((story) => (
-          <li class="entry">
-            <p class="detail"><span class="tag">{story.tag}</span> {story.where} · {story.when}</p>
-            <h3><a href={`/stories/${story.slug}/`}>{story.title}</a></h3>
-            <p class="dek">{story.dek}</p>
-            <p class="summary">{story.summary}</p>
-            <a class="more" href={`/stories/${story.slug}/`} aria-label={`Read case study: ${story.title}`}>Read case study →</a>
-          </li>
-        ))}
-      </ul>
-    </section>
-  )}
+  <ul class="stories">
+    {flagship.map((story) => (
+      <li>
+        <h3><a href={`/stories/${story.slug}/`}>{story.title}</a></h3>
+        <p>{story.summary}</p>
+        <p class="detail">{story.where} · {story.when}</p>
+      </li>
+    ))}
+  </ul>
 
-  {earlier.length > 0 && (
-    <section>
-      <h2 class="eyebrow">Earlier Foundations</h2>
-      <ul class="index">
-        {earlier.map((story) => (
-          <li class="entry compact">
-            <p class="detail"><span class="tag">{story.tag}</span> {story.where} · {story.when}</p>
-            <h3><a href={`/stories/${story.slug}/`}>{story.title}</a></h3>
-            <p class="summary">{story.summary}</p>
-            <a class="more" href={`/stories/${story.slug}/`} aria-label={`Read: ${story.title}`}>Read →</a>
-          </li>
-        ))}
-      </ul>
-    </section>
-  )}
+  <ul class="stories earlier">
+    {earlier.map((story) => (
+      <li>
+        <a href={`/stories/${story.slug}/`}>{story.title}</a>
+        <span class="detail">{story.where} · {story.when}</span>
+      </li>
+    ))}
+  </ul>
 </Layout>

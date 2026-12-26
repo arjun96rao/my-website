@@ -20,73 +20,23 @@ export function getStaticPaths() {
 }
 
 const { story, Content, previous, next } = Astro.props;
-const snapshot = [
-  ['Problem', story.snapshot?.problem],
-  ['Core call', story.snapshot?.coreCall],
-  ['Outcome', story.snapshot?.outcome],
-].filter(([, text]) => text);
 ---
 <Layout title={`${story.title} · ${site.name}`} description={story.summary} showBackNav={true}>
   <article>
-    <header>
-      <p class="detail"><span class="tag">{story.tag}</span> {story.where} · {story.role} · {story.when}</p>
-      <h1>{story.title}</h1>
-      <p class="subtitle">{story.dek}</p>
-      {snapshot.length > 0 && (
-        <div class="snapshot">
-          <h2 class="eyebrow">At a glance</h2>
-          <dl>
-            {snapshot.map(([label, text]) => (
-              <div>
-                <dt>{label}</dt>
-                <dd>{text}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-      )}
-    </header>
-
-    <div class="prose">
-      <Content />
-    </div>
-
-    {story.deepDives?.length > 0 && (
-      <div class="deeper">
-        <h2 class="eyebrow">Go deeper · Optional technical notes</h2>
-        {story.deepDives.map((dive) => (
-          <details class="deep-dive">
-            <summary>{dive.title}</summary>
-            <div class="deep-dive-body">
-              {dive.intro && <p>{dive.intro}</p>}
-              {dive.bullets && (
-                <ul>
-                  {dive.bullets.map((bullet) => (
-                    <li><strong>{bullet.lead}:</strong> {bullet.text}</li>
-                  ))}
-                </ul>
-              )}
-              {dive.outro && <p>{dive.outro}</p>}
-            </div>
-          </details>
-        ))}
-      </div>
-    )}
+    <p class="detail">{story.where} · {story.role} · {story.when}</p>
+    <h1>{story.title}</h1>
+    <Content />
+    {story.deepDives?.map((dive) => (
+      <details class="deeper-note">
+        <summary>{dive.title}</summary>
+        <p>{dive.body}</p>
+      </details>
+    ))}
   </article>
 
   <nav class="pager" aria-label="More stories">
-    {previous && (
-      <a class="previous" href={`/stories/${previous.slug}/`}>
-        <span class="detail">← Previous</span>
-        <span>{previous.title}</span>
-      </a>
-    )}
-    {next && (
-      <a class="next" href={`/stories/${next.slug}/`}>
-        <span class="detail">Next →</span>
-        <span>{next.title}</span>
-      </a>
-    )}
-    <a class="home" href="/">← Back to home</a>
+    {previous && <a href={`/stories/${previous.slug}/`} aria-label={`Previous: ${previous.title}`}>← Previous</a>}
+    {next && <a href={`/stories/${next.slug}/`} aria-label={`Next: ${next.title}`}>Next →</a>}
+    <a href="/">← Home</a>
   </nav>
 </Layout>

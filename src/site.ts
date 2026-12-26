@@ -1,11 +1,11 @@
-// Contact links shown under the About text and in the footer.
+// Contact links shown under the About text.
 // A link with an empty href is not rendered.
-// The note is the one small line under the About text.
+// The note is the one small line under the links.
 export const site = {
   name: 'Arjun Rao',
   note: 'AI and technical product management. Software and hardware. San Diego, California.',
   description:
-    'Arjun Rao is a technical product manager architecting AI systems and field hardware. Case studies from AmbyTech, UC San Diego, and Cerner.',
+    'Arjun Rao — builder and problem solver working with precision, speed, and great teams across AI, software, and hardware.',
   links: [
     { label: 'Email', href: '' },
     { label: 'LinkedIn', href: '' },
