@@ -1,5 +1,5 @@
-I'm a product manager who started as a software engineer. Today I'm the only product manager at AmbyTech, a startup that helps factories keep old, critical machines running. I own the AI platform and the hardware kit technicians wear on the floor.
+I am Arjun Rao, a builder and problem solver who loves learning how technology works and turning it into useful products alongside excellent teams. I care deeply about getting the details right without compromising on speed.
 
-I moved into product because of one question. As an engineer at Cerner I could make our software faster, but I had no say in what it should do, and I wanted to know who gets to decide. Finding out took me through a design thinking diploma and an MBA at UC San Diego.
+I started as a software engineer at Cerner, studied design thinking, and earned an MBA at UC San Diego before getting back to building. Today I am the sole product manager at AmbyTech, where I lead two AI engineers and own both our AI orchestration platform and AmbyKit, our hands-free technician support kit.
 
-I do my best work standing next to the person who has the problem.
+Here are a few stories from my work so far.

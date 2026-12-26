@@ -1,89 +1,71 @@
-/*
-  White page. Two colors and three text levels, nothing else.
-
-  Level 1  heading   section and story titles
-  Level 2  text      everything you read
-  Level 3  detail    the line above a title, and the note under About
-
-  If something seems to need a fourth treatment, it belongs in one of these.
-*/
+/* White page, one ink, one quiet grey. The hairline is only for open notes. */
 :root {
   --paper: #ffffff;
   --ink: #111111;
   --quiet: #6a6a6a;
-  --measure: 40rem;
-  --font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --rule: #dddddd;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-
 html { -webkit-text-size-adjust: 100%; color-scheme: light; }
 
 body {
   margin: 0;
   background: var(--paper);
   color: var(--ink);
-  font-family: var(--font);
-  font-size: 1.0625rem;      /* level 2 */
-  font-weight: 400;
-  line-height: 1.65;
+  font: 400 1.0625rem/1.65 ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
 }
 
 .bar, main {
-  width: min(100% - 2.5rem, var(--measure));
+  width: min(100% - 2.5rem, 40rem);
   margin-inline: auto;
 }
-
-.bar { padding-block: 1.75rem; }
-
-.brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.7rem;
-  color: var(--ink);
-  text-decoration: none;
-}
-
-.logo { width: 2rem; height: auto; display: block; fill: var(--ink); }
-
-main { padding-bottom: 6rem; }
-
-section, article { margin-top: 5rem; }
-section:first-child { margin-top: 2.5rem; }
-
-/* Level 1 */
-h1, h2 {
-  margin: 0 0 1rem;
-  font-size: 1.5rem;
-  font-weight: 650;
-  line-height: 1.25;
-  letter-spacing: -0.01em;
-  text-wrap: balance;
-}
-
-/* Level 2 */
-p, ul { margin: 0 0 1.1rem; }
-ul { padding-left: 1.2rem; }
-li { margin-bottom: 0.35rem; }
-
-/* Level 3 */
-.detail {
-  margin: 0 0 0.35rem;
-  color: var(--quiet);
-  font-size: 0.875rem;
-}
-.detail.after { margin: 1.6rem 0 0; }
-
-.links {
+.bar {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.3rem 1.4rem;
-  list-style: none;
-  margin: 0.6rem 0 0;
-  padding: 0;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding-block: 1.75rem;
 }
-.links li { margin: 0; }
+main { padding-block: 2.5rem 6rem; }
 
 a { color: inherit; text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
 a:hover { text-decoration-thickness: 2px; }
-a:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 2px; }
+a:focus-visible, summary:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+.brand { display: inline-flex; align-items: center; gap: 0.7rem; text-decoration: none; }
+.logo { display: block; width: 2rem; height: auto; fill: var(--ink); }
+
+h1, h2 { margin: 0 0 1rem; line-height: 1.25; text-wrap: balance; }
+h1 { font-size: 1.75rem; }
+h2 { font-size: 1.25rem; }
+p { margin: 0 0 1.1rem; }
+
+.tagline { font-weight: 500; margin-bottom: 1.6rem; }
+.meta, .back { color: var(--quiet); font-size: 0.875rem; }
+.meta { margin-bottom: 0.35rem; }
+.back { text-decoration: none; }
+
+.social, .pager { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; }
+.social a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--quiet);
+  font-size: 0.9375rem;
+  text-decoration: none;
+}
+.social a:hover, .back:hover { color: var(--ink); }
+
+.story { margin-top: 4rem; }
+article h2 { margin-top: 2.75rem; }
+
+details { margin-top: 1.5rem; color: var(--quiet); font-size: 0.9375rem; }
+details + details { margin-top: 0.5rem; }
+summary { list-style: none; cursor: pointer; padding-left: 1.25rem; text-indent: -1.25rem; }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: '+'; display: inline-block; width: 1.25rem; text-indent: 0; }
+details[open] summary::before { content: '\2212'; }
+details p { margin: 0.5rem 0 1rem 0.3rem; padding-left: 0.9rem; border-left: 1px solid var(--rule); }
+
+.pager { margin-top: 4rem; color: var(--quiet); font-size: 0.875rem; }
