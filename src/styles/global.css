@@ -55,7 +55,7 @@ p { margin: 0 0 1.1rem; }
   font-size: 0.9375rem;
   text-decoration: none;
 }
-.social a:hover { color: var(--ink); }
+.social a:hover, .back:hover { color: var(--ink); }
 
 .story { margin-top: 4rem; }
 article h2 { margin-top: 2.75rem; }

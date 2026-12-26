@@ -20,7 +20,7 @@ const { title = site.name, description = site.description, showBackNav = false }
         <Logo />
         <span>{site.name}</span>
       </a>
-      {showBackNav && <a class="back" href="/">← Home</a>}
+      {showBackNav && <a class="back" href="/"><span aria-hidden="true">←</span> Home</a>}
     </header>
     <main>
       <slot />
