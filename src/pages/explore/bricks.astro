@@ -1,0 +1,158 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { chapters } from '../../copy/chapters';
+import { site } from '../../site';
+---
+<Layout
+  title={`Brick by brick | ${site.name}`}
+  description="The chapters of my experience so far, one brick each."
+  showBackNav={true}
+>
+  <script is:inline>
+    // Hide the plain list before it paints, but only where the sculpture can replace it.
+    try {
+      if (document.createElement('canvas').getContext('webgl2')) {
+        const page = document.documentElement.classList;
+        page.add('bricks-3d');
+        // If the module never arrives, bring the list back.
+        setTimeout(() => document.querySelector('.bricks.ready') || page.remove('bricks-3d'), 8000);
+      }
+    } catch {}
+  </script>
+
+  <div class="intro">
+    <h1>Brick by brick</h1>
+    <p class="meta"><span class="plain">Oldest chapter first.</span><span class="hint">Oldest chapter at the bottom. Turn it, or tap a brick.</span></p>
+  </div>
+
+  <div class="bricks" id="bricks">
+    <canvas aria-hidden="true"></canvas>
+    <div class="leader" aria-hidden="true"></div>
+    <ol>
+      {chapters.map((c) => (
+        <li class="chapter">
+          <button type="button" aria-expanded="false" aria-controls={c.id} aria-label={`${c.name}, ${c.when}`} hidden></button>
+          <div class="note" id={c.id}>
+            <h2>{c.name}</h2>
+            <p class="meta">{c.when}</p>
+            <p>{c.note}</p>
+            {c.story && <a href={c.story} aria-label={`Read the full story: ${c.name}`}>Full story →</a>}
+          </div>
+        </li>
+      ))}
+    </ol>
+  </div>
+</Layout>
+
+<script>
+  import { start } from '../../bricks/explorer';
+
+  const page = document.documentElement.classList;
+  if (page.contains('bricks-3d')) {
+    const root = document.getElementById('bricks')!;
+    const buttons = root.querySelectorAll('button');
+    buttons.forEach((b) => (b.hidden = false));
+    start(root, (error) => {
+      // Fall back to the plain list.
+      buttons.forEach((b) => (b.hidden = true));
+      page.remove('bricks-3d');
+      console.warn(error);
+    });
+  }
+</script>
+
+<style>
+  /* Plain list: what everyone gets without WebGL or JavaScript. */
+  canvas, .leader, .hint { display: none; }
+  ol { list-style: none; margin: 2.5rem 0 0; padding: 0; }
+  .chapter + .chapter { margin-top: 2rem; }
+  .note h2 { font-size: 1.0625rem; margin: 0; }
+  .note p { margin-bottom: 0.5rem; }
+  .note a { color: var(--quiet); font-size: 0.875rem; }
+  .note a:hover { color: var(--ink); }
+  .intro h1 { margin-bottom: 0.35rem; }
+  .intro p { margin: 0; }
+
+  /* The sculpture. */
+  :global(.bricks-3d) .hint { display: inline; }
+  :global(.bricks-3d) .plain { display: none; }
+  :global(.bricks-3d main) { width: 100%; padding-block: 1.5rem 2rem; }
+  :global(.bricks-3d) .intro { width: min(100% - 2.5rem, 40rem); margin-inline: auto; }
+  :global(.bricks-3d) .bricks {
+    position: relative;
+    max-width: 70rem;
+    margin-inline: auto;
+  }
+  :global(.bricks-3d) canvas {
+    display: block;
+    width: 100%;
+    height: clamp(15rem, 100svh - 27.5rem, 30rem);
+    touch-action: none;
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  :global(.bricks-3d) canvas:global(.over) { cursor: pointer; }
+  :global(.bricks-3d) canvas:global(.dragging) { cursor: grabbing; }
+
+  :global(.bricks-3d) ol { margin: 0; }
+  :global(.bricks-3d) .chapter { margin: 0; }
+  button {
+    position: absolute;
+    top: 0;
+    left: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    pointer-events: none;
+    outline-offset: 5px;
+  }
+  button:focus-visible { outline: 2px solid var(--ink); border-radius: 2px; }
+
+  :global(.bricks-3d) .note {
+    position: absolute;
+    top: 100%;
+    left: max(1.25rem, 50% - 20rem);
+    right: max(1.25rem, 50% - 20rem);
+    visibility: hidden;
+    opacity: 0;
+    transition: opacity 0.12s, visibility 0s 0.12s;
+  }
+  :global(.bricks-3d) .chapter:global(.open) .note {
+    visibility: visible;
+    opacity: 1;
+    transition: opacity 0.3s 0.12s;
+  }
+  :global(.bricks-3d) .bricks { margin-bottom: 11.5rem; }
+
+  @media (min-width: 56rem) {
+    :global(.bricks-3d) canvas { height: clamp(24rem, 100svh - 15.5rem, 46rem); }
+    :global(.bricks-3d) .bricks { margin-bottom: 0; }
+    :global(.bricks-3d) .note {
+      top: -0.8rem;
+      left: min(50% + 17.5rem, 100% - 18.25rem);
+      right: auto;
+      width: 17rem;
+      pointer-events: none;
+    }
+    :global(.bricks-3d) .note a { pointer-events: auto; }
+    :global(.bricks-3d) .leader {
+      display: block;
+      position: absolute;
+      top: 0;
+      left: 0;
+      height: 1px;
+      transform-origin: 0 50%;
+      background: var(--quiet);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.12s;
+    }
+    :global(.bricks-3d) .bricks:global(.chosen) .leader { opacity: 0.5; transition: opacity 0.3s 0.15s; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :global(.bricks-3d) .note, :global(.bricks-3d) .leader { transition: none !important; }
+  }
+</style>
