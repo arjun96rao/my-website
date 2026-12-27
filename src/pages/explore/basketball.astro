@@ -1,0 +1,112 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { site } from '../../site';
+---
+<Layout
+  title={`Teamwork basketball | ${site.name}`}
+  description="A quiet 3D half-court about school basketball: spacing, the extra pass, and the open look that appears when everyone does their job."
+  showBackNav={true}
+>
+  <article class="court-page">
+    <p class="meta">School ball</p>
+    <h1>The open look is a team play.</h1>
+    <p>
+      Competitive school and intraschool games were about spacing, rhythm, and reading the defender in front of you.
+      The good shot usually came from moving the ball until the help defense slid, then trusting the teammate on the weak side.
+    </p>
+    <p class="lede">
+      Tap a teammate to pass. Flick up to shoot. Swing the ball and the floor opens.
+    </p>
+
+    <div class="court-wrap">
+      <canvas
+        id="court"
+        aria-label="Interactive 3D half-court. Tap a teammate to pass, flick upward to shoot."
+      ></canvas>
+    </div>
+    <p class="whisper" id="whisper">Tap a teammate to pass. Flick up to shoot.</p>
+  </article>
+</Layout>
+
+<style is:global>
+  html,
+  body {
+    overflow-x: clip;
+  }
+
+  .bar,
+  main {
+    width: min(100% - 1.5rem, 52rem);
+  }
+
+  main {
+    padding-block: 1.75rem 4.5rem;
+  }
+</style>
+
+<style>
+  .court-page h1,
+  .court-page p {
+    max-width: min(40rem, 100%);
+  }
+
+  .lede {
+    color: var(--quiet);
+  }
+
+  .court-wrap {
+    width: 100%;
+    max-width: 100%;
+    margin-top: 1.4rem;
+    background: var(--paper);
+    overflow: hidden;
+  }
+
+  #court {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    height: min(68vh, 620px);
+    touch-action: none;
+    cursor: grab;
+    outline: none;
+  }
+
+  #court:active {
+    cursor: grabbing;
+  }
+
+  #court:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 3px;
+  }
+
+  .whisper {
+    margin: 0.7rem 0 0;
+    min-height: 1.4em;
+    color: var(--quiet);
+    font-size: 0.875rem;
+    transition: opacity 420ms ease;
+  }
+
+  .whisper.is-faded {
+    opacity: 0;
+  }
+
+  @media (max-width: 430px) {
+    #court {
+      height: min(58vh, 500px);
+    }
+  }
+</style>
+
+<script>
+  import { mountBasketball } from '../../scripts/basketball/game';
+
+  const canvas = document.getElementById('court');
+  const whisper = document.getElementById('whisper');
+  if (canvas instanceof HTMLCanvasElement) {
+    const dispose = mountBasketball(canvas, whisper);
+    window.addEventListener('pagehide', dispose, { once: true });
+  }
+</script>
