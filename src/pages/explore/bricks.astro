@@ -1,0 +1,304 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { BRICK_CHAPTERS } from '../../data/bricks';
+import { site } from '../../site';
+---
+<Layout
+  title={`Experience in bricks | ${site.name}`}
+  description="An interactive brick sculpture tracing Arjun Rao's experience from early making to AmbyTech."
+  showBackNav={true}
+>
+  <section class="brick-explorer" data-brick-explorer>
+    <h1 class="explorer-heading">Experience in bricks</h1>
+
+    <div class="brick-stage" data-stage hidden>
+      <canvas
+        class="brick-canvas"
+        data-canvas
+        aria-hidden="true"
+      ></canvas>
+    </div>
+
+    <div class="note-slot">
+      <p class="brick-hint" data-hint>Drag to turn, select a brick.</p>
+      <p class="sr-only" data-live-status aria-live="polite" aria-atomic="true"></p>
+
+      <ol class="chapters" data-chapters aria-label="Experience chapters, oldest to newest">
+        {BRICK_CHAPTERS.map((chapter, index) => (
+          <li class="chapter-item" data-chapter-index={index} data-selected="false">
+            <button
+              type="button"
+              class="chapter-trigger"
+              data-chapter-trigger={index}
+              aria-pressed="false"
+              aria-label={`${chapter.title}, ${chapter.years}`}
+            >
+              <span class="trigger-dot" style={`--brick-swatch: ${chapter.color}`} aria-hidden="true"></span>
+              <span>{chapter.title}</span>
+              <span class="trigger-years">{chapter.years}</span>
+            </button>
+            <div class="chapter-body">
+              <p class="meta">{chapter.years}</p>
+              <h2>{chapter.title}</h2>
+              <p>{chapter.note}</p>
+              {chapter.storyHref && (
+                <a class="chapter-story" href={chapter.storyHref} aria-label={chapter.storyLabel}>
+                  Read the story →
+                </a>
+              )}
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
+  </section>
+
+  <script>
+    import { mountBrickExplorer } from '../../lib/bricks/explorer';
+
+    const root = document.querySelector<HTMLElement>('[data-brick-explorer]');
+    if (root) {
+      mountBrickExplorer(root);
+    }
+  </script>
+</Layout>
+
+<style>
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  /* Tighter vertical framing on this page so sculpture + note fit together on 390x844 */
+  :global(main:has(.brick-explorer)) {
+    padding-block: 0.75rem 3.5rem;
+  }
+
+  .brick-explorer {
+    position: relative;
+  }
+
+  /* Plain-HTML / no-WebGL fallback presentation: calm editorial list */
+  .explorer-heading {
+    margin-bottom: 2rem;
+  }
+
+  .chapters {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .chapter-item + .chapter-item {
+    margin-top: 2.5rem;
+  }
+
+  .chapter-trigger {
+    display: none;
+  }
+
+  .chapter-body h2 {
+    margin-bottom: 0.5rem;
+  }
+
+  .chapter-body p:last-child {
+    margin-bottom: 0;
+  }
+
+  .chapter-story {
+    display: inline-block;
+    font-size: 0.9375rem;
+    color: var(--quiet);
+    transition: color 140ms ease;
+  }
+
+  .chapter-story:hover,
+  .chapter-story:focus-visible {
+    color: var(--ink);
+  }
+
+  /* Enhanced WebGL sculpture layout */
+  .brick-explorer[data-enhanced='webgl'] .explorer-heading {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .brick-stage {
+    position: relative;
+    width: 100%;
+    height: clamp(390px, 56vh, 510px);
+    margin-inline: auto;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .brick-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    background: transparent;
+  }
+
+  .brick-explorer[data-enhanced='webgl'] .note-slot {
+    position: relative;
+    min-height: 7.75rem;
+    margin-top: 0.5rem;
+  }
+
+  .brick-hint {
+    display: none;
+  }
+
+  .brick-explorer[data-enhanced='webgl'] .brick-hint {
+    display: block;
+    margin: 0;
+    color: var(--quiet);
+    font-size: 0.875rem;
+    text-align: center;
+  }
+
+  .brick-explorer[data-enhanced='webgl'][data-has-selection='true'] .brick-hint {
+    display: none;
+  }
+
+  .brick-explorer[data-enhanced='webgl'] .chapters {
+    position: static;
+    margin-top: 0;
+  }
+
+  .brick-explorer[data-enhanced='webgl'] .chapter-item + .chapter-item {
+    margin-top: 0;
+  }
+
+  /* Keyboard-reachable triggers: zero visual clutter until focused via keyboard,
+     and positioned absolutely so focus/blur never causes layout shift. */
+  .brick-explorer[data-enhanced='webgl'] .chapter-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: inherit;
+    font-size: 0.875rem;
+    line-height: 1.3;
+    cursor: pointer;
+  }
+
+  .brick-explorer[data-enhanced='webgl'] .chapter-trigger:focus-visible {
+    position: absolute;
+    top: -2.4rem;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 2;
+    width: max-content;
+    max-width: calc(100% - 1rem);
+    height: auto;
+    margin: 0;
+    padding: 0.35rem 0.75rem;
+    overflow: visible;
+    clip-path: none;
+    border: 1px solid var(--rule);
+    border-radius: 999px;
+    outline: 2px solid var(--ink);
+    outline-offset: 3px;
+  }
+
+  .trigger-dot {
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 2px;
+    background: var(--brick-swatch);
+    flex-shrink: 0;
+  }
+
+  .trigger-years {
+    color: var(--quiet);
+  }
+
+  /* Only show the active chapter note when WebGL is mounted */
+  .brick-explorer[data-enhanced='webgl'] .chapter-body {
+    display: none;
+  }
+
+  .brick-explorer[data-enhanced='webgl'] .chapter-item[data-selected='true'] .chapter-body {
+    display: block;
+    padding-top: 0.25rem;
+    animation: note-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .brick-explorer[data-enhanced='webgl'] .chapter-body p {
+    margin-bottom: 0.65rem;
+  }
+
+  .brick-explorer[data-enhanced='webgl'] .chapter-body p:last-child {
+    margin-bottom: 0;
+  }
+
+  @keyframes note-enter {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .brick-explorer[data-enhanced='webgl'] .chapter-item[data-selected='true'] .chapter-body {
+      animation: none;
+    }
+  }
+
+  /* Mobile framing at 390x844: keep sculpture + note visible together with room to scroll outside canvas */
+  @media (max-width: 520px) {
+    :global(main:has(.brick-explorer)) {
+      padding-block: 0.25rem 2.75rem;
+    }
+
+    .brick-stage {
+      height: 390px;
+      width: min(100%, 336px);
+    }
+
+    .brick-explorer[data-enhanced='webgl'] .note-slot {
+      min-height: 8.25rem;
+    }
+
+    .brick-explorer[data-enhanced='webgl'] .chapter-body h2 {
+      font-size: 1.125rem;
+      margin-bottom: 0.35rem;
+    }
+
+    .brick-explorer[data-enhanced='webgl'] .chapter-body p {
+      font-size: 0.96875rem;
+      line-height: 1.55;
+      margin-bottom: 0.5rem;
+    }
+  }
+</style>
