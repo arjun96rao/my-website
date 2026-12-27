@@ -81,7 +81,7 @@ export async function buildShakshuka(maps) {
   const handle = new Mesh(handleGeo, ironMat);
   pan.castShadow = false;
   pan.receiveShadow = true;
-  handle.castShadow = true;
+  handle.castShadow = false;
   skillet.add(pan, handle);
   skillet.userData.layer = { id: 'skillet', name: 'Cast iron skillet', tradition: 'Shared' };
   root.add(skillet);
