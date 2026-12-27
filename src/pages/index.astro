@@ -49,10 +49,11 @@ const icons = {
       title="Custom Beyblade sandbox"
     >
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <circle cx="12" cy="11.2" r="3.15" />
-        <path d="M12 4.6v1.55M12 16.25v1.55M5.45 11.2H7M17 11.2h1.55M7.15 6.35l1.1 1.1M15.75 14.95l1.1 1.1M16.85 6.35l-1.1 1.1M8.25 14.95l-1.1 1.1" />
-        <path d="M12 2.7v1.5" />
-        <path d="M12 17.9 10.15 21.3h3.7L12 17.9Z" />
+        <path d="M12.5 3.5v2.5" />
+        <ellipse cx="12.5" cy="7.5" rx="2.5" ry="1.25" />
+        <ellipse cx="12.5" cy="11.5" rx="6.5" ry="2.25" />
+        <path d="M6.5 12.5 12.5 19.5 18.5 12.5" />
+        <path d="M12.5 19.5v1.5" />
       </svg>
     </a>
   </section>
@@ -61,8 +62,6 @@ const icons = {
 <style>
   .explore-more {
     margin-top: 4.5rem;
-    padding-top: 1.6rem;
-    border-top: 1px solid var(--rule);
   }
   .glyph-link {
     display: inline-flex;
@@ -79,5 +78,10 @@ const icons = {
   .glyph-link:hover {
     color: var(--ink);
     border-color: var(--ink);
+  }
+  .glyph-link:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 3px;
+    color: var(--ink);
   }
 </style>

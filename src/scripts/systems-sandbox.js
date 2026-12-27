@@ -1,170 +1,67 @@
-const RINGS = {
-  recoil: {
-    id: 'recoil',
-    label: 'Recoil',
-    radius: 0.134,
-    drag: 0.021,
-    attack: 1.46,
-    restitution: 0.64,
-    note: 'Wide notched attacker. High recoil and drag, built to hunt and knock out.',
-  },
-  balance: {
-    id: 'balance',
-    label: 'Balance',
-    radius: 0.116,
-    drag: 0.013,
-    attack: 1.0,
-    restitution: 0.48,
-    note: 'Four shallow lobes. A middle path between bite and endurance.',
-  },
-  endurance: {
-    id: 'endurance',
-    label: 'Endurance',
-    radius: 0.104,
-    drag: 0.0072,
-    attack: 0.66,
-    restitution: 0.32,
-    note: 'Smooth rounded ring. Low drag, weak hits, made to keep spinning.',
-  },
-};
+import {
+  ARENAS,
+  DISKS,
+  DT,
+  OPPONENT_PARTS,
+  RINGS,
+  WOBBLE_OMEGA,
+  applyParts,
+  clamp,
+  collide,
+  contain,
+  launchTops,
+  makeTop,
+  rpmOf,
+  stepTop,
+} from './systems-physics.js';
 
-const DISKS = {
-  rim: {
-    id: 'rim',
-    label: 'Rim heavy',
-    mass: 1.4,
-    inertia: 0.98,
-    note: 'Mass sits on the outer rim. Higher moment of inertia, slower to wind up, longer to die.',
-  },
-  core: {
-    id: 'core',
-    label: 'Core light',
-    mass: 0.9,
-    inertia: 0.58,
-    note: 'Lighter and center weighted. Sharper launch torque, faster spin decay.',
-  },
-};
-
-const TIPS = {
-  flat: {
-    id: 'flat',
-    label: 'Flat grip',
-    friction: 0.096,
-    hunt: 1.22,
-    note: 'Grippy flat tip. Hunts the dish, spends spin on motion.',
-  },
-  needle: {
-    id: 'needle',
-    label: 'Needle',
-    friction: 0.022,
-    hunt: 0.26,
-    note: 'Sharp low-friction point. Holds center and outlasts if nothing knocks it out.',
-  },
-};
-
-const ARENAS = {
-  stadium: {
-    id: 'stadium',
-    radius: 1,
-    slope: 3.15,
-    surface: 1,
-    pockets: 4,
-    pocketHalf: 0.34,
-    wall: 0.42,
-    note: 'Sloped plastic dish with knockout pockets. Torque and grip can end a match before spin runs out.',
-  },
-  kadai: {
-    id: 'kadai',
-    radius: 1.03,
-    slope: 4.2,
-    surface: 0.28,
-    pockets: 0,
-    pocketHalf: 0,
-    wall: 0.3,
-    note: 'Deep stainless wok, slick surface, no pockets. The last top still spinning wins.',
-  },
-};
-
-const OPPONENT_PARTS = { ring: 'endurance', disk: 'rim', tip: 'needle' };
-const MAX_OMEGA = 118;
-const DT = 1 / 120;
-
-const PART_NOTES = {
-  ring: {
-    recoil: RINGS.recoil.note,
-    balance: RINGS.balance.note,
-    endurance: RINGS.endurance.note,
-  },
-  disk: { rim: DISKS.rim.note, core: DISKS.core.note },
-  tip: { flat: TIPS.flat.note, needle: TIPS.needle.note },
-};
-
-function clamp(v, a, b) {
-  return Math.max(a, Math.min(b, v));
-}
+const YOU_ACCENT = '#9a4e32';
+const OPP_ACCENT = '#4d6270';
+const BIN_COUNT = 16;
+const PINION_RADIUS = 14;
 
 function lerp(a, b, t) {
   return a + (b - a) * t;
 }
 
-function rpmOf(omega) {
-  return Math.max(0, omega * 92);
+function easeOutCubic(t) {
+  return 1 - (1 - t) ** 3;
 }
 
-function makeTop(parts, x, y, owner) {
-  return {
-    owner,
-    parts: { ...parts },
-    ring: RINGS[parts.ring],
-    disk: DISKS[parts.disk],
-    tip: TIPS[parts.tip],
-    x,
-    y,
-    vx: 0,
-    vy: 0,
-    omega: 0,
-    angle: owner === 'you' ? 0.4 : 2.2,
-    travel: owner === 'you' ? 0.7 : 3.4,
-    tilt: 0,
-    precess: 0,
-    alive: true,
-    out: null,
-  };
+function easeInOut(t) {
+  return t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) ** 2) / 2;
 }
 
-function applyParts(top, parts) {
-  top.parts = { ...parts };
-  top.ring = RINGS[parts.ring];
-  top.disk = DISKS[parts.disk];
-  top.tip = TIPS[parts.tip];
-}
-
-function fitCanvas(canvas) {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const rect = canvas.getBoundingClientRect();
-  const w = Math.max(1, rect.width);
-  const h = Math.max(1, rect.height);
-  canvas.width = Math.round(w * dpr);
-  canvas.height = Math.round(h * dpr);
-  const ctx = canvas.getContext('2d');
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  return { ctx, w, h };
+function metalFill(ctx, x0, y0, x1, y1, cool) {
+  const g = ctx.createLinearGradient(x0, y0, x1, y1);
+  if (cool) {
+    g.addColorStop(0, '#f4f6f7');
+    g.addColorStop(0.42, '#c0c6cc');
+    g.addColorStop(1, '#7b838b');
+  } else {
+    g.addColorStop(0, '#f6f0e6');
+    g.addColorStop(0.4, '#c8b496');
+    g.addColorStop(1, '#8a7458');
+  }
+  return g;
 }
 
 function ringRadiusAt(theta, ring) {
   if (ring.id === 'recoil') {
-    const sector = ((theta / (Math.PI * 2)) * 8 + 8) % 1;
-    return ring.radius * (sector < 0.38 ? 1 : 0.78);
+    const blades = 4;
+    const sector = ((theta / (Math.PI * 2)) * blades + blades) % 1;
+    const sweep = sector < 0.42 ? 1 : 0.72 + 0.18 * Math.sin(sector * Math.PI);
+    return ring.radius * sweep;
   }
   if (ring.id === 'balance') {
-    return ring.radius * (1 + 0.09 * Math.cos(4 * theta));
+    return ring.radius * (1 + 0.08 * Math.cos(3 * theta));
   }
-  return ring.radius;
+  return ring.radius * (0.98 + 0.02 * Math.cos(6 * theta));
 }
 
 function drawRingPath(ctx, cx, cy, scale, ring, angle, squash) {
   ctx.beginPath();
-  const steps = 72;
+  const steps = 80;
   for (let i = 0; i <= steps; i += 1) {
     const theta = angle + (i / steps) * Math.PI * 2;
     const r = ringRadiusAt(theta, ring) * scale;
@@ -176,123 +73,137 @@ function drawRingPath(ctx, cx, cy, scale, ring, angle, squash) {
   ctx.closePath();
 }
 
-function drawPolygon(ctx, cx, cy, rx, ry, sides, angle) {
+function drawExtrudedEllipse(ctx, cx, cy, rx, ry, depth, fill, side) {
+  ctx.fillStyle = side;
   ctx.beginPath();
-  for (let i = 0; i <= sides; i += 1) {
-    const theta = angle + (i / sides) * Math.PI * 2;
-    const x = cx + Math.cos(theta) * rx;
-    const y = cy + Math.sin(theta) * ry;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.closePath();
+  ctx.ellipse(cx, cy + depth, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillRect(cx - rx, cy, rx * 2, depth);
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
 }
 
-function metalFill(ctx, x0, y0, x1, y1, cool) {
-  const g = ctx.createLinearGradient(x0, y0, x1, y1);
-  if (cool) {
-    g.addColorStop(0, '#f3f4f5');
-    g.addColorStop(0.45, '#b7bcc2');
-    g.addColorStop(1, '#7d848c');
-  } else {
-    g.addColorStop(0, '#f4efe6');
-    g.addColorStop(0.4, '#c4b49a');
-    g.addColorStop(1, '#8a7a62');
-  }
-  return g;
-}
-
-function drawTopStudio(ctx, cx, cy, parts, angle, explode, scale) {
+function drawTopStudio(ctx, cx, cy, parts, angle, explode, scale, accent, swapSlide) {
   const ring = RINGS[parts.ring];
   const disk = DISKS[parts.disk];
   const tip = TIPS[parts.tip];
   const squash = 0.42;
-  const gap = explode * 34 * scale;
+  const gap = explode * 36 * scale;
+  const slide = swapSlide * 46 * scale;
 
   ctx.save();
   ctx.fillStyle = 'rgba(17,17,17,0.08)';
   ctx.beginPath();
-  ctx.ellipse(cx, cy + 58 * scale, 78 * scale, 16 * scale, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx, cy + 62 * scale, 80 * scale, 15 * scale, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  const axisTop = cy - 78 * scale - gap;
-  const axisBot = cy + 62 * scale + gap * 0.4;
-  ctx.strokeStyle = '#3a3a3a';
-  ctx.lineWidth = 3.2 * scale;
-  ctx.beginPath();
-  ctx.moveTo(cx, axisTop);
-  ctx.lineTo(cx, axisBot);
-  ctx.stroke();
-  ctx.fillStyle = '#2b2b2b';
-  for (let i = 0; i < 7; i += 1) {
-    const gy = lerp(axisTop + 10 * scale, axisBot - 8 * scale, i / 6);
-    ctx.fillRect(cx - 5.5 * scale, gy, 11 * scale, 2.1 * scale);
-  }
-
-  const ringY = cy - 18 * scale - gap;
-  drawRingPath(ctx, cx, ringY, 92 * scale, ring, angle, squash);
-  ctx.fillStyle = ring.id === 'endurance' ? '#ddd6cc' : ring.id === 'recoil' ? '#cfd5db' : '#d5d2cc';
-  ctx.fill();
-  ctx.strokeStyle = '#2a2a2a';
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.ellipse(cx, ringY, 28 * scale, 12 * scale, 0, 0, Math.PI * 2);
-  ctx.fillStyle = '#f7f7f7';
-  ctx.fill();
-  ctx.stroke();
-
-  const diskY = cy + 6 * scale;
-  const diskR = disk.id === 'rim' ? 70 * scale : 54 * scale;
-  drawPolygon(ctx, cx, diskY, diskR, diskR * squash, disk.id === 'rim' ? 8 : 6, angle * 0.2);
-  ctx.fillStyle = metalFill(ctx, cx - diskR, diskY - 20, cx + diskR, diskY + 20, disk.id === 'core');
-  ctx.fill();
-  ctx.strokeStyle = '#2a2a2a';
-  ctx.stroke();
-  if (disk.id === 'rim') {
-    ctx.beginPath();
-    ctx.ellipse(cx, diskY, 34 * scale, 14 * scale, 0, 0, Math.PI * 2);
-    ctx.fillStyle = '#ece7de';
-    ctx.fill();
-    ctx.stroke();
-  } else {
-    ctx.beginPath();
-    ctx.ellipse(cx, diskY, 16 * scale, 7 * scale, 0, 0, Math.PI * 2);
-    ctx.fillStyle = '#9aa1a8';
-    ctx.fill();
-  }
-
-  const tipY = cy + 38 * scale + gap * 0.7;
-  ctx.fillStyle = tip.id === 'flat' ? '#4a4a4a' : '#6a6a6a';
-  ctx.beginPath();
+  const tipY = cy + 40 * scale + gap * 0.85;
+  ctx.fillStyle = tip.id === 'flat' ? '#3f3f3f' : '#5c5c5c';
   if (tip.id === 'flat') {
-    ctx.ellipse(cx, tipY, 16 * scale, 7 * scale, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillRect(cx - 16 * scale, tipY, 32 * scale, 10 * scale);
-    ctx.beginPath();
-    ctx.ellipse(cx, tipY + 10 * scale, 16 * scale, 7 * scale, 0, 0, Math.PI * 2);
-    ctx.fill();
+    drawExtrudedEllipse(ctx, cx, tipY, 16 * scale, 6.5 * scale, 8 * scale, '#4a4a4a', '#2c2c2c');
   } else {
+    ctx.beginPath();
     ctx.moveTo(cx - 7 * scale, tipY);
     ctx.lineTo(cx + 7 * scale, tipY);
     ctx.lineTo(cx, tipY + 22 * scale);
     ctx.closePath();
     ctx.fill();
+    ctx.fillStyle = '#2f2f2f';
+    ctx.fillRect(cx - 1.2 * scale, tipY + 18 * scale, 2.4 * scale, 6 * scale);
   }
 
+  const dishY = cy + 22 * scale + gap * 0.35;
+  drawExtrudedEllipse(ctx, cx, dishY, 34 * scale, 13 * scale, 6 * scale, '#d8d3cb', '#9a948b');
+  ctx.strokeStyle = '#2a2a2a';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  if (explode > 0.18) {
+    const collarY = cy + 10 * scale;
+    ctx.fillStyle = '#3a3a3a';
+    for (let i = 0; i < 10; i += 1) {
+      const a = angle + (i / 10) * Math.PI * 2;
+      ctx.fillRect(
+        cx + Math.cos(a) * 11 * scale - 1.4 * scale,
+        collarY + Math.sin(a) * 5 * scale,
+        2.8 * scale,
+        3.4 * scale,
+      );
+    }
+    ctx.beginPath();
+    ctx.ellipse(cx, collarY, 12 * scale, 5 * scale, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = '#2a2a2a';
+    ctx.stroke();
+  }
+
+  const diskY = cy + 4 * scale;
+  const diskR = disk.id === 'rim' ? 72 * scale : 50 * scale;
+  const diskDepth = disk.id === 'rim' ? 9 * scale : 7 * scale;
+  ctx.fillStyle = disk.id === 'rim' ? '#6f675c' : '#6d757c';
+  ctx.beginPath();
+  ctx.ellipse(cx + slide * 0.15, diskY + diskDepth, diskR, diskR * squash, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(cx + slide * 0.15, diskY, diskR, diskR * squash, 0, 0, Math.PI * 2);
+  ctx.fillStyle = metalFill(ctx, cx - diskR, diskY - 18, cx + diskR, diskY + 18, disk.id === 'core');
+  ctx.fill();
+  ctx.strokeStyle = '#2a2a2a';
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(cx + slide * 0.15, diskY - 1.2 * scale, diskR * 0.92, diskR * squash * 0.78, 0, Math.PI * 1.05, Math.PI * 1.95);
+  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  if (disk.id === 'rim') {
+    ctx.beginPath();
+    ctx.ellipse(cx, diskY, 30 * scale, 12 * scale, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#ece7de';
+    ctx.fill();
+    ctx.strokeStyle = '#2a2a2a';
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.ellipse(cx, diskY, 18 * scale, 7.5 * scale, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#8d959c';
+    ctx.fill();
+  }
+
+  const ringY = cy - 20 * scale - gap;
+  ctx.save();
+  ctx.translate(slide, 0);
+  drawRingPath(ctx, cx, ringY + 7 * scale, 94 * scale, ring, angle, squash);
+  ctx.fillStyle = '#8d8880';
+  ctx.fill();
+  drawRingPath(ctx, cx, ringY, 94 * scale, ring, angle, squash);
+  ctx.fillStyle = ring.id === 'endurance' ? '#ddd6cc' : ring.id === 'recoil' ? '#cfd5db' : '#d5d2cc';
+  ctx.fill();
+  ctx.strokeStyle = '#2a2a2a';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.beginPath();
+  ctx.ellipse(cx, ringY - 2 * scale, 16 * scale, 7 * scale, 0, 0, Math.PI * 2);
+  ctx.fillStyle = accent;
+  ctx.fill();
+  ctx.strokeStyle = '#2a2a2a';
+  ctx.stroke();
   ctx.restore();
 }
 
-function drawBattleTop(ctx, top, proj, scale) {
-  if (!top.alive && top.out === 'ringout') return;
+function drawBattleTop(ctx, top, proj, scale, visualAngle) {
+  if (!top.alive && top.out === 'ringout' && top.fall >= 1) return;
   const p = proj(top.x, top.y);
-  const squash = 0.55;
-  const spin = top.angle;
-  const tiltX = Math.cos(top.precess) * top.tilt * 10;
-  const tiltY = Math.sin(top.precess) * top.tilt * 6;
-  const cx = p.x + tiltX;
-  const cy = p.y + tiltY - 8;
-  const fade = top.alive ? 1 : 0.35;
+  const squash = 0.55 - top.tilt * 0.12;
+  const lean = top.tilt * 11;
+  const cx = p.x + Math.cos(top.precess) * lean;
+  const cy = p.y + Math.sin(top.precess) * lean * 0.55 - 8 + (top.out === 'ringout' ? top.fall * 18 : 0);
+  const fade = top.alive ? 1 : top.out === 'ringout' ? 1 - top.fall * 0.35 : 0.4;
+  const spin = visualAngle;
+  const accent = top.owner === 'you' ? YOU_ACCENT : OPP_ACCENT;
 
   ctx.save();
   ctx.globalAlpha = fade;
@@ -301,31 +212,54 @@ function drawBattleTop(ctx, top, proj, scale) {
   ctx.ellipse(p.x, p.y + 6, 16 * scale, 6 * scale, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  drawRingPath(ctx, cx, cy - 5, 22 * scale, top.ring, spin, squash);
-  ctx.fillStyle = top.owner === 'you'
-    ? (top.ring.id === 'endurance' ? '#d9d1c4' : '#c9d0d6')
-    : '#b7b1a8';
+  ctx.fillStyle = '#333';
+  ctx.beginPath();
+  if (top.tip.id === 'flat') {
+    ctx.ellipse(cx, cy + 9, 5.6 * scale, 2.3 * scale, 0, 0, Math.PI * 2);
+  } else {
+    ctx.moveTo(cx - 2.3 * scale, cy + 6);
+    ctx.lineTo(cx + 2.3 * scale, cy + 6);
+    ctx.lineTo(cx, cy + 13);
+    ctx.closePath();
+  }
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 5.2, 8.5 * scale, 3.6 * scale, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#cfc8be';
+  ctx.fill();
+
+  const diskR = (top.disk.id === 'rim' ? 16.5 : 12.2) * scale;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 2.4, diskR, diskR * squash, 0, 0, Math.PI * 2);
+  ctx.fillStyle = top.disk.id === 'rim' ? '#6f675c' : '#6d757c';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, diskR, diskR * squash, 0, 0, Math.PI * 2);
+  ctx.fillStyle = metalFill(ctx, cx - diskR, cy - 8, cx + diskR, cy + 8, top.owner !== 'you');
   ctx.fill();
   ctx.strokeStyle = '#222';
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  const diskR = (top.disk.id === 'rim' ? 16 : 12.5) * scale;
-  drawPolygon(ctx, cx, cy + 1, diskR, diskR * squash, top.disk.id === 'rim' ? 8 : 6, spin * 0.15);
-  ctx.fillStyle = metalFill(ctx, cx - diskR, cy - 8, cx + diskR, cy + 8, top.owner !== 'you');
+  if (top.alive && top.omega > 8) {
+    ctx.beginPath();
+    ctx.ellipse(cx, cy - 4, 22 * scale, 12 * scale, 0, spin - 0.7, spin);
+    ctx.strokeStyle = 'rgba(17,17,17,0.18)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+
+  drawRingPath(ctx, cx, cy - 4, 22 * scale, top.ring, spin, squash);
+  ctx.fillStyle = top.owner === 'you'
+    ? (top.ring.id === 'endurance' ? '#d9d1c4' : '#c9d0d6')
+    : '#b7b1a8';
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = '#333';
   ctx.beginPath();
-  if (top.tip.id === 'flat') {
-    ctx.ellipse(cx, cy + 8, 5.5 * scale, 2.4 * scale, 0, 0, Math.PI * 2);
-  } else {
-    ctx.moveTo(cx - 2.4 * scale, cy + 6);
-    ctx.lineTo(cx + 2.4 * scale, cy + 6);
-    ctx.lineTo(cx, cy + 13);
-    ctx.closePath();
-  }
+  ctx.ellipse(cx, cy - 6.2, 5.2 * scale, 2.4 * scale, 0, 0, Math.PI * 2);
+  ctx.fillStyle = accent;
   ctx.fill();
   ctx.restore();
 }
@@ -337,23 +271,35 @@ function mount() {
   const studioCanvas = document.getElementById('studio-canvas');
   const battleCanvas = document.getElementById('battle-canvas');
   const graphCanvas = document.getElementById('graph-canvas');
-  const partNote = document.getElementById('part-note');
-  const arenaNote = document.getElementById('arena-note');
   const outcomeEl = document.getElementById('outcome');
-  const launchReadout = document.getElementById('launch-readout');
   const ripcord = document.getElementById('ripcord');
   const track = document.getElementById('ripcord-track');
   const handle = document.getElementById('ripcord-handle');
+  const teeth = document.getElementById('ripcord-teeth');
   const gear = document.getElementById('launcher-gear');
+
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const views = {
+    studio: { canvas: studioCanvas, ctx: studioCanvas.getContext('2d'), w: 1, h: 1 },
+    battle: { canvas: battleCanvas, ctx: battleCanvas.getContext('2d'), w: 1, h: 1 },
+    graph: { canvas: graphCanvas, ctx: graphCanvas.getContext('2d'), w: 1, h: 1 },
+  };
 
   const state = {
     parts: { ring: 'balance', disk: 'core', tip: 'flat' },
+    shownParts: { ring: 'balance', disk: 'core', tip: 'flat' },
     arena: ARENAS.stadium,
     explode: 0,
-    explodeDir: 0,
+    explodePhase: 'idle',
+    explodeT: 0,
+    swapSlide: 0,
+    pendingParts: null,
     studioAngle: 0.3,
-    you: makeTop({ ring: 'balance', disk: 'core', tip: 'flat' }, -0.28, 0.08, 'you'),
-    opp: makeTop(OPPONENT_PARTS, 0.3, -0.06, 'opp'),
+    you: makeTop({ ring: 'balance', disk: 'core', tip: 'flat' }, -0.22, 0.08, 'you'),
+    opp: makeTop(OPPONENT_PARTS, 0.24, -0.06, 'opp'),
+    youVis: 0.4,
+    oppVis: 2.2,
     sparks: [],
     history: [],
     time: 0,
@@ -363,15 +309,46 @@ function mount() {
     last: performance.now(),
     pull: {
       active: false,
-      samples: [],
-      x: 0,
+      pointerId: null,
+      startX: 0,
+      startT: 0,
+      maxT: 0,
       slips: 0,
-      lastSpeed: 0,
+      bins: [],
+      lastBin: 0,
+      window: [],
+      lastSlipAt: 0,
     },
     handleT: 0,
     gearAngle: 0,
     autoPull: null,
+    spring: null,
+    visible: true,
+    onscreen: true,
+    looping: false,
   };
+
+  function fitView(view) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = view.canvas.getBoundingClientRect();
+    const w = Math.max(1, rect.width);
+    const h = Math.max(1, rect.height);
+    const nextW = Math.round(w * dpr);
+    const nextH = Math.round(h * dpr);
+    if (view.canvas.width !== nextW || view.canvas.height !== nextH) {
+      view.canvas.width = nextW;
+      view.canvas.height = nextH;
+    }
+    view.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    view.w = w;
+    view.h = h;
+  }
+
+  function fitAll() {
+    fitView(views.studio);
+    fitView(views.battle);
+    fitView(views.graph);
+  }
 
   function setPressed() {
     root.querySelectorAll('[data-part]').forEach((btn) => {
@@ -383,16 +360,11 @@ function mount() {
     });
   }
 
-  function describeBuild() {
-    const ring = RINGS[state.parts.ring];
-    const disk = DISKS[state.parts.disk];
-    const tip = TIPS[state.parts.tip];
-    partNote.textContent = `${ring.label} ring, ${disk.label.toLowerCase()} disk, ${tip.label.toLowerCase()} tip. ${ring.note} ${disk.note} ${tip.note}`;
-  }
-
   function resetTops() {
-    state.you = makeTop(state.parts, -0.3, 0.1, 'you');
-    state.opp = makeTop(OPPONENT_PARTS, 0.32, -0.08, 'opp');
+    state.you = makeTop(state.parts, -0.22, 0.08, 'you');
+    state.opp = makeTop(OPPONENT_PARTS, 0.24, -0.06, 'opp');
+    state.youVis = 0.4;
+    state.oppVis = 2.2;
     state.sparks = [];
     state.history = [];
     state.time = 0;
@@ -401,25 +373,34 @@ function mount() {
     outcomeEl.textContent = 'Pull the ripcord to launch both tops.';
   }
 
-  function triggerExplode() {
-    state.explodeDir = 1;
+  function beginExplode(nextParts) {
+    state.pendingParts = nextParts;
+    state.explodePhase = reduceMotion ? 'swap' : 'open';
+    state.explodeT = 0;
+    if (reduceMotion) {
+      state.shownParts = { ...nextParts };
+      state.explode = 0;
+      state.explodePhase = 'idle';
+      state.pendingParts = null;
+    }
   }
 
   function swapPart(layer, value) {
     if (state.parts[layer] === value) return;
-    state.parts[layer] = value;
+    const next = { ...state.parts, [layer]: value };
+    state.parts = next;
     applyParts(state.you, state.parts);
     setPressed();
-    describeBuild();
-    triggerExplode();
+    beginExplode(next);
     if (!state.battling) resetTops();
+    requestDraw();
   }
 
   function setArena(id) {
     state.arena = ARENAS[id];
-    arenaNote.textContent = state.arena.note;
     setPressed();
     resetTops();
+    requestDraw();
   }
 
   root.querySelectorAll('[data-part]').forEach((btn) => {
@@ -443,68 +424,52 @@ function mount() {
   });
 
   function handleTravel() {
-    const max = Math.max(8, track.clientWidth - handle.offsetWidth - 10);
-    return max;
+    return Math.max(8, track.clientWidth - handle.offsetWidth);
   }
 
   function setHandle(t) {
     state.handleT = clamp(t, 0, 1);
-    handle.style.left = `${0.35 + state.handleT * handleTravel()}px`;
-    state.gearAngle = state.handleT * 420;
-    gear.style.transform = `rotate(${state.gearAngle}deg)`;
+    const travelPx = state.handleT * handleTravel();
+    handle.style.left = `${travelPx}px`;
+    teeth.style.transform = `translateX(${-travelPx}px)`;
+    state.gearAngle = travelPx / PINION_RADIUS;
+    gear.style.transform = `rotate(${state.gearAngle}rad)`;
     ripcord.setAttribute('aria-valuenow', String(Math.round(state.handleT * 100)));
     ripcord.setAttribute('aria-valuetext', state.handleT < 0.02 ? 'Cord seated' : `Pulled ${Math.round(state.handleT * 100)} percent`);
   }
 
-  function pullQuality(samples, slips) {
-    if (samples.length < 3) return { quality: 0.18, speed: 0, smooth: 0.2, slips };
-    const speeds = [];
-    let backtracks = 0;
-    let pauses = 0;
-    for (let i = 1; i < samples.length; i += 1) {
-      const dt = Math.max(0.001, (samples[i].t - samples[i - 1].t) / 1000);
-      const dx = samples[i].x - samples[i - 1].x;
-      const speed = dx / dt;
-      speeds.push(speed);
-      if (dx < -0.004) backtracks += 1;
-      if (speed < 0.12) pauses += 1;
+  function pullQuality() {
+    const bins = state.pull.bins;
+    const slips = state.pull.slips;
+    const distance = state.pull.maxT;
+    if (bins.length < 4) return { quality: 0.18, slips, smooth: 0.2 };
+    const spans = [];
+    for (let i = 1; i < bins.length; i += 1) {
+      spans.push(Math.max(0.008, (bins[i] - bins[i - 1]) / 1000));
     }
-    const mean = speeds.reduce((a, b) => a + b, 0) / speeds.length;
-    const variance = speeds.reduce((a, b) => a + (b - mean) ** 2, 0) / speeds.length;
-    const cv = mean > 0.05 ? Math.sqrt(variance) / mean : 1.4;
-    const duration = (samples[samples.length - 1].t - samples[0].t) / 1000;
-    const distance = samples[samples.length - 1].x - samples[0].x;
+    const mean = spans.reduce((a, b) => a + b, 0) / spans.length;
+    const variance = spans.reduce((a, b) => a + (b - mean) ** 2, 0) / spans.length;
+    const cv = mean > 0 ? Math.sqrt(variance) / mean : 1.4;
+    const duration = (bins[bins.length - 1] - bins[0]) / 1000;
     const avgSpeed = duration > 0 ? distance / duration : 0;
     const speedFactor = clamp(avgSpeed / 1.55, 0.18, 1.08);
-    const smooth = clamp(1 - cv * 0.72 - pauses * 0.035 - backtracks * 0.08 - slips * 0.07, 0.12, 1);
+    const smooth = clamp(1 - cv * 0.7 - slips * 0.09, 0.12, 1);
     const reach = clamp(distance / 0.86, 0.2, 1);
-    const quality = clamp(speedFactor * smooth * reach, 0.12, 1);
+    const quality = clamp(speedFactor * smooth * reach * (0.86 ** slips), 0.12, 1);
     return { quality, speed: avgSpeed, smooth, slips };
   }
 
-  function launch(quality, detail) {
+  function launch(quality) {
     if (state.battling) return;
     resetTops();
-    const q = clamp(quality, 0.12, 1);
-    const torque = state.parts.disk === 'core' ? 1.05 : 0.99;
-    state.you.omega = MAX_OMEGA * q * torque;
-    state.opp.omega = MAX_OMEGA * (0.9 + Math.random() * 0.06);
-    state.you.vx = 0.12;
-    state.you.vy = 0.55 + q * 0.2;
-    state.opp.vx = -0.1;
-    state.opp.vy = -0.62;
+    launchTops(state.you, state.opp, quality);
     state.battling = true;
     state.settled = false;
     state.time = 0;
     state.history = [{ t: 0, you: rpmOf(state.you.omega), opp: rpmOf(state.opp.omega) }];
     outcomeEl.textContent = 'Battle live.';
-    if (detail) {
-      const slipText = detail.slips ? ` ${detail.slips} tooth slip${detail.slips === 1 ? '' : 's'}.` : ' Clean tooth engagement.';
-      launchReadout.textContent = `Launch ${Math.round(rpmOf(state.you.omega))} RPM. Smoothness ${Math.round(detail.smooth * 100)}%.${slipText}`;
-    } else {
-      launchReadout.textContent = `Clean keyboard pull. Launch ${Math.round(rpmOf(state.you.omega))} RPM.`;
-    }
-    setHandle(0);
+    startSpring();
+    wake();
   }
 
   function finishBattle() {
@@ -513,9 +478,9 @@ function mount() {
     state.battling = false;
     const youOut = state.you.out;
     const oppOut = state.opp.out;
-    let text = '';
+    let text = 'The dish went quiet.';
     if (youOut === 'ringout' && oppOut === 'ringout') {
-      text = 'Both tops left the dish. No clear finish.';
+      text = 'Both tops left the dish.';
     } else if (oppOut === 'ringout' && youOut !== 'ringout') {
       text = 'Ring-out knockout. Your top sent the opponent into a pocket.';
     } else if (youOut === 'ringout' && oppOut !== 'ringout') {
@@ -528,169 +493,21 @@ function mount() {
       text = state.you.omega >= state.opp.omega
         ? 'Survivor finish. Your top lasted a fraction longer.'
         : 'Outspin finish. The opponent lasted a fraction longer.';
-    } else {
-      text = 'The dish went quiet.';
-    }
-    if (state.arena.id === 'kadai' && (youOut === 'ringout' || oppOut === 'ringout')) {
-      text = 'The wok has no pockets. This finish should not have been a ring-out.';
     }
     outcomeEl.textContent = text;
   }
 
-  function stepTop(top, arena, dt) {
-    if (!top.alive) return;
-    const r = Math.hypot(top.x, top.y);
-    if (r > 0.0008) {
-      const pull = arena.slope * r;
-      top.vx -= (top.x / r) * pull * dt;
-      top.vy -= (top.y / r) * pull * dt;
-    }
-
-    const grip = top.tip.friction * arena.surface;
-    const spinGrip = top.tip.friction * (0.5 + 0.5 * arena.surface);
-    const dir = top.owner === 'you' ? 1 : -1;
-    top.travel += (1.4 + top.tip.hunt * 1.6) * dt * dir;
-    if (r > 0.012) {
-      const nx = top.x / r;
-      const ny = top.y / r;
-      const stamina = clamp(top.omega / MAX_OMEGA, 0, 1);
-      const dish = arena.id === 'kadai' ? 0.7 : 1;
-      const cruise = (top.tip.id === 'flat' ? 0.4 : 0.17) * dish;
-      const sweep = top.tip.id === 'flat' ? 0.28 * Math.sin(top.travel * 0.95) : 0.05 * Math.sin(top.travel);
-      const targetR = arena.radius * clamp((cruise + sweep) * (0.62 + 0.38 * stamina), 0.08, 0.7);
-      const radial = (targetR - r) * (2.8 + grip * 10);
-      top.vx += nx * radial * dt;
-      top.vy += ny * radial * dt;
-      const orbit = (top.tip.id === 'flat' ? 1.7 : 0.42) * (0.35 + stamina) * (0.45 + arena.surface * 0.7);
-      top.vx += -ny * orbit * dt * dir;
-      top.vy += nx * orbit * dt * dir;
-    }
-
-    const slide = Math.exp(-(0.55 + grip * 3.4) * dt);
-    top.vx *= slide;
-    top.vy *= slide;
-
-    const decay = (spinGrip * 18.5 + top.ring.drag * 26 + Math.hypot(top.vx, top.vy) * 0.85) / top.disk.inertia;
-    top.omega = Math.max(0, top.omega - decay * dt * (0.78 + top.omega * 0.016));
-    top.angle += top.omega * dt * (top.owner === 'you' ? 1 : -1);
-
-    top.x += top.vx * dt;
-    top.y += top.vy * dt;
-
-    if (top.omega < 30) {
-      top.tilt = Math.min(0.9, (30 - top.omega) / 30);
-      top.precess += (2.4 + top.tilt * 5) * dt;
-    } else {
-      top.tilt *= 0.92;
-    }
-
-    if (top.omega < 6.2) {
-      top.alive = false;
-      top.out = 'spinout';
-      top.vx = 0;
-      top.vy = 0;
-    }
-  }
-
-  function contain(top, arena) {
-    if (!top.alive) return;
-    const r = Math.hypot(top.x, top.y);
-    const limit = arena.radius - top.ring.radius * 0.28;
-    const ang = Math.atan2(top.y, top.x);
-    if (arena.pockets && state.time > 1.2 && r > arena.radius * 0.91) {
-      for (let i = 0; i < arena.pockets; i += 1) {
-        const pocket = -Math.PI / 2 + (i * Math.PI * 2) / arena.pockets;
-        let d = Math.abs(ang - pocket);
-        d = Math.min(d, Math.PI * 2 - d);
-        if (d < arena.pocketHalf) {
-          top.alive = false;
-          top.out = 'ringout';
-          top.x += Math.cos(ang) * 0.08;
-          top.y += Math.sin(ang) * 0.08;
-          return;
-        }
-      }
-    }
-    if (r <= limit) return;
-    const nx = top.x / r;
-    const ny = top.y / r;
-    top.x = nx * limit;
-    top.y = ny * limit;
-    const vn = top.vx * nx + top.vy * ny;
-    if (vn > 0) {
-      top.vx -= (1 + arena.wall) * vn * nx;
-      top.vy -= (1 + arena.wall) * vn * ny;
-      top.omega *= 0.988;
-    }
-  }
-
-  function huntOther(top, other, arena, dt) {
-    if (!top.alive || !other.alive || top.tip.id !== 'flat') return;
-    const dx = other.x - top.x;
-    const dy = other.y - top.y;
-    const dist = Math.hypot(dx, dy) || 0.001;
-    const seek = top.tip.hunt * top.tip.friction * arena.surface * (8.5 + top.ring.attack * 3.2);
-    top.vx += (dx / dist) * seek * dt;
-    top.vy += (dy / dist) * seek * dt;
-  }
-
-  function collide(a, b) {
-    if (!a.alive || !b.alive) return;
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const dist = Math.hypot(dx, dy) || 0.0001;
-    const min = a.ring.radius + b.ring.radius;
-    if (dist >= min) return;
-    const nx = dx / dist;
-    const ny = dy / dist;
-    const overlap = min - dist;
-    const inv = 1 / a.disk.mass + 1 / b.disk.mass;
-    a.x -= nx * overlap * (1 / a.disk.mass) / inv;
-    a.y -= ny * overlap * (1 / a.disk.mass) / inv;
-    b.x += nx * overlap * (1 / b.disk.mass) / inv;
-    b.y += ny * overlap * (1 / b.disk.mass) / inv;
-    const velN = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
-    if (velN > 0) return;
-    const e = 0.26 + 0.2 * ((a.ring.restitution + b.ring.restitution) / 2);
-    const j = (-(1 + e) * velN) / inv;
-    a.vx -= (j / a.disk.mass) * nx;
-    a.vy -= (j / a.disk.mass) * ny;
-    b.vx += (j / b.disk.mass) * nx;
-    b.vy += (j / b.disk.mass) * ny;
-    const aKick = 0.22 + 0.5 * a.ring.attack;
-    const bKick = 0.22 + 0.5 * b.ring.attack;
-    a.vx -= nx * bKick;
-    a.vy -= ny * bKick;
-    b.vx += nx * aKick;
-    b.vy += ny * aKick;
-    a.omega = Math.max(0, a.omega - (Math.abs(j) * 1.7) / a.disk.inertia);
-    b.omega = Math.max(0, b.omega - (Math.abs(j) * 1.7) / b.disk.inertia);
-    if (Math.abs(j) > 0.18) {
-      const px = (a.x + b.x) / 2;
-      const py = (a.y + b.y) / 2;
-      for (let i = 0; i < 7; i += 1) {
-        const ang = Math.random() * Math.PI * 2;
-        const spd = 0.4 + Math.random() * 0.9;
-        state.sparks.push({
-          x: px,
-          y: py,
-          vx: Math.cos(ang) * spd,
-          vy: Math.sin(ang) * spd,
-          life: 1,
-        });
-      }
-    }
-  }
-
   function physics(dt) {
-    if (!state.battling) return;
+    if (!state.battling) {
+      if (!state.you.alive) stepTop(state.you, state.arena, dt);
+      if (!state.opp.alive) stepTop(state.opp, state.arena, dt);
+      return;
+    }
     stepTop(state.you, state.arena, dt);
     stepTop(state.opp, state.arena, dt);
-    huntOther(state.you, state.opp, state.arena, dt);
-    huntOther(state.opp, state.you, state.arena, dt);
-    collide(state.you, state.opp);
-    contain(state.you, state.arena);
-    contain(state.opp, state.arena);
+    collide(state.you, state.opp, state.sparks);
+    contain(state.you, state.arena, state.time);
+    contain(state.opp, state.arena, state.time);
     state.time += dt;
     if (state.history.length === 0 || state.time - state.history[state.history.length - 1].t > 0.05) {
       state.history.push({
@@ -702,41 +519,32 @@ function mount() {
     state.sparks = state.sparks.filter((spark) => {
       spark.x += spark.vx * dt;
       spark.y += spark.vy * dt;
-      spark.life -= dt * 3.4;
+      spark.life -= dt * 3.6;
       return spark.life > 0;
     });
-    if (state.time > 16 && state.you.alive && state.opp.alive) {
-      if (state.you.omega >= state.opp.omega) {
-        state.opp.alive = false;
-        state.opp.out = 'spinout';
-      } else {
-        state.you.alive = false;
-        state.you.out = 'spinout';
-      }
-    }
     if (!state.you.alive || !state.opp.alive) finishBattle();
   }
 
   function drawStudio() {
-    const { ctx, w, h } = fitCanvas(studioCanvas);
+    const { ctx, w, h } = views.studio;
     ctx.clearRect(0, 0, w, h);
-    const sky = ctx.createLinearGradient(0, 0, 0, h);
-    sky.addColorStop(0, '#ffffff');
-    sky.addColorStop(1, '#f3f3f3');
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, w, h);
-    const lamp = ctx.createRadialGradient(w * 0.32, h * 0.18, 10, w * 0.4, h * 0.3, w * 0.55);
-    lamp.addColorStop(0, 'rgba(255,255,255,0.9)');
-    lamp.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = lamp;
-    ctx.fillRect(0, 0, w, h);
     const scale = Math.min(w / 640, h / 280);
-    drawTopStudio(ctx, w * 0.5, h * 0.5, state.parts, state.studioAngle, state.explode, scale * 1.05);
+    drawTopStudio(
+      ctx,
+      w * 0.5,
+      h * 0.5,
+      state.shownParts,
+      state.studioAngle,
+      state.explode,
+      scale * 1.05,
+      YOU_ACCENT,
+      state.swapSlide,
+    );
   }
 
   function battleProjector(w, h) {
     const cx = w * 0.5;
-    const cy = h * 0.54;
+    const cy = h * 0.5;
     const rx = Math.min(w * 0.4, h * 0.62);
     const ry = rx * (state.arena.id === 'kadai' ? 0.62 : 0.5);
     return {
@@ -746,14 +554,27 @@ function mount() {
       ry,
       proj(x, y) {
         const r = Math.hypot(x, y);
-        const depth = state.arena.id === 'kadai' ? 28 : 16;
+        const depth = state.arena.id === 'kadai' ? 30 : 18;
         const z = depth * (1 - Math.min(1, (r / state.arena.radius) ** 2));
         return {
           x: cx + x * rx,
-          y: cy + y * ry - z,
+          y: cy + y * ry + z,
         };
       },
     };
+  }
+
+  function drawPocketBay(ctx, view, ang) {
+    const half = state.arena.pocketHalf;
+    ctx.beginPath();
+    ctx.ellipse(view.cx, view.cy, view.rx + 2, view.ry + 2, 0, ang - half, ang + half);
+    ctx.ellipse(view.cx, view.cy, view.rx + 22, view.ry + 16, 0, ang + half, ang - half, true);
+    ctx.closePath();
+    ctx.fillStyle = '#d7c4ae';
+    ctx.fill();
+    ctx.strokeStyle = '#b08968';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
   }
 
   function drawArena(ctx, w, h, view) {
@@ -762,78 +583,92 @@ function mount() {
     ctx.fillRect(0, 0, w, h);
 
     if (state.arena.id === 'stadium') {
-      ctx.fillStyle = '#eceff2';
+      ctx.fillStyle = '#e7d3be';
       ctx.beginPath();
-      ctx.ellipse(view.cx, view.cy + 10, view.rx + 18, view.ry + 16, 0, 0, Math.PI * 2);
+      ctx.ellipse(view.cx, view.cy + 12, view.rx + 20, view.ry + 16, 0, 0, Math.PI * 2);
       ctx.fill();
-      const dish = ctx.createRadialGradient(view.cx - 20, view.cy - 16, 10, view.cx, view.cy, view.rx);
-      dish.addColorStop(0, '#f7f8f9');
-      dish.addColorStop(0.7, '#d9dee3');
-      dish.addColorStop(1, '#c3cad1');
+      for (let i = 0; i < 3; i += 1) {
+        const ang = -Math.PI / 2 + (i * Math.PI * 2) / 3;
+        drawPocketBay(ctx, view, ang);
+      }
+      const dish = ctx.createRadialGradient(view.cx - 18, view.cy + 10, 12, view.cx, view.cy + 8, view.rx);
+      dish.addColorStop(0, '#f3e6d6');
+      dish.addColorStop(0.62, '#e2cbb3');
+      dish.addColorStop(1, '#c9a888');
       ctx.fillStyle = dish;
       ctx.beginPath();
       ctx.ellipse(view.cx, view.cy, view.rx, view.ry, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#8d959c';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#a78464';
+      ctx.lineWidth = 2.4;
       ctx.stroke();
-      for (let i = 0; i < 4; i += 1) {
-        const ang = -Math.PI / 2 + (i * Math.PI) / 2;
-        const px = view.cx + Math.cos(ang) * (view.rx + 2);
-        const py = view.cy + Math.sin(ang) * (view.ry + 2);
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.ellipse(px, py, 16, 11, ang, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#9aa3aa';
-        ctx.stroke();
-      }
     } else {
-      ctx.fillStyle = '#e8e8e8';
+      ctx.fillStyle = '#d9dde1';
       ctx.beginPath();
-      ctx.ellipse(view.cx, view.cy + 14, view.rx + 22, view.ry + 18, 0, 0, Math.PI * 2);
+      ctx.ellipse(view.cx, view.cy + 16, view.rx + 24, view.ry + 18, 0, 0, Math.PI * 2);
       ctx.fill();
-      const wok = ctx.createRadialGradient(view.cx - 24, view.cy - 20, 8, view.cx, view.cy + 8, view.rx);
-      wok.addColorStop(0, '#f4f5f6');
-      wok.addColorStop(0.45, '#c5c9ce');
-      wok.addColorStop(1, '#8f959c');
+      const wok = ctx.createRadialGradient(view.cx - 20, view.cy + 14, 10, view.cx, view.cy + 10, view.rx);
+      wok.addColorStop(0, '#f7f8f9');
+      wok.addColorStop(0.4, '#c9ced3');
+      wok.addColorStop(1, '#8b9299');
       ctx.fillStyle = wok;
       ctx.beginPath();
       ctx.ellipse(view.cx, view.cy, view.rx, view.ry, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#6f767d';
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#6d747b';
+      ctx.lineWidth = 5;
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.38)';
       ctx.lineWidth = 1;
-      for (let i = 0; i < 7; i += 1) {
+      for (let i = 0; i < 8; i += 1) {
         ctx.beginPath();
-        ctx.ellipse(view.cx, view.cy, view.rx * (0.28 + i * 0.1), view.ry * (0.28 + i * 0.1), 0, 0, Math.PI * 2);
+        ctx.ellipse(view.cx, view.cy + 2, view.rx * (0.24 + i * 0.09), view.ry * (0.24 + i * 0.09), 0, 0.2, Math.PI * 1.1);
         ctx.stroke();
       }
+      [-1, 1].forEach((side) => {
+        const hx = view.cx + side * (view.rx + 16);
+        const hy = view.cy + 4;
+        ctx.beginPath();
+        ctx.ellipse(hx, hy, 11, 16, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = '#6a7178';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(hx - side * 2, hy - 10, 2.1, 0, Math.PI * 2);
+        ctx.fillStyle = '#4e555b';
+        ctx.fill();
+      });
     }
   }
 
   function drawBattle() {
-    const { ctx, w, h } = fitCanvas(battleCanvas);
+    const { ctx, w, h } = views.battle;
     const view = battleProjector(w, h);
     drawArena(ctx, w, h, view);
     const scale = Math.min(w / 720, h / 420) * 1.15;
     const tops = [state.you, state.opp].sort((a, b) => a.y - b.y);
-    tops.forEach((top) => drawBattleTop(ctx, top, view.proj, scale));
+    tops.forEach((top) => {
+      drawBattleTop(ctx, top, view.proj, scale, top.owner === 'you' ? state.youVis : state.oppVis);
+    });
     state.sparks.forEach((spark) => {
       const p = view.proj(spark.x, spark.y);
+      const p2 = view.proj(spark.x - spark.vx * 0.05, spark.y - spark.vy * 0.05);
       ctx.globalAlpha = spark.life;
-      ctx.fillStyle = '#f4efe4';
-      ctx.fillRect(p.x, p.y, 2, 2);
-      ctx.fillStyle = '#111';
-      ctx.fillRect(p.x + 1, p.y - 1, 1.2, 1.2);
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 1.6 * spark.life;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p2.x, p2.y);
+      ctx.stroke();
+      ctx.strokeStyle = '#f4efe4';
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
       ctx.globalAlpha = 1;
     });
   }
 
   function drawGraph() {
-    const { ctx, w, h } = fitCanvas(graphCanvas);
+    const { ctx, w, h } = views.graph;
     ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, w, h);
@@ -846,12 +681,22 @@ function mount() {
     ctx.stroke();
     const maxRpm = 12000;
     const maxT = Math.max(8, state.history.length ? state.history[state.history.length - 1].t : 8);
-    const xOf = (t) => 28 + (t / maxT) * (w - 42);
+    const xOf = (t) => 28 + (t / maxT) * (w - 52);
     const yOf = (rpm) => (h - 18) - (rpm / maxRpm) * (h - 34);
-    function strokeSeries(key, color) {
+    const wobbleY = yOf(rpmOf(WOBBLE_OMEGA));
+    ctx.setLineDash([2, 4]);
+    ctx.strokeStyle = '#c8c8c8';
+    ctx.beginPath();
+    ctx.moveTo(28, wobbleY);
+    ctx.lineTo(w - 10, wobbleY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    function strokeSeries(key, color, dash) {
       if (state.history.length < 2) return;
       ctx.strokeStyle = color;
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash(dash);
       ctx.beginPath();
       state.history.forEach((pt, i) => {
         const x = xOf(pt.t);
@@ -860,16 +705,99 @@ function mount() {
         else ctx.lineTo(x, y);
       });
       ctx.stroke();
+      ctx.setLineDash([]);
+      const last = state.history[state.history.length - 1];
+      ctx.fillStyle = color;
+      ctx.font = '11px ui-sans-serif, system-ui, sans-serif';
+      ctx.fillText(key === 'you' ? 'You' : 'Opp', xOf(last.t) + 4, yOf(last[key]) + 3);
     }
-    strokeSeries('opp', '#6a6a6a');
-    strokeSeries('you', '#111111');
+    strokeSeries('opp', OPP_ACCENT, [5, 4]);
+    strokeSeries('you', YOU_ACCENT, []);
     ctx.fillStyle = '#6a6a6a';
     ctx.font = '11px ui-sans-serif, system-ui, sans-serif';
     ctx.fillText('RPM', 8, 14);
   }
 
+  function drawAll() {
+    drawStudio();
+    drawBattle();
+    drawGraph();
+  }
+
+  function animating() {
+    return (
+      state.battling
+      || state.explodePhase !== 'idle'
+      || state.pull.active
+      || state.autoPull
+      || state.spring
+      || (!state.you.alive && (state.you.fall < 1 || state.you.tilt < 1.1))
+      || (!state.opp.alive && (state.opp.fall < 1 || state.opp.tilt < 1.1))
+      || state.sparks.length > 0
+    );
+  }
+
+  function canRun() {
+    return state.visible && state.onscreen && !document.hidden;
+  }
+
+  function stepExplode(frame) {
+    if (state.explodePhase === 'idle') return;
+    state.explodeT += frame;
+    if (state.explodePhase === 'open') {
+      const t = clamp(state.explodeT / 0.22, 0, 1);
+      state.explode = easeOutCubic(t);
+      state.swapSlide = 0;
+      if (t >= 1) {
+        state.explodePhase = 'swap';
+        state.explodeT = 0;
+      }
+    } else if (state.explodePhase === 'swap') {
+      const t = clamp(state.explodeT / 0.2, 0, 1);
+      state.explode = 1;
+      state.swapSlide = t < 0.5 ? -easeInOut(t * 2) : easeInOut((t - 0.5) * 2);
+      if (t >= 0.5 && state.pendingParts) {
+        state.shownParts = { ...state.pendingParts };
+      }
+      if (t >= 1) {
+        state.explodePhase = 'close';
+        state.explodeT = 0;
+        state.swapSlide = 0;
+        state.pendingParts = null;
+      }
+    } else if (state.explodePhase === 'close') {
+      const t = clamp(state.explodeT / 0.24, 0, 1);
+      const bounce = t < 0.78 ? easeOutCubic(t / 0.78) : 1 + Math.sin((t - 0.78) / 0.22 * Math.PI) * 0.08;
+      state.explode = 1 - bounce;
+      if (t >= 1) {
+        state.explode = 0;
+        state.explodePhase = 'idle';
+      }
+    }
+  }
+
+  function startSpring() {
+    state.spring = { t: 0, from: state.handleT };
+  }
+
+  function stepSpring(frame) {
+    if (!state.spring) return;
+    state.spring.t += frame;
+    const u = clamp(state.spring.t / (reduceMotion ? 0.08 : 0.28), 0, 1);
+    const eased = 1 - (1 - u) ** 3;
+    setHandle(lerp(state.spring.from, 0, eased));
+    if (u >= 1) {
+      state.spring = null;
+      setHandle(0);
+    }
+  }
+
   function tick(now) {
-    const frame = Math.min(0.05, (now - state.last) / 1000);
+    if (!canRun()) {
+      state.looping = false;
+      return;
+    }
+    const frame = Math.min(0.05, Math.max(0, (now - state.last) / 1000));
     state.last = now;
     state.acc += frame;
     while (state.acc >= DT) {
@@ -877,24 +805,8 @@ function mount() {
       state.acc -= DT;
     }
 
-    if (state.explodeDir !== 0) {
-      state.explode += state.explodeDir * frame * 3.4;
-      if (state.explode >= 1) {
-        state.explode = 1;
-        state.explodeDir = -1;
-      } else if (state.explode <= 0 && state.explodeDir < 0) {
-        state.explode = 0;
-        state.explodeDir = 0;
-      }
-    }
-
-    if (!state.battling) {
-      state.studioAngle += frame * 0.7;
-      state.you.angle += frame * 0.8;
-      state.opp.angle -= frame * 0.6;
-    } else {
-      state.studioAngle += frame * (0.4 + state.you.omega * 0.02);
-    }
+    stepExplode(frame);
+    stepSpring(frame);
 
     if (state.autoPull) {
       state.autoPull.t += frame;
@@ -902,59 +814,118 @@ function mount() {
       setHandle(t);
       if (t >= 1) {
         state.autoPull = null;
-        launch(0.93, null);
+        launch(0.93);
       }
     }
 
-    drawStudio();
-    drawBattle();
-    drawGraph();
+    const youSpin = Math.min(Math.abs(state.you.omega), 22);
+    const oppSpin = Math.min(Math.abs(state.opp.omega), 22);
+    if (!reduceMotion) {
+      state.studioAngle += frame * (state.battling ? 0.35 + youSpin * 0.03 : 0);
+      state.youVis += frame * (state.battling ? youSpin : 0);
+      state.oppVis -= frame * (state.battling ? oppSpin : 0);
+    }
+
+    if (!state.battling) {
+      if (!state.you.alive) stepTop(state.you, state.arena, frame);
+      if (!state.opp.alive) stepTop(state.opp, state.arena, frame);
+    }
+
+    drawAll();
+    if (animating()) {
+      requestAnimationFrame(tick);
+    } else {
+      state.looping = false;
+    }
+  }
+
+  function wake() {
+    if (state.looping || !canRun()) return;
+    state.looping = true;
+    state.last = performance.now();
     requestAnimationFrame(tick);
   }
 
-  function pointerPos(event) {
-    const rect = track.getBoundingClientRect();
-    return clamp((event.clientX - rect.left) / rect.width, 0, 1);
+  function requestDraw() {
+    drawAll();
+    if (animating()) wake();
+  }
+
+  function pointerNearHandle(event) {
+    const rect = handle.getBoundingClientRect();
+    return event.clientX >= rect.left - 10 && event.clientX <= rect.right + 10
+      && event.clientY >= rect.top - 10 && event.clientY <= rect.bottom + 10;
+  }
+
+  function markSlip(now) {
+    if (now - state.pull.lastSlipAt < 40) return;
+    state.pull.slips += 1;
+    state.pull.lastSlipAt = now;
+    const kick = 0.5 / BIN_COUNT;
+    state.pull.maxT = Math.max(0, state.pull.maxT - kick);
+    setHandle(state.pull.maxT);
+    ripcord.classList.add('is-slip');
+    window.setTimeout(() => ripcord.classList.remove('is-slip'), 90);
   }
 
   function onPointerDown(event) {
-    if (state.battling || state.autoPull) return;
+    if (state.battling || state.autoPull || state.spring) return;
+    if (event.button !== 0) return;
+    if (state.pull.pointerId != null) return;
+    if (!pointerNearHandle(event)) return;
+    state.pull.pointerId = event.pointerId;
     ripcord.setPointerCapture(event.pointerId);
     state.pull.active = true;
-    state.pull.samples = [{ t: performance.now(), x: pointerPos(event) }];
+    state.pull.startX = event.clientX;
+    state.pull.startT = state.handleT;
+    state.pull.maxT = state.handleT;
     state.pull.slips = 0;
-    state.pull.lastSpeed = 0;
-    setHandle(pointerPos(event));
+    state.pull.bins = [performance.now()];
+    state.pull.lastBin = 0;
+    state.pull.window = [{ t: performance.now(), x: state.handleT }];
+    state.pull.lastSlipAt = 0;
+    wake();
     event.preventDefault();
   }
 
   function onPointerMove(event) {
-    if (!state.pull.active) return;
-    const x = pointerPos(event);
+    if (!state.pull.active || event.pointerId !== state.pull.pointerId) return;
     const now = performance.now();
-    const prev = state.pull.samples[state.pull.samples.length - 1];
-    const dt = Math.max(0.001, (now - prev.t) / 1000);
-    const speed = (x - prev.x) / dt;
-    if (state.pull.lastSpeed > 0.4 && speed < state.pull.lastSpeed * 0.38) {
-      state.pull.slips += 1;
-      ripcord.classList.add('is-slip');
-      window.setTimeout(() => ripcord.classList.remove('is-slip'), 90);
+    const travel = handleTravel();
+    const next = clamp(state.pull.startT + (event.clientX - state.pull.startX) / travel, 0, 1);
+    if (next + 0.012 < state.pull.maxT) markSlip(now);
+    if (next > state.pull.maxT) state.pull.maxT = next;
+    setHandle(state.pull.maxT);
+
+    const bin = Math.min(BIN_COUNT, Math.floor(state.pull.maxT * BIN_COUNT));
+    if (bin > state.pull.lastBin) {
+      for (let b = state.pull.lastBin + 1; b <= bin; b += 1) state.pull.bins.push(now);
+      if (bin - state.pull.lastBin > 2) markSlip(now);
+      state.pull.lastBin = bin;
     }
-    state.pull.lastSpeed = speed;
-    state.pull.samples.push({ t: now, x });
-    setHandle(x);
+
+    state.pull.window.push({ t: now, x: next });
+    while (state.pull.window.length && now - state.pull.window[0].t > 25) {
+      if (state.pull.window.length === 1) break;
+      state.pull.window.shift();
+    }
+    const first = state.pull.window[0];
+    const dt = (now - first.t) / 1000;
+    if (dt >= 0.025) {
+      const speed = (next - first.x) / dt;
+      if (speed < 0.08 && state.pull.maxT > 0.08 && state.pull.maxT < 0.98) markSlip(now);
+    }
     event.preventDefault();
   }
 
   function onPointerUp(event) {
-    if (!state.pull.active) return;
+    if (!state.pull.active || (event.pointerId != null && event.pointerId !== state.pull.pointerId)) return;
     state.pull.active = false;
-    const detail = pullQuality(state.pull.samples, state.pull.slips);
-    if (state.handleT > 0.55) launch(detail.quality, detail);
-    else {
-      setHandle(0);
-      launchReadout.textContent = 'Pull farther across the teeth to launch.';
-    }
+    state.pull.pointerId = null;
+    const detail = pullQuality();
+    if (state.pull.maxT >= 0.55) launch(detail.quality);
+    else startSpring();
+    wake();
     event.preventDefault();
   }
 
@@ -964,8 +935,9 @@ function mount() {
   ripcord.addEventListener('pointercancel', onPointerUp);
 
   function keyboardLaunch() {
-    if (state.battling || state.autoPull) return;
+    if (state.battling || state.autoPull || state.spring) return;
     state.autoPull = { t: 0 };
+    wake();
   }
 
   ripcord.addEventListener('keydown', (event) => {
@@ -974,24 +946,38 @@ function mount() {
       keyboardLaunch();
     }
   });
-  window.addEventListener('keydown', (event) => {
-    if (event.key !== ' ' && event.key !== 'Enter') return;
-    const tag = document.activeElement && document.activeElement.tagName;
-    if (tag === 'BUTTON' || tag === 'A' || tag === 'INPUT' || tag === 'TEXTAREA') return;
-    if (document.activeElement === ripcord) return;
-    event.preventDefault();
-    keyboardLaunch();
-  });
 
-  window.addEventListener('resize', () => {
+  const resizeObserver = new ResizeObserver(() => {
+    fitAll();
     setHandle(state.handleT);
+    requestDraw();
+  });
+  resizeObserver.observe(studioCanvas);
+  resizeObserver.observe(battleCanvas);
+  resizeObserver.observe(graphCanvas);
+
+  const intersection = new IntersectionObserver((entries) => {
+    state.onscreen = entries.some((entry) => entry.isIntersecting);
+    if (state.onscreen) {
+      requestDraw();
+      wake();
+    }
+  }, { threshold: 0.08 });
+  intersection.observe(root);
+
+  document.addEventListener('visibilitychange', () => {
+    state.visible = !document.hidden;
+    if (state.visible) {
+      requestDraw();
+      wake();
+    }
   });
 
   setPressed();
-  describeBuild();
   setHandle(0);
   resetTops();
-  requestAnimationFrame(tick);
+  fitAll();
+  drawAll();
 }
 
 if (document.readyState === 'loading') {

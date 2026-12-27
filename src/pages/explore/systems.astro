@@ -6,23 +6,19 @@ import { site } from '../../site';
   title={`Systems sandbox | ${site.name}`}
   description="A tactile Beyblade sandbox about mass, friction, launch quality, and arena constraints."
   showBackNav={true}
-  wide={true}
 >
   <article class="systems" id="systems-root">
     <p class="meta">Explore · Systems</p>
     <h1>Custom tops, real constraints</h1>
     <p class="lede">
-      I never left a first-generation Beyblade stock. Attack rings, weight disks, and tips came apart and went back together in combinations the box never suggested, then got tested in a plastic stadium and a homemade kadai wok. The same habit ran through LEGO Technic linkages and later through custom Pokémon ROMs: take the system apart, feel every constraint, and learn that a heavier or stronger part can still lose when the arena changes.
+      Gen-1 Beyblades never stayed stock for long. Attack rings, weight disks, and tips came apart and went back together, then got tested in a plastic stadium against a homemade kadai wok. The same habit ran through LEGO Technic linkages and custom Pokémon ROMs: change one constraint and a stronger part can still lose.
     </p>
 
-    <section class="studio" aria-labelledby="studio-heading">
-      <div class="studio-head">
-        <h2 id="studio-heading">Assembly</h2>
-        <p class="quiet">Tap a layer or a part. The stack separates on the spin gear, then locks again.</p>
-      </div>
+    <div class="stage">
       <canvas id="studio-canvas" width="640" height="280" aria-label="Exploded and assembled view of the custom top"></canvas>
+
       <div class="layers">
-        <div class="layer" data-layer="ring">
+        <div class="layer">
           <p class="layer-label">Attack ring</p>
           <div class="choices" role="group" aria-label="Attack ring">
             <button type="button" data-part="ring" data-value="recoil" aria-pressed="false">Recoil</button>
@@ -30,14 +26,14 @@ import { site } from '../../site';
             <button type="button" data-part="ring" data-value="endurance" aria-pressed="false">Endurance</button>
           </div>
         </div>
-        <div class="layer" data-layer="disk">
+        <div class="layer">
           <p class="layer-label">Weight disk</p>
           <div class="choices" role="group" aria-label="Weight disk">
             <button type="button" data-part="disk" data-value="rim" aria-pressed="false">Rim heavy</button>
             <button type="button" data-part="disk" data-value="core" aria-pressed="true">Core light</button>
           </div>
         </div>
-        <div class="layer" data-layer="tip">
+        <div class="layer">
           <p class="layer-label">Tip</p>
           <div class="choices" role="group" aria-label="Tip">
             <button type="button" data-part="tip" data-value="flat" aria-pressed="true">Flat grip</button>
@@ -45,32 +41,21 @@ import { site } from '../../site';
           </div>
         </div>
       </div>
-      <p class="part-note" id="part-note">Balance ring, core disk, flat tip. A stock middle build: enough bite to hunt, not enough rim mass to hold spin for long.</p>
-    </section>
 
-    <section class="arena-block" aria-labelledby="arena-heading">
-      <div class="arena-head">
-        <h2 id="arena-heading">Arena</h2>
-        <div class="arena-toggle" role="tablist" aria-label="Arena">
-          <button type="button" role="tab" data-arena="stadium" aria-selected="true">Plastic stadium</button>
-          <button type="button" role="tab" data-arena="kadai" aria-selected="false">Kadai wok</button>
-        </div>
+      <div class="arena-toggle" role="tablist" aria-label="Arena">
+        <button type="button" role="tab" data-arena="stadium" aria-selected="true">Plastic stadium</button>
+        <button type="button" role="tab" data-arena="kadai" aria-selected="false">Kadai wok</button>
       </div>
-      <p class="quiet" id="arena-note">Sloped plastic dish with knockout pockets. Torque and grip can end a match before spin runs out.</p>
-      <p class="quiet">Opponent: endurance ring, rim-heavy disk, needle tip. A stamina build that wants a long spin finish.</p>
+
       <canvas id="battle-canvas" width="720" height="420" aria-label="Live battle between your top and the opposing top"></canvas>
       <p class="outcome" id="outcome" aria-live="polite">Pull the ripcord to launch both tops.</p>
-    </section>
 
-    <section class="launch" aria-labelledby="launch-heading">
-      <h2 id="launch-heading">Ripcord</h2>
-      <p class="quiet">Drag the toothed cord in one smooth pull. Speed and steadiness both set launch RPM. A jerky pull slips teeth and wastes spin. Space or Enter runs a clean pull.</p>
       <div
         class="ripcord"
         id="ripcord"
         tabindex="0"
         role="slider"
-        aria-label="Zipper toothed ripcord"
+        aria-label="Toothed ripcord"
         aria-valuemin="0"
         aria-valuemax="100"
         aria-valuenow="0"
@@ -80,19 +65,13 @@ import { site } from '../../site';
           <span class="gear" id="launcher-gear"></span>
         </div>
         <div class="track" id="ripcord-track">
-          <div class="teeth" aria-hidden="true"></div>
+          <div class="teeth" id="ripcord-teeth" aria-hidden="true"></div>
           <div class="handle" id="ripcord-handle"></div>
         </div>
       </div>
-      <p class="launch-readout" id="launch-readout">Launch quality shows here after a pull.</p>
-    </section>
 
-    <section class="decay" aria-labelledby="decay-heading">
-      <h2 id="decay-heading">Spin decay</h2>
-      <p class="quiet">Your RPM against the opponent. The same build can win one dish and lose the other.</p>
       <canvas id="graph-canvas" width="720" height="140" aria-label="Live RPM over time for both tops"></canvas>
-      <p class="legend"><span class="you">You</span><span class="opp">Opponent</span></p>
-    </section>
+    </div>
   </article>
 </Layout>
 
@@ -101,28 +80,31 @@ import { site } from '../../site';
 </script>
 
 <style>
-  .systems { max-width: 100%; overflow-x: clip; }
-  .lede { max-width: 40rem; }
-  h2 { font-size: 1.05rem; margin-bottom: 0.35rem; }
-  .quiet { color: var(--quiet); font-size: 0.9375rem; margin-bottom: 0.9rem; }
-  .studio, .arena-block, .launch, .decay { margin-top: 2.6rem; }
-  .studio-head, .arena-head {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 0.6rem 1.2rem;
-    align-items: baseline;
+  .systems {
+    width: min(52rem, calc(100vw - 2.5rem));
+    margin-left: calc(50% - min(26rem, 50vw - 1.25rem));
+    max-width: none;
+    overflow-x: clip;
   }
+  .lede { max-width: 40rem; }
+  .stage { margin-top: 1.8rem; }
   canvas {
     display: block;
     width: 100%;
     height: auto;
     background: var(--paper);
-    border: 1px solid var(--rule);
   }
-  #studio-canvas { aspect-ratio: 16 / 7; }
-  #battle-canvas { aspect-ratio: 12 / 7; }
-  #graph-canvas { aspect-ratio: 36 / 7; }
+  #studio-canvas {
+    aspect-ratio: 16 / 7;
+    touch-action: manipulation;
+    cursor: pointer;
+  }
+  #battle-canvas { aspect-ratio: 12 / 7; margin-top: 1.1rem; }
+  #graph-canvas {
+    aspect-ratio: 36 / 7;
+    min-height: 110px;
+    margin-top: 1.15rem;
+  }
   .layers {
     display: grid;
     grid-template-columns: 1fr;
@@ -134,14 +116,16 @@ import { site } from '../../site';
     color: var(--quiet);
     font-size: 0.8125rem;
   }
-  .choices { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+  .choices, .arena-toggle { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+  .arena-toggle { margin-top: 1.15rem; }
   .choices button, .arena-toggle button {
     appearance: none;
     background: var(--paper);
     color: var(--quiet);
     border: 1px solid var(--rule);
     border-radius: 999px;
-    padding: 0.28rem 0.75rem;
+    min-height: 2.5rem;
+    padding: 0.4rem 0.85rem;
     font: inherit;
     font-size: 0.875rem;
     cursor: pointer;
@@ -156,8 +140,6 @@ import { site } from '../../site';
     outline: 2px solid var(--ink);
     outline-offset: 3px;
   }
-  .part-note { margin: 0.9rem 0 0; color: var(--quiet); font-size: 0.875rem; }
-  .arena-toggle { display: flex; flex-wrap: wrap; gap: 0.4rem; }
   .outcome {
     margin: 0.75rem 0 0;
     min-height: 1.6em;
@@ -170,7 +152,8 @@ import { site } from '../../site';
     align-items: center;
     touch-action: none;
     user-select: none;
-    padding: 0.35rem 0;
+    padding: 0.55rem 0 0.2rem;
+    margin-top: 0.35rem;
   }
   .launcher {
     width: 3.1rem;
@@ -182,70 +165,57 @@ import { site } from '../../site';
     background: #f6f6f6;
   }
   .gear {
-    width: 1.55rem;
-    height: 1.55rem;
+    width: 1.7rem;
+    height: 1.7rem;
     border: 1.5px solid var(--ink);
     border-radius: 50%;
     position: relative;
     background:
-      repeating-conic-gradient(from 0deg, var(--ink) 0 8deg, transparent 8deg 45deg);
-    mask: radial-gradient(circle, transparent 42%, #000 44%);
+      repeating-conic-gradient(from 0deg, #3a3a3a 0 10deg, transparent 10deg 40deg);
+    mask: radial-gradient(circle, transparent 38%, #000 40%);
   }
   .track {
     position: relative;
-    height: 2.4rem;
+    height: 2.7rem;
     border: 1px solid var(--rule);
     background: #fafafa;
     overflow: hidden;
   }
   .teeth {
     position: absolute;
-    inset: 0.55rem 0.4rem;
+    top: 0.62rem;
+    left: 0;
+    width: 200%;
+    height: 1.35rem;
     background:
       repeating-linear-gradient(
         90deg,
-        #cfcfcf 0 5px,
+        #b9b3aa 0 5px,
         transparent 5px 11px
       );
-    opacity: 0.9;
   }
   .handle {
     position: absolute;
     top: 50%;
-    left: 0.35rem;
-    width: 1.35rem;
-    height: 1.7rem;
-    margin-top: -0.85rem;
+    left: 0;
+    width: 36px;
+    height: 36px;
+    margin-top: -18px;
     border: 1px solid var(--ink);
     background: #ececec;
     box-shadow: inset 0 0 0 1px #fff;
     cursor: grab;
   }
   .handle:active { cursor: grabbing; }
-  .ripcord.is-slip .teeth { opacity: 0.35; }
-  .launch-readout { margin: 0.55rem 0 0; color: var(--quiet); font-size: 0.875rem; }
-  .legend {
-    display: flex;
-    gap: 1.2rem;
-    margin: 0.55rem 0 0;
-    color: var(--quiet);
-    font-size: 0.8125rem;
-  }
-  .legend .you::before, .legend .opp::before {
-    content: '';
-    display: inline-block;
-    width: 0.85rem;
-    height: 1px;
-    margin-right: 0.4rem;
-    vertical-align: middle;
-    background: var(--ink);
-  }
-  .legend .opp::before { background: var(--quiet); }
+  .ripcord.is-slip .teeth { opacity: 0.4; }
   @media (min-width: 640px) {
     .layers { grid-template-columns: 1fr 1fr 1fr; }
   }
   @media (max-width: 390px) {
     .systems { overflow-x: clip; }
     .choices button, .arena-toggle button { font-size: 0.8125rem; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .gear, .teeth, .handle { transition: none; }
   }
 </style>
