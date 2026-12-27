@@ -1,18 +1,11 @@
 import {
-  ACESFilmicToneMapping,
-  PCFSoftShadowMap,
-  PerspectiveCamera,
-  Raycaster,
-  Scene,
-  SRGBColorSpace,
-  Vector2,
-  Vector3,
-  WebGLRenderer,
+  ACESFilmicToneMapping, Camera, Material, Mesh, Object3D, PCFSoftShadowMap,
+  PerspectiveCamera, Raycaster, Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import { createLasagnaDish } from './lasagna';
 import { createShakshukaDish } from './shakshuka';
 import { createStudioRig } from './studio';
-import { createTextureBundle } from './textures';
+import { createLasagnaTextures, createShakshukaTextures, createSharedTextures, ShakshukaTextures } from './textures';
 import { DishController, DishId, LayerInfo } from './types';
 
 export interface CookingStageCallbacks {
@@ -20,30 +13,84 @@ export interface CookingStageCallbacks {
   onCalloutChange: (layer: LayerInfo | null) => void;
   onActionStateChange: (dish: DishId, active: boolean, complete: boolean) => void;
   onAnnounce: (message: string) => void;
+  onContextLost: () => void;
 }
 
 export interface CookingStageApi {
   setDish(dish: DishId): void;
-  setExplode(value: number, immediate?: boolean): void;
+  setExplode(value: number): void;
   triggerAction(): void;
   stepLayer(delta: number): void;
   rotateBy(deltaYaw: number): void;
-  getDish(): DishId;
-  getExplode(): number;
   dispose(): void;
 }
 
-export function mountCookingScene(
+const yieldSlice = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+const waitIdle = (): Promise<void> =>
+  new Promise((resolve) => {
+    const ric = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+    if (ric) ric(() => resolve(), { timeout: 500 });
+    else setTimeout(resolve, 24);
+  });
+
+/** Compile and optionally warm up one unique material per slice so no single task stalls the main thread */
+async function compileIncrementally(
+  roots: Object3D[],
+  camera: Camera,
+  scene: Scene,
+  renderer: WebGLRenderer,
+  isDisposed: () => boolean,
+  idle = false,
+  warmupDraw = false,
+): Promise<void> {
+  const seen = new Set<Material>();
+  const targets: Object3D[] = [];
+  const allMeshes: Object3D[] = [];
+  for (const root of roots) {
+    root.traverse((obj) => {
+      const mat = (obj as Mesh).material as Material | undefined;
+      if (mat) {
+        allMeshes.push(obj);
+        if (!seen.has(mat)) {
+          seen.add(mat);
+          targets.push(obj);
+        }
+      }
+    });
+  }
+  const savedVis = warmupDraw ? allMeshes.map((o) => o.visible) : [];
+  if (warmupDraw) {
+    for (const o of allMeshes) o.visible = false;
+    renderer.setScissorTest(true);
+    renderer.setScissor(0, 0, 1, 1);
+  }
+  for (const obj of targets) {
+    if (isDisposed()) break;
+    await renderer.compileAsync(obj, camera, scene);
+    if (warmupDraw) {
+      obj.visible = true;
+      renderer.render(scene, camera);
+      obj.visible = false;
+      renderer.clear();
+    }
+    await (idle ? waitIdle() : yieldSlice());
+  }
+  if (warmupDraw) {
+    renderer.setScissorTest(false);
+    allMeshes.forEach((o, i) => (o.visible = savedVis[i]));
+    renderer.clear();
+  }
+}
+
+export async function mountCookingScene(
   canvas: HTMLCanvasElement,
   callbacks: CookingStageCallbacks,
-): CookingStageApi {
-  // Verify WebGL availability gracefully before constructing renderer
+): Promise<CookingStageApi> {
   const glTest =
     canvas.getContext('webgl2', { alpha: true, antialias: true }) ||
     canvas.getContext('webgl', { alpha: true, antialias: true });
-  if (!glTest) {
-    throw new Error('WebGL unavailable');
-  }
+  if (!glTest) throw new Error('WebGL unavailable');
 
   const renderer = new WebGLRenderer({
     canvas,
@@ -58,56 +105,55 @@ export function mountCookingScene(
   renderer.toneMappingExposure = 0.98;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;
 
   const scene = new Scene();
   const camera = new PerspectiveCamera(34, 1.5, 0.2, 40);
 
-  const textures = createTextureBundle();
-  const studio = createStudioRig(renderer, scene, textures.shadowMap);
+  await yieldSlice();
+  const sharedTextures = createSharedTextures();
+  const studio = createStudioRig(renderer, scene, sharedTextures.shadowMap);
 
-  const dishes: Record<DishId, DishController> = {
-    lasagna: createLasagnaDish(textures, studio.broilLight),
-    shakshuka: createShakshukaDish(textures),
-  };
+  await yieldSlice();
+  const lasagnaTextures = createLasagnaTextures();
+  await yieldSlice();
+  const lasagna = createLasagnaDish(lasagnaTextures, sharedTextures, studio.broilLight);
+  scene.add(lasagna.root);
 
-  // Balance skillet handle visually so skillet + long handle + helper tab center cleanly
-  dishes.shakshuka.root.position.set(-0.28, 0, 0);
+  let shakshukaTextures: ShakshukaTextures | null = null;
+  let shakshuka: DishController | null = null;
+  let shakshukaPromise: Promise<DishController | null> | null = null;
+  const getDishController = (id: DishId) => (id === 'lasagna' ? lasagna : shakshuka);
 
-  scene.add(dishes.lasagna.root);
-  scene.add(dishes.shakshuka.root);
-  dishes.shakshuka.root.visible = false;
-
-  // --- Interaction & Animation State ---
   let activeDishId: DishId = 'lasagna';
   let explode = 0;
   let targetExplode = 0;
   let yaw = -0.44;
   let targetYaw = -0.44;
-  let pitchOffset = 0;
-  let targetPitchOffset = 0;
   let hoveredLayerId: string | null = null;
   let keyboardLayerIndex = -1;
   let lastReportedCalloutId: string | null = null;
   let lastActionActive = false;
   let lastActionComplete = false;
+  let lastActionDish: DishId = 'lasagna';
 
   const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   let reducedMotion = reducedMotionQuery.matches;
+  const coarsePointerQuery = window.matchMedia('(pointer: coarse)');
 
   let isVisible = true;
   let isTabVisible = !document.hidden;
   let rafId = 0;
   let lastFrameTime = performance.now();
   let elapsed = 0;
-  let needsSingleRender = true;
   let disposed = false;
+  let shadowDirty = true;
+  let lastShadowExplode = -1;
+  let lastShadowHover: string | null = null;
 
-  // Pre-allocated vectors & raycaster (zero per-frame allocations)
   const raycaster = new Raycaster();
   const pointerNdc = new Vector2();
-  const lookTarget = new Vector3(0, 0.65, 0);
-
-  // Canvas dimensions
+  const lookTarget = new Vector3(0, 0.34, 0);
   let viewWidth = 640;
   let viewHeight = 440;
 
@@ -116,142 +162,155 @@ export function mountCookingScene(
     if (rect.width < 10 || rect.height < 10) return;
     viewWidth = rect.width;
     viewHeight = rect.height;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    renderer.setPixelRatio(dpr);
+    const dprCap = coarsePointerQuery.matches ? 1.5 : 2;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
     renderer.setSize(viewWidth, viewHeight, false);
     camera.aspect = viewWidth / viewHeight;
     camera.updateProjectionMatrix();
-    needsSingleRender = true;
-  };
-
-  const getActiveLayers = (): LayerInfo[] => {
-    const d = dishes[activeDishId];
-    return d.layers.filter((l) => !l.isActive || l.isActive());
   };
 
   const emitCallout = (layerId: string | null) => {
     if (layerId === lastReportedCalloutId) return;
     lastReportedCalloutId = layerId;
-    if (!layerId) {
-      callbacks.onCalloutChange(null);
-      return;
-    }
-    const found = dishes[activeDishId].layers.find((l) => l.id === layerId) ?? null;
-    callbacks.onCalloutChange(found);
+    callbacks.onCalloutChange(
+      layerId ? getDishController(activeDishId)?.layers.find((l) => l.id === layerId) ?? null : null,
+    );
   };
 
-  const syncActionState = () => {
-    const d = dishes[activeDishId];
-    const act = d.isActionActive();
-    const comp = d.isActionComplete();
-    if (act !== lastActionActive || comp !== lastActionComplete) {
+  const syncActionState = (force = false) => {
+    const dish = getDishController(activeDishId);
+    const act = dish?.isActionActive() ?? false;
+    const comp = dish?.isActionComplete() ?? false;
+    if (force || act !== lastActionActive || comp !== lastActionComplete || activeDishId !== lastActionDish) {
       lastActionActive = act;
       lastActionComplete = comp;
+      lastActionDish = activeDishId;
       callbacks.onActionStateChange(activeDishId, act, comp);
     }
   };
 
   const updateCamera = () => {
     const aspect = viewWidth / Math.max(1, viewHeight);
-    // Responsive framing: ensure zero clipping at 390px mobile and 1440px desktop (including skillet handle & egg drop)
     const narrowFactor = aspect < 1.48 ? 1.48 / Math.max(0.72, aspect) : 1.0;
-
     const isSkillet = activeDishId === 'shakshuka';
-    const baseDist = (isSkillet ? 7.6 : 6.35) * (0.62 + 0.38 * narrowFactor);
-    const explodeDistAdd = (isSkillet ? 2.15 : 2.35) * (0.72 + 0.28 * narrowFactor);
-    const dist = baseDist + explode * explodeDistAdd;
-
-    // Gentle flatter camera elevation when exploded to showcase every interleaved layer
-    const basePitch = isSkillet ? 0.56 : 0.45;
-    const explodedPitch = isSkillet ? 0.34 : 0.3;
-    const pitch = Math.max(
-      0.18,
-      Math.min(0.88, basePitch + (explodedPitch - basePitch) * explode + pitchOffset),
-    );
-
-    const lookY = (isSkillet ? 0.5 : 0.54) + explode * (isSkillet ? 1.08 : 1.12);
+    const baseDist = isSkillet
+      ? 7.9 * (0.52 + 0.48 * narrowFactor)
+      : 7.2 * (0.55 + 0.45 * narrowFactor);
+    const explodeAdd = (isSkillet ? 2.15 : 2.1) * (0.72 + 0.28 * narrowFactor);
+    const dist = baseDist + explode * explodeAdd;
+    const pitch = (isSkillet ? 0.56 : 0.45) + ((isSkillet ? 0.34 : 0.3) - (isSkillet ? 0.56 : 0.45)) * explode;
+    const lookY = (isSkillet ? 0.46 : 0.34) + explode * (isSkillet ? 1.08 : 1.05);
     lookTarget.set(0, lookY, 0);
-
     const horiz = Math.cos(pitch) * dist;
-    const camY = lookY + Math.sin(pitch) * dist;
-    camera.position.set(Math.sin(yaw) * horiz, camY, Math.cos(yaw) * horiz);
+    camera.position.set(Math.sin(yaw) * horiz, lookY + Math.sin(pitch) * dist, Math.cos(yaw) * horiz);
     camera.lookAt(lookTarget);
   };
 
-  const renderFrame = (dt: number) => {
+  const renderFrame = (dt: number): boolean => {
     const lerpRate = reducedMotion ? 1 : Math.min(1, dt * 10);
     explode += (targetExplode - explode) * lerpRate;
     if (Math.abs(targetExplode - explode) < 0.0008) explode = targetExplode;
-
     yaw += (targetYaw - yaw) * lerpRate;
-    pitchOffset += (targetPitchOffset - pitchOffset) * lerpRate;
+    if (Math.abs(targetYaw - yaw) < 0.0008) yaw = targetYaw;
 
-    const dish = dishes[activeDishId];
-    dish.update(dt, elapsed, explode, hoveredLayerId, reducedMotion);
+    const dish = getDishController(activeDishId);
+    const dishWantsLoop = dish ? dish.update(dt, elapsed, explode, hoveredLayerId, reducedMotion) : false;
 
-    // Soften and subtly widen tabletop contact shadow as dish floats apart
-    const shScale = (activeDishId === 'shakshuka' ? 1.16 : 1.0) * (1 + explode * 0.14);
+    const shScale = (activeDishId === 'shakshuka' ? 1.12 : 0.96) * (1 + explode * 0.12);
     studio.contactShadow.scale.set(shScale, shScale, 1);
     studio.contactShadow.position.x = activeDishId === 'shakshuka' ? -0.22 : 0;
-    const contactMat = studio.contactShadow.material as { opacity: number };
-    contactMat.opacity = 0.84 - explode * 0.26;
+    (studio.contactShadow.material as { opacity: number }).opacity = 0.8 - explode * 0.28;
 
     updateCamera();
     syncActionState();
+
+    if (shadowDirty || Math.abs(explode - lastShadowExplode) > 0.002 || hoveredLayerId !== lastShadowHover || dish?.isActionActive()) {
+      renderer.shadowMap.needsUpdate = true;
+      shadowDirty = false;
+      lastShadowExplode = explode;
+      lastShadowHover = hoveredLayerId;
+    }
     renderer.render(scene, camera);
+
+    return dishWantsLoop || Math.abs(targetExplode - explode) > 0.0005 || Math.abs(targetYaw - yaw) > 0.0005;
   };
 
   const tick = (now: number) => {
     if (disposed) return;
     rafId = 0;
-
+    if (!isVisible || !isTabVisible) return;
     const dt = Math.min(0.12, Math.max(0.001, (now - lastFrameTime) / 1000));
     lastFrameTime = now;
-
-    if (!isVisible || !isTabVisible) {
-      return;
-    }
-
-    if (!reducedMotion) {
-      elapsed += dt;
-      renderFrame(dt);
+    if (!reducedMotion) elapsed += dt;
+    if (renderFrame(dt) && !disposed && isVisible && isTabVisible) {
       rafId = requestAnimationFrame(tick);
-    } else if (needsSingleRender) {
-      needsSingleRender = false;
-      renderFrame(0.016);
     }
   };
 
   const requestLoop = () => {
-    if (disposed || !isVisible || !isTabVisible) return;
-    needsSingleRender = true;
-    if (!rafId) {
-      lastFrameTime = performance.now();
-      rafId = requestAnimationFrame(tick);
-    }
+    if (disposed || !isVisible || !isTabVisible || rafId) return;
+    lastFrameTime = performance.now();
+    rafId = requestAnimationFrame(tick);
   };
 
-  // --- Pointer Drag (vertical = explode scrub, horizontal = orbit) & Hover Raycast ---
+  const ensureShakshuka = (urgent = false): Promise<DishController | null> => {
+    if (shakshuka) return Promise.resolve(shakshuka);
+    if (shakshukaPromise) return shakshukaPromise;
+    shakshukaPromise = (async () => {
+      if (!urgent) await waitIdle();
+      if (disposed) return null;
+      shakshukaTextures = createShakshukaTextures();
+      await (urgent ? yieldSlice() : waitIdle());
+      if (disposed) return null;
+      const built = createShakshukaDish(shakshukaTextures, sharedTextures);
+      built.root.position.set(-0.28, 0, 0);
+      await (urgent ? yieldSlice() : waitIdle());
+      if (disposed) {
+        built.dispose();
+        return null;
+      }
+      const restore = built.prepareForCompile();
+      built.root.visible = true;
+      await compileIncrementally([built.root], camera, scene, renderer, () => disposed, !urgent);
+      restore();
+      if (disposed) {
+        built.dispose();
+        return null;
+      }
+      built.root.visible = activeDishId === 'shakshuka';
+      scene.add(built.root);
+      shakshuka = built;
+      if (activeDishId === 'shakshuka') {
+        shadowDirty = true;
+        syncActionState(true);
+        requestLoop();
+      }
+      return built;
+    })();
+    return shakshukaPromise;
+  };
+
+  // --- Pointer Interaction with 8px Gesture Axis Lock ---
   let activePointerId: number | null = null;
-  let lastClientX = 0;
-  let lastClientY = 0;
-  let totalDragDist = 0;
+  let startX = 0;
+  let startY = 0;
+  let lastX = 0;
+  let lastY = 0;
+  let totalDist = 0;
+  let dragAxis: 'none' | 'x' | 'y' = 'none';
   let lastPickTime = 0;
 
   const pickAt = (clientX: number, clientY: number) => {
+    const dish = getDishController(activeDishId);
+    if (!dish) return;
     const rect = canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
-    pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-    pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    pointerNdc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     raycaster.setFromCamera(pointerNdc, camera);
-
-    const hits = raycaster.intersectObjects(dishes[activeDishId].pickMeshes, false);
+    const hits = raycaster.intersectObjects(dish.pickMeshes, false);
     let foundId: string | null = null;
-    for (let i = 0; i < hits.length; i++) {
-      const obj = hits[i].object;
-      if (!obj.visible) continue;
-      // Check parent visibility chain
-      let p = obj.parent;
+    for (const hit of hits) {
+      let p: Object3D | null = hit.object;
       let vis = true;
       while (p) {
         if (!p.visible) {
@@ -260,75 +319,99 @@ export function mountCookingScene(
         }
         p = p.parent;
       }
-      if (!vis) continue;
-      if (obj.userData.layerId) {
-        foundId = obj.userData.layerId as string;
+      if (vis && hit.object.userData.layerId) {
+        foundId = hit.object.userData.layerId as string;
         break;
       }
     }
-    hoveredLayerId = foundId;
-    keyboardLayerIndex = -1;
-    emitCallout(foundId);
-    canvas.style.cursor = activePointerId !== null ? 'grabbing' : foundId ? 'grab' : 'grab';
-    if (reducedMotion) requestLoop();
+    if (foundId !== hoveredLayerId) {
+      hoveredLayerId = foundId;
+      keyboardLayerIndex = -1;
+      emitCallout(foundId);
+      requestLoop();
+    }
   };
 
   const onPointerDown = (e: PointerEvent) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     activePointerId = e.pointerId;
-    lastClientX = e.clientX;
-    lastClientY = e.clientY;
-    totalDragDist = 0;
+    startX = lastX = e.clientX;
+    startY = lastY = e.clientY;
+    totalDist = 0;
+    dragAxis = 'none';
     canvas.setPointerCapture(e.pointerId);
     canvas.style.cursor = 'grabbing';
   };
 
   const onPointerMove = (e: PointerEvent) => {
     if (activePointerId === e.pointerId) {
-      const dx = e.clientX - lastClientX;
-      const dy = e.clientY - lastClientY;
-      lastClientX = e.clientX;
-      lastClientY = e.clientY;
-      totalDragDist += Math.hypot(dx, dy);
-
-      // Horizontal drag smoothly orbits; vertical drag smoothly scrubs explode <-> plate!
-      targetYaw -= dx * 0.0085;
-      const explodeDelta = -dy / Math.max(170, viewHeight * 0.45);
-      targetExplode = Math.max(0, Math.min(1, targetExplode + explodeDelta));
-      callbacks.onExplodeChange(targetExplode);
-      requestLoop();
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      totalDist += Math.hypot(dx, dy);
+      if (dragAxis === 'none' && Math.hypot(e.clientX - startX, e.clientY - startY) >= 8) {
+        dragAxis = Math.abs(e.clientX - startX) >= Math.abs(e.clientY - startY) ? 'x' : 'y';
+      }
+      if (dragAxis === 'x') {
+        targetYaw -= dx * 0.0085;
+        requestLoop();
+      } else if (dragAxis === 'y' && !getDishController(activeDishId)?.isActionActive()) {
+        targetExplode = Math.max(0, Math.min(1, targetExplode - dy / Math.max(170, viewHeight * 0.45)));
+        callbacks.onExplodeChange(targetExplode);
+        requestLoop();
+      }
       return;
     }
-
-    if (e.pointerType === 'mouse') {
-      const now = performance.now();
-      if (now - lastPickTime > 24) {
-        lastPickTime = now;
-        pickAt(e.clientX, e.clientY);
-      }
+    if (e.pointerType === 'mouse' && performance.now() - lastPickTime > 28) {
+      lastPickTime = performance.now();
+      pickAt(e.clientX, e.clientY);
     }
   };
 
   const onPointerUp = (e: PointerEvent) => {
     if (activePointerId !== e.pointerId) return;
-    if (canvas.hasPointerCapture(e.pointerId)) {
-      canvas.releasePointerCapture(e.pointerId);
-    }
+    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
     activePointerId = null;
+    dragAxis = 'none';
     canvas.style.cursor = 'grab';
-    // Tapping a layer on touch highlights its quiet callout!
-    if (totalDragDist < 8) {
-      pickAt(e.clientX, e.clientY);
-    }
+    if (totalDist < 8) pickAt(e.clientX, e.clientY);
   };
 
   const onPointerLeave = () => {
-    if (activePointerId !== null) return;
-    if (keyboardLayerIndex === -1) {
-      hoveredLayerId = null;
-      emitCallout(null);
-      if (reducedMotion) requestLoop();
-    }
+    if (activePointerId !== null || keyboardLayerIndex !== -1 || hoveredLayerId === null) return;
+    hoveredLayerId = null;
+    emitCallout(null);
+    requestLoop();
+  };
+
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    if (rafId) cancelAnimationFrame(rafId);
+    canvas.removeEventListener('pointerdown', onPointerDown);
+    canvas.removeEventListener('pointermove', onPointerMove);
+    canvas.removeEventListener('pointerup', onPointerUp);
+    canvas.removeEventListener('pointercancel', onPointerUp);
+    canvas.removeEventListener('pointerleave', onPointerLeave);
+    canvas.removeEventListener('webglcontextlost', onContextLost);
+    resizeObserver.disconnect();
+    intersectionObserver.disconnect();
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    reducedMotionQuery.removeEventListener('change', onReducedMotionChange);
+    lasagna.dispose();
+    shakshuka?.dispose();
+    studio.dispose();
+    lasagnaTextures.dispose();
+    shakshukaTextures?.dispose();
+    sharedTextures.dispose();
+    renderer.dispose();
+  };
+
+  const onContextLost = (e: Event) => {
+    e.preventDefault();
+    dispose();
+    callbacks.onContextLost();
   };
 
   canvas.addEventListener('pointerdown', onPointerDown);
@@ -336,8 +419,8 @@ export function mountCookingScene(
   canvas.addEventListener('pointerup', onPointerUp);
   canvas.addEventListener('pointercancel', onPointerUp);
   canvas.addEventListener('pointerleave', onPointerLeave);
+  canvas.addEventListener('webglcontextlost', onContextLost);
 
-  // --- Visibility, Resize & Reduced Motion Observers ---
   const resizeObserver = new ResizeObserver(() => {
     updateSize();
     requestLoop();
@@ -365,74 +448,82 @@ export function mountCookingScene(
   };
   reducedMotionQuery.addEventListener('change', onReducedMotionChange);
 
-  // Initial sizing & first frame
+  // Incremental precompile + 1x1 shader warmup per material, then first frame + idle shakshuka build
   updateSize();
+  updateCamera();
+  const restoreLasagna = lasagna.prepareForCompile();
+  await compileIncrementally([lasagna.root, studio.shadowPlane, studio.contactShadow], camera, scene, renderer, () => disposed, false, true);
+  restoreLasagna();
+  if (disposed) return { setDish() {}, setExplode() {}, triggerAction() {}, stepLayer() {}, rotateBy() {}, dispose };
+
+  await yieldSlice();
+  shadowDirty = true;
   renderFrame(0.016);
-  requestLoop();
+  void ensureShakshuka(false);
 
   return {
     setDish(dishId: DishId) {
-      if (dishId === activeDishId) return;
-      dishes[activeDishId].root.visible = false;
+      if (dishId === activeDishId || getDishController(activeDishId)?.isActionActive()) return;
+      const prev = getDishController(activeDishId);
+      if (prev) prev.root.visible = false;
       activeDishId = dishId;
-      dishes[activeDishId].root.visible = true;
       studio.broilLight.intensity = 0;
       hoveredLayerId = null;
       keyboardLayerIndex = -1;
       emitCallout(null);
-      // Flattering starting hero angle for each dish
       targetYaw = dishId === 'shakshuka' ? -0.34 : -0.44;
-      targetPitchOffset = 0;
-      lastActionActive = !dishes[activeDishId].isActionActive();
-      syncActionState();
+      shadowDirty = true;
+      if (dishId === 'shakshuka' && !shakshuka) {
+        syncActionState(true);
+        void ensureShakshuka(true);
+        return;
+      }
+      const next = getDishController(dishId);
+      if (next) next.root.visible = true;
+      syncActionState(true);
       requestLoop();
     },
-    setExplode(value: number, immediate = false) {
+    setExplode(value: number) {
+      if (getDishController(activeDishId)?.isActionActive()) return;
       targetExplode = Math.max(0, Math.min(1, value));
-      if (immediate || reducedMotion) {
-        explode = targetExplode;
-      }
+      if (reducedMotion) explode = targetExplode;
       callbacks.onExplodeChange(targetExplode);
       requestLoop();
     },
     triggerAction() {
-      const dish = dishes[activeDishId];
-      // Cracking eggs into the skillet naturally brings layers together into the pan
+      const dish = getDishController(activeDishId);
+      if (!dish || dish.isActionActive()) return;
+      const wasComplete = dish.isActionComplete();
       if (activeDishId === 'shakshuka' && targetExplode > 0.15) {
         targetExplode = 0;
         if (reducedMotion) explode = 0;
         callbacks.onExplodeChange(0);
       }
-      dish.triggerAction(reducedMotion);
-      syncActionState();
+      if (!dish.triggerAction(reducedMotion)) return;
+      shadowDirty = true;
+      syncActionState(true);
       if (activeDishId === 'lasagna') {
         callbacks.onAnnounce(
           reducedMotion
-            ? dish.isActionComplete()
-              ? 'Paneer broiled golden.'
-              : 'Reset to fresh shredded paneer.'
-            : 'Broiling shredded paneer until blistered and golden.',
+            ? dish.isActionComplete() ? 'Paneer broiled golden.' : 'Reset to fresh shredded paneer.'
+            : 'Broiling shredded paneer.',
         );
       } else {
         callbacks.onAnnounce(
           reducedMotion
-            ? dish.isActionComplete()
-              ? 'Two poached eggs set in the rajma shakshuka.'
-              : 'Reset to simmering rajma shakshuka.'
-            : 'Cracking two eggs into the simmering rajma shakshuka.',
+            ? dish.isActionComplete() ? 'Two poached eggs set in the rajma shakshuka.' : 'One poached egg set in the rajma shakshuka.'
+            : wasComplete ? 'Cracking two fresh eggs into the rajma shakshuka.' : 'Cracking an egg into the rajma shakshuka.',
         );
       }
       requestLoop();
     },
     stepLayer(delta: number) {
-      const active = getActiveLayers();
-      if (active.length === 0) return;
-      if (keyboardLayerIndex === -1) {
-        keyboardLayerIndex = delta > 0 ? 0 : active.length - 1;
-      } else {
-        keyboardLayerIndex = (keyboardLayerIndex + delta + active.length) % active.length;
-      }
-      const layer = active[keyboardLayerIndex];
+      const dish = getDishController(activeDishId);
+      if (!dish || dish.layers.length === 0) return;
+      keyboardLayerIndex = keyboardLayerIndex === -1
+        ? (delta > 0 ? 0 : dish.layers.length - 1)
+        : (keyboardLayerIndex + delta + dish.layers.length) % dish.layers.length;
+      const layer = dish.layers[keyboardLayerIndex];
       hoveredLayerId = layer.id;
       emitCallout(layer.id);
       callbacks.onAnnounce(`${layer.name}, ${layer.tradition}.`);
@@ -442,29 +533,6 @@ export function mountCookingScene(
       targetYaw += deltaYaw;
       requestLoop();
     },
-    getDish() {
-      return activeDishId;
-    },
-    getExplode() {
-      return targetExplode;
-    },
-    dispose() {
-      disposed = true;
-      if (rafId) cancelAnimationFrame(rafId);
-      canvas.removeEventListener('pointerdown', onPointerDown);
-      canvas.removeEventListener('pointermove', onPointerMove);
-      canvas.removeEventListener('pointerup', onPointerUp);
-      canvas.removeEventListener('pointercancel', onPointerUp);
-      canvas.removeEventListener('pointerleave', onPointerLeave);
-      resizeObserver.disconnect();
-      intersectionObserver.disconnect();
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      reducedMotionQuery.removeEventListener('change', onReducedMotionChange);
-      dishes.lasagna.dispose();
-      dishes.shakshuka.dispose();
-      studio.dispose();
-      textures.dispose();
-      renderer.dispose();
-    },
+    dispose,
   };
 }
