@@ -1,0 +1,560 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { site } from '../../site';
+---
+
+<Layout
+  title={`Fusion Cooking Craft | ${site.name}`}
+  description="Interactive 3D look at two fusion dishes: paneer butter masala lasagna with blistered whole-wheat roti, and cast-iron rajma shakshuka."
+  showBackNav={true}
+>
+  <article class="cooking-page">
+    <header class="editorial">
+      <p class="meta">Outside of work</p>
+      <h1>Fusion cooking craft</h1>
+      <p>
+        Food is my original love language. Watching chefs around the world remix
+        culinary traditions pushed me to start experimenting, beginning with
+        Indianized Maggi noodles finished with crispy curry leaves and a raw egg
+        stirred in like ramen. Lately that same curiosity shows up in dishes
+        like paneer butter masala lasagna layered with blistered whole-wheat
+        roti, and rajma shakshuka simmered in cast iron.
+      </p>
+    </header>
+
+    <section class="stage-section" aria-label="Interactive dish study">
+      <div class="stage-frame" data-stage-frame>
+        <canvas
+          class="stage-canvas"
+          data-cooking-canvas
+          tabindex="0"
+          role="application"
+          aria-roledescription="interactive 3D dish"
+          aria-label="Paneer Butter Masala Lasagna, plated. Drag vertically to separate layers, drag horizontally to rotate, or use arrow keys to inspect layers."
+        ></canvas>
+      </div>
+
+      <div class="callout-bar">
+        <p class="callout" data-callout aria-hidden="true">
+          <span class="callout-name" data-callout-name></span>
+          <span class="callout-sep" aria-hidden="true">·</span>
+          <span class="callout-tradition" data-callout-tradition></span>
+        </p>
+      </div>
+
+      <p class="sr-only" role="status" aria-live="polite" data-announcer></p>
+
+      <div class="controls">
+        <div class="dish-toggle" role="tablist" aria-label="Choose a dish">
+          <button
+            type="button"
+            class="dish-btn"
+            role="tab"
+            id="tab-lasagna"
+            aria-selected="true"
+            data-dish="lasagna"
+          >
+            Paneer Butter Masala Lasagna
+          </button>
+          <button
+            type="button"
+            class="dish-btn"
+            role="tab"
+            id="tab-shakshuka"
+            aria-selected="false"
+            data-dish="shakshuka"
+          >
+            Rajma Shakshuka
+          </button>
+        </div>
+
+        <div class="action-bar">
+          <div class="scrub-group">
+            <button
+              type="button"
+              class="snap-btn"
+              data-snap="0"
+              aria-pressed="true"
+            >
+              Plated
+            </button>
+            <input
+              type="range"
+              class="scrub-slider"
+              min="0"
+              max="100"
+              value="0"
+              aria-label="Separate dish layers"
+              aria-valuetext="Plated"
+              data-explode-slider
+            />
+            <button
+              type="button"
+              class="snap-btn"
+              data-snap="1"
+              aria-pressed="false"
+            >
+              Exploded
+            </button>
+          </div>
+
+          <button
+            type="button"
+            class="moment-btn"
+            data-moment-btn
+          >
+            Broil paneer
+          </button>
+        </div>
+
+        <p class="hint">
+          Drag on the dish to rotate or pull layers apart. Hover or use arrow keys to inspect each layer.
+        </p>
+      </div>
+    </section>
+  </article>
+</Layout>
+
+<script>
+  import { mountCookingScene, type CookingStageApi } from '../../lib/cooking/scene';
+  import { mountCookingFallback } from '../../lib/cooking/fallback';
+  import type { DishId, LayerInfo } from '../../lib/cooking/types';
+
+  const frame = document.querySelector<HTMLElement>('[data-stage-frame]');
+  const canvas = document.querySelector<HTMLCanvasElement>('[data-cooking-canvas]');
+  const calloutEl = document.querySelector<HTMLElement>('[data-callout]');
+  const calloutNameEl = document.querySelector<HTMLElement>('[data-callout-name]');
+  const calloutTradEl = document.querySelector<HTMLElement>('[data-callout-tradition]');
+  const announcer = document.querySelector<HTMLElement>('[data-announcer]');
+  const dishBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-dish]'));
+  const snapBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-snap]'));
+  const slider = document.querySelector<HTMLInputElement>('[data-explode-slider]');
+  const momentBtn = document.querySelector<HTMLButtonElement>('[data-moment-btn]');
+
+  if (frame && canvas && calloutEl && calloutNameEl && calloutTradEl && slider && momentBtn) {
+    let api: CookingStageApi | null = null;
+    let currentDish: DishId = 'lasagna';
+    let currentExplode = 0;
+
+    const updateCanvasLabel = () => {
+      const dishName =
+        currentDish === 'lasagna' ? 'Paneer Butter Masala Lasagna' : 'Rajma Shakshuka';
+      const stateText =
+        currentExplode < 0.1
+          ? 'plated'
+          : currentExplode > 0.9
+            ? 'exploded'
+            : `${Math.round(currentExplode * 100)} percent separated`;
+      canvas.setAttribute(
+        'aria-label',
+        `${dishName}, ${stateText}. Drag vertically to separate layers, drag horizontally to rotate, or use arrow keys to inspect layers.`,
+      );
+    };
+
+    const updateActionLabel = (dish: DishId, active: boolean, complete: boolean) => {
+      if (dish === 'lasagna') {
+        momentBtn.textContent = active
+          ? 'Broiling...'
+          : complete
+            ? 'Broil again'
+            : 'Broil paneer';
+      } else {
+        momentBtn.textContent = active
+          ? 'Cracking eggs...'
+          : complete
+            ? 'Crack fresh eggs'
+            : 'Crack eggs';
+      }
+      momentBtn.setAttribute('aria-busy', active ? 'true' : 'false');
+    };
+
+    const syncExplodeUi = (val: number) => {
+      currentExplode = val;
+      const pct = Math.round(val * 100);
+      slider.value = String(pct);
+      slider.setAttribute(
+        'aria-valuetext',
+        pct <= 3 ? 'Plated' : pct >= 97 ? 'Exploded' : `${pct}% exploded`,
+      );
+      for (const btn of snapBtns) {
+        const target = Number(btn.dataset.snap);
+        const pressed = target === 0 ? val < 0.5 : val >= 0.5;
+        btn.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+      }
+      updateCanvasLabel();
+    };
+
+    const setCallout = (layer: LayerInfo | null) => {
+      if (!layer) {
+        calloutEl.classList.remove('is-visible');
+        calloutEl.setAttribute('aria-hidden', 'true');
+        return;
+      }
+      calloutNameEl.textContent = layer.name;
+      calloutTradEl.textContent = layer.tradition;
+      calloutEl.classList.add('is-visible');
+      calloutEl.setAttribute('aria-hidden', 'false');
+    };
+
+    const announce = (msg: string) => {
+      if (!announcer) return;
+      announcer.textContent = '';
+      requestAnimationFrame(() => {
+        announcer.textContent = msg;
+      });
+    };
+
+    const callbacks = {
+      onExplodeChange: syncExplodeUi,
+      onCalloutChange: setCallout,
+      onActionStateChange: updateActionLabel,
+      onAnnounce: announce,
+    };
+
+    try {
+      api = mountCookingScene(canvas, callbacks);
+    } catch {
+      canvas.remove();
+      api = mountCookingFallback(frame, callbacks);
+    }
+
+    for (const btn of dishBtns) {
+      btn.addEventListener('click', () => {
+        const next = btn.dataset.dish as DishId;
+        if (!next || next === currentDish) return;
+        currentDish = next;
+        for (const b of dishBtns) {
+          b.setAttribute('aria-selected', b.dataset.dish === next ? 'true' : 'false');
+        }
+        api?.setDish(next);
+        updateCanvasLabel();
+        announce(
+          next === 'lasagna'
+            ? 'Showing Paneer Butter Masala Lasagna.'
+            : 'Showing Rajma Shakshuka.',
+        );
+      });
+    }
+
+    slider.addEventListener('input', () => {
+      const val = Number(slider.value) / 100;
+      api?.setExplode(val);
+    });
+
+    for (const btn of snapBtns) {
+      btn.addEventListener('click', () => {
+        const target = Number(btn.dataset.snap);
+        api?.setExplode(target);
+        announce(target === 0 ? 'Dish plated.' : 'Dish layers exploded.');
+      });
+    }
+
+    momentBtn.addEventListener('click', () => {
+      api?.triggerAction();
+    });
+
+    canvas.addEventListener('keydown', (e) => {
+      if (!api) return;
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        api.rotateBy(-0.28);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        api.rotateBy(0.28);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        api.stepLayer(1);
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        api.stepLayer(-1);
+      } else if (e.key === 'e' || e.key === 'E') {
+        e.preventDefault();
+        const next = api.getExplode() < 0.5 ? 1 : 0;
+        api.setExplode(next);
+        announce(next === 0 ? 'Dish plated.' : 'Dish layers exploded.');
+      } else if (e.key === ' ' || e.key === 'Enter') {
+        e.preventDefault();
+        api.triggerAction();
+      }
+    });
+
+    window.addEventListener('pagehide', () => {
+      api?.dispose();
+    });
+  }
+</script>
+
+<style>
+  /* Widen main safely on this route so the sunlit stage breathes wider than 40rem with zero horizontal overflow */
+  :global(main) {
+    width: min(100% - 2.5rem, 56rem);
+    padding-block: 2rem 5.5rem;
+  }
+
+  .editorial,
+  .controls {
+    max-width: 40rem;
+    margin-inline: auto;
+  }
+
+  .stage-section {
+    margin-top: 1.5rem;
+  }
+
+  .stage-frame {
+    position: relative;
+    width: 100%;
+    height: clamp(22rem, 54vw, 31rem);
+    background: var(--paper);
+  }
+
+  .stage-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    cursor: grab;
+    outline: none;
+  }
+
+  .stage-canvas:focus-visible {
+    outline: 1.5px solid var(--ink);
+    outline-offset: -2px;
+    border-radius: 4px;
+  }
+
+  /* Quiet editorial layer callout resting cleanly below the dish */
+  .callout-bar {
+    max-width: 40rem;
+    margin-inline: auto;
+    min-height: 1.6rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .callout {
+    margin: 0;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    max-width: 100%;
+    font-size: 0.875rem;
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    opacity: 0;
+    transform: translateY(3px);
+    transition: opacity 150ms ease, transform 150ms ease;
+  }
+
+  .callout.is-visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  .callout-name {
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  .callout-sep,
+  .callout-tradition {
+    color: var(--quiet);
+  }
+
+  .controls {
+    margin-top: 0.75rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--rule);
+  }
+
+  .dish-toggle {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.75rem;
+  }
+
+  .dish-btn {
+    appearance: none;
+    background: none;
+    border: 0;
+    border-bottom: 1.5px solid transparent;
+    padding: 0.25rem 0 0.35rem;
+    font: inherit;
+    font-size: 0.9375rem;
+    color: var(--quiet);
+    cursor: pointer;
+    transition: color 150ms ease, border-color 150ms ease;
+  }
+
+  .dish-btn:hover {
+    color: var(--ink);
+  }
+
+  .dish-btn[aria-selected='true'] {
+    color: var(--ink);
+    font-weight: 500;
+    border-bottom-color: var(--ink);
+  }
+
+  .dish-btn:focus-visible,
+  .snap-btn:focus-visible,
+  .moment-btn:focus-visible,
+  .scrub-slider:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 3px;
+  }
+
+  .action-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem 1.5rem;
+    margin-top: 1.25rem;
+  }
+
+  .scrub-group {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex: 1 1 15rem;
+    max-width: 23rem;
+  }
+
+  .snap-btn {
+    appearance: none;
+    background: none;
+    border: 0;
+    padding: 0.2rem 0;
+    font: inherit;
+    font-size: 0.875rem;
+    color: var(--quiet);
+    cursor: pointer;
+    transition: color 150ms ease;
+  }
+
+  .snap-btn:hover,
+  .snap-btn[aria-pressed='true'] {
+    color: var(--ink);
+  }
+
+  .snap-btn[aria-pressed='true'] {
+    font-weight: 500;
+  }
+
+  .scrub-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    flex: 1;
+    height: 1px;
+    background: var(--rule);
+    cursor: pointer;
+    margin: 0;
+  }
+
+  .scrub-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: var(--ink);
+    border: 2px solid var(--paper);
+    box-shadow: 0 0 0 1px var(--ink);
+    transition: transform 140ms ease;
+  }
+
+  .scrub-slider::-webkit-slider-thumb:hover {
+    transform: scale(1.15);
+  }
+
+  .scrub-slider::-moz-range-thumb {
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: var(--ink);
+    border: 2px solid var(--paper);
+    box-shadow: 0 0 0 1px var(--ink);
+  }
+
+  .scrub-slider::-moz-range-track {
+    height: 1px;
+    background: var(--rule);
+  }
+
+  .moment-btn {
+    appearance: none;
+    background: var(--paper);
+    color: var(--ink);
+    border: 1px solid var(--ink);
+    border-radius: 2px;
+    padding: 0.42rem 0.95rem;
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+
+  .moment-btn:hover {
+    background: var(--ink);
+    color: var(--paper);
+  }
+
+  .hint {
+    margin: 1rem 0 0;
+    color: var(--quiet);
+    font-size: 0.8125rem;
+    line-height: 1.5;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  @media (max-width: 560px) {
+    :global(main) {
+      width: min(100% - 2.5rem, 40rem);
+    }
+
+    .stage-frame {
+      height: 20.5rem;
+    }
+
+    .action-bar {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .scrub-group {
+      flex: 0 0 auto;
+      width: 100%;
+      max-width: none;
+    }
+
+    .moment-btn {
+      align-self: flex-start;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .callout,
+    .dish-btn,
+    .snap-btn,
+    .moment-btn,
+    .scrub-slider::-webkit-slider-thumb {
+      transition: none;
+    }
+  }
+</style>

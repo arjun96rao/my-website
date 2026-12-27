@@ -39,4 +39,61 @@ const icons = {
       <a href={`/stories/${story.slug}/`} aria-label={`Read more: ${story.title}`}>Read more →</a>
     </section>
   ))}
+
+  <section class="explore" aria-labelledby="explore-heading">
+    <h2 id="explore-heading" class="meta">Explore other parts of my experience</h2>
+    <a
+      class="explore-link"
+      href="/explore/cooking/"
+      aria-label="Fusion cooking craft"
+      title="Fusion cooking craft"
+    >
+      <svg
+        width="20"
+        height="20"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.5"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M8 9.2c0-1 .8-1.4.8-2.4 0-.7-.4-1.2-.8-1.6" />
+        <path d="M12.2 9.2c0-1 .8-1.4.8-2.4 0-.7-.4-1.2-.8-1.6" />
+        <path d="M3.5 13h13v1.5a4.5 4.5 0 0 1-4.5 4.5h-4a4.5 4.5 0 0 1-4.5-4.5V13Z" />
+        <path d="M16.5 13.5h4.2" />
+      </svg>
+    </a>
+  </section>
 </Layout>
+
+<style>
+  .explore {
+    margin-top: 4.5rem;
+  }
+
+  .explore h2 {
+    font-weight: 400;
+    margin-bottom: 0.75rem;
+  }
+
+  .explore-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    border: 1px solid var(--rule);
+    color: var(--quiet);
+    text-decoration: none;
+    transition: color 150ms ease, border-color 150ms ease;
+  }
+
+  .explore-link:hover,
+  .explore-link:focus-visible {
+    color: var(--ink);
+    border-color: var(--ink);
+  }
+</style>
