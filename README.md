@@ -1,6 +1,6 @@
 # my-website
 
-Arjun Rao's personal website. A home page, one page per story, grayscale, no scripts.
+Arjun Rao's personal website. A home page, one page per story, and a brick explorer for earlier chapters. The home page ships no scripts.
 
 ```bash
 npm install

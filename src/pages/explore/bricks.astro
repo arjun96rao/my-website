@@ -1,0 +1,223 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { site } from '../../site';
+
+const chapters = [
+  {
+    id: 'origins',
+    name: 'Origins and making',
+    years: '2004-2014',
+    note: 'I inherited my older brother\'s mixed LEGO bucket, then added Bionicle and Technic. I never followed the manuals.',
+    href: null,
+  },
+  {
+    id: 'manipal',
+    name: 'Manipal, computer science',
+    years: '2014-2018',
+    note: 'I earned a B.Tech in Computer Science at MIT Manipal, drawn to networks and cryptography. My capstone was a sensor glove for working in 3D space in VR.',
+    href: null,
+  },
+  {
+    id: 'cerner',
+    name: 'Cerner',
+    years: '2018-2021',
+    note: 'As a software engineer in Population Health, I moved one filter and cut a shared Hadoop job\'s cluster load by 90%. I spoke at Cerner\'s DevCon twice, starting in my first year.',
+    href: '/stories/hadoop/',
+  },
+  {
+    id: 'design',
+    name: 'Design thinking',
+    years: '2021',
+    note: 'I spent nine months on a design thinking diploma. It ended in a redesigned walking assistant for older people and people recovering from injuries.',
+    href: null,
+  },
+  {
+    id: 'rady',
+    name: 'UC San Diego, Rady',
+    years: '2022-2024',
+    note: 'I earned an MBA and co-founded Sitewise with a PhD researcher. We tested 3D Wi-Fi sensing in three markets, then made an honest stop.',
+    href: '/stories/sitewise/',
+  },
+  {
+    id: 'print',
+    name: '3D printing',
+    years: '2023-2025',
+    note: 'I started in the UCSD Design Lab, then bought my own printer to explore print-in-place joints.',
+    href: null,
+  },
+  {
+    id: 'platform',
+    name: 'AmbyTech, AI platform',
+    years: '2024-Present',
+    note: 'I am the sole product manager for an agentic platform that turns messy factory manuals and videos into verified procedures.',
+    href: '/stories/agentic-platform/',
+  },
+  {
+    id: 'ambykit',
+    name: 'AmbyTech, AmbyKit',
+    years: '2024-Present',
+    note: 'I took our hands-free support kit from $3,000+ AR glasses to a one-tap call on an iPad.',
+    href: '/stories/support-kit/',
+  },
+];
+---
+<Layout
+  title={`Experience | ${site.name}`}
+  description="Chapters from Arjun Rao's experience, as a small brick sculpture."
+  showBackNav={true}
+>
+  <article class="bricks" data-bricks>
+    <h1>Chapters</h1>
+    <div class="stage">
+      <canvas
+        class="canvas"
+        tabindex="0"
+        aria-label="Brick sculpture of career chapters. Drag to turn. Use arrow keys to choose a chapter, Enter to open it, Escape to close."
+      ></canvas>
+    </div>
+    <div class="note" data-note hidden aria-live="polite">
+      <p class="meta" data-note-years></p>
+      <h2 data-note-name></h2>
+      <p data-note-body></p>
+      <a data-note-link hidden href="/">Read the story →</a>
+    </div>
+    <ol class="chapters">
+      {chapters.map((chapter) => (
+        <li>
+          <button type="button" class="chapter" data-chapter={chapter.id} aria-pressed="false">
+            <span class="meta">{chapter.years}</span>
+            <span class="chapter-name">{chapter.name}</span>
+          </button>
+          <div class="chapter-copy" data-chapter-copy>
+            <p>{chapter.note}</p>
+            {chapter.href && (
+              <a href={chapter.href} aria-label={`Read more: ${chapter.name}`}>Read the story →</a>
+            )}
+          </div>
+        </li>
+      ))}
+    </ol>
+    <script type="application/json" data-chapters set:html={JSON.stringify(chapters)} />
+  </article>
+</Layout>
+
+<script>
+  import { mountBricks } from '../../scripts/bricks.js';
+
+  const root = document.querySelector('[data-bricks]');
+  if (root) mountBricks(root);
+</script>
+
+<style>
+  .bricks h1 {
+    font-size: 1.25rem;
+    margin-bottom: 0.35rem;
+  }
+
+  .stage {
+    position: relative;
+    width: 100%;
+    height: min(92vw, 28rem);
+    margin: 0.15rem 0 0.35rem;
+  }
+
+  .canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    cursor: grab;
+    background: transparent;
+  }
+
+  .canvas:active { cursor: grabbing; }
+  .canvas:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 3px;
+  }
+
+  .note {
+    min-height: 0;
+    padding-top: 0.15rem;
+  }
+
+  .note.is-open { min-height: 8.2rem; }
+
+  .note h2 { margin-bottom: 0.45rem; }
+  .note p { margin-bottom: 0.7rem; }
+  .note a { font-size: 0.9375rem; }
+
+  .chapters {
+    list-style: none;
+    margin: 1.5rem 0 0;
+    padding: 0;
+  }
+
+  .chapters li { margin: 0 0 1.35rem; }
+
+  .chapter {
+    display: block;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .chapter .meta { display: block; margin-bottom: 0.15rem; }
+  .chapter-name { font-weight: 500; }
+  .chapter-copy { margin-top: 0.35rem; }
+  .chapter-copy p { margin-bottom: 0.45rem; }
+  .chapter-copy a { font-size: 0.9375rem; }
+
+  .chapter:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 3px;
+  }
+
+  .bricks[data-ready] .stage { display: block; }
+  .bricks:not([data-ready]) .stage { display: none; }
+  .bricks:not([data-ready]) .note { display: none; }
+
+  .bricks[data-ready] .chapters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.85rem;
+    margin-top: 0.35rem;
+  }
+
+  .bricks[data-ready] .chapters li { margin: 0; }
+  .bricks[data-ready] .chapter {
+    width: auto;
+    color: var(--quiet);
+    font-size: 0.8125rem;
+    line-height: 1.35;
+  }
+  .bricks[data-ready] .chapter .meta { display: none; }
+  .bricks[data-ready] .chapter[aria-pressed='true'] { color: var(--ink); }
+  .bricks[data-ready] .chapter-copy {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  @media (min-width: 40rem) {
+    .stage { height: 32rem; }
+  }
+
+  @media (max-width: 24.5rem) {
+    .stage { height: 22.4rem; }
+    .note.is-open { min-height: 7.4rem; }
+    .note h2 { font-size: 1.125rem; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .canvas { cursor: grab; }
+  }
+</style>
