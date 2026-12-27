@@ -1,6 +1,7 @@
 # my-website
 
-Arjun Rao's personal website. A home page, one page per story, grayscale, no scripts.
+Arjun Rao's personal website. A home page and one page per story, grayscale, no
+scripts, plus a small volleyball game that brings its own script and colors.
 
 ```bash
 npm install
@@ -18,6 +19,7 @@ npm run build    # static output in dist/
 | Home page | `src/pages/index.astro` |
 | Story pages | `src/pages/stories/[slug].astro` |
 | Colors and type | `src/styles/global.css` |
+| Volleyball game | `src/pages/explore/volleyball.astro`, `src/gizmos/volleyball/` |
 
 To edit a story, edit its Markdown file. The front matter holds `slug`, `order`,
 `where`, `role`, `when`, `title`, `summary`, and an optional `deepDives` list of

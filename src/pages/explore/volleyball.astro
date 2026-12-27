@@ -1,0 +1,104 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { site } from '../../site';
+---
+<Layout
+  title={`Volleyball | ${site.name}`}
+  description="A small two on two volleyball game about winning rallies together."
+  showBackNav={true}
+>
+  <section class="intro">
+    <h1>You win rallies together.</h1>
+    <p>I played competitive school and intraschool volleyball. Nobody touches the ball twice in a row, so every good point is shared.</p>
+    <p id="how" class="how">
+      <span class="fine">You are in red. Move with the mouse or arrow keys. Click or press space to jump and spike.</span>
+      <span class="coarse">You are in red. Drag to move, tap to jump and spike.</span>
+    </p>
+  </section>
+
+  <div class="stage" id="stage">
+    <canvas id="court" tabindex="0" role="application" aria-label="Two on two volleyball game" aria-describedby="how"></canvas>
+    <button class="jump" id="jump" type="button" aria-label="Jump and spike">
+      <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M5 12.5 11 6.5l6 6" />
+      </svg>
+    </button>
+  </div>
+</Layout>
+
+<script>
+  import { mount } from '../../gizmos/volleyball/main';
+
+  mount(
+    document.querySelector<HTMLElement>('#stage')!,
+    document.querySelector<HTMLCanvasElement>('#court')!,
+    document.querySelector<HTMLButtonElement>('#jump')!,
+  );
+</script>
+
+<style>
+  .intro { margin-top: -1rem; }
+  .intro h1 { margin-bottom: 0.6rem; }
+  .intro p { margin-bottom: 0.4rem; }
+  .how { color: var(--quiet); font-size: 0.9375rem; }
+  .coarse, .jump { display: none; }
+
+  /* Wider than the reading column, but short enough to see whole. */
+  .stage {
+    position: relative;
+    width: min(100vw - 2.5rem, 58rem, max(36rem, (100svh - 17rem) * 2.08));
+    margin: 0.5rem 0 -3rem 50%;
+    transform: translateX(-50%);
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    aspect-ratio: 10.3 / 4.93;
+    cursor: pointer;
+  }
+  canvas, .jump {
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  canvas:focus-visible, .jump:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+  @media (hover: none) and (pointer: coarse) {
+    .intro { margin-top: -2rem; }
+    .fine { display: none; }
+    .coarse { display: inline; }
+    /* Edge to edge, with room under the court for two thumbs. */
+    .stage { --w: min(100vw, (100svh - 14rem) * 1.7); --thumbs: 120px; width: var(--w); }
+    canvas { aspect-ratio: auto; height: calc(var(--w) * 0.587 + var(--thumbs)); }
+    .jump {
+      display: grid;
+      place-items: center;
+      position: absolute;
+      right: 1.5rem;
+      bottom: 0.75rem;
+      width: 5rem;
+      height: 5rem;
+      padding: 0;
+      border: 1px solid var(--rule);
+      border-radius: 50%;
+      background: var(--paper);
+      color: var(--quiet);
+      transition: color 0.15s, border-color 0.15s, transform 0.15s;
+    }
+    .jump:active { color: var(--ink); border-color: var(--ink); transform: scale(0.94); }
+  }
+  @media (hover: none) and (pointer: coarse) and (max-height: 620px) {
+    .intro { margin-top: -2.5rem; font-size: 0.9375rem; line-height: 1.5; }
+    .intro h1 { margin-bottom: 0.4rem; font-size: 1.5rem; }
+    .how { font-size: inherit; }
+    .stage { --thumbs: 88px; margin-top: 0; }
+    .jump { bottom: 0.25rem; }
+  }
+  /* On its side, the thumbs go beside the court instead. */
+  @media (hover: none) and (pointer: coarse) and (orientation: landscape) {
+    .stage { --w: min(100vw - 14rem, (100svh - 2.5rem) * 2.08); --thumbs: 0px; }
+    canvas { height: calc(var(--w) * 0.479); }
+    .jump { right: -6rem; }
+  }
+</style>
