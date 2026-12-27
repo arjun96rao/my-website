@@ -1,7 +1,6 @@
 export const DT = 1 / 120;
 
 export const WORLD_W = 640;
-export const WORLD_H = 248;
 export const VIEW_L = 44;
 export const VIEW_R = 596;
 export const VIEW_TOP = 228;

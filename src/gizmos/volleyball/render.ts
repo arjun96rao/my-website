@@ -24,12 +24,12 @@ export type View = {
 
 const VIEW_W = VIEW_R - VIEW_L;
 
-function pads(view: View): { padX: number; padTop: number; padBot: number } {
+function pads(): { padX: number; padTop: number; padBot: number } {
   return { padX: 8, padTop: 8, padBot: 14 };
 }
 
 export function worldToScreen(x: number, y: number, view: View): { x: number; y: number } {
-  const { padX, padTop, padBot } = pads(view);
+  const { padX, padTop, padBot } = pads();
   const sx = (view.cssW - padX * 2) / VIEW_W;
   const sy = (view.cssH - padTop - padBot) / VIEW_TOP;
   const s = Math.min(sx, sy);
@@ -39,7 +39,7 @@ export function worldToScreen(x: number, y: number, view: View): { x: number; y:
 }
 
 export function screenToWorldX(view: View, clientX: number, canvasLeft: number): number {
-  const { padX, padTop, padBot } = pads(view);
+  const { padX, padTop, padBot } = pads();
   const sx = (view.cssW - padX * 2) / VIEW_W;
   const sy = (view.cssH - padTop - padBot) / VIEW_TOP;
   const s = Math.min(sx, sy);
@@ -48,7 +48,7 @@ export function screenToWorldX(view: View, clientX: number, canvasLeft: number):
 }
 
 function scaleOf(view: View): number {
-  const { padX, padTop, padBot } = pads(view);
+  const { padX, padTop, padBot } = pads();
   const sx = (view.cssW - padX * 2) / VIEW_W;
   const sy = (view.cssH - padTop - padBot) / VIEW_TOP;
   return Math.min(sx, sy);

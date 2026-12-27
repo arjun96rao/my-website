@@ -1,37 +1,8 @@
 import {
-  AIR_DRAG,
-  AWAY,
-  BALL_EASE,
-  BALL_GRAVITY,
-  BALL_R,
-  COURT_L,
-  COURT_R,
-  DT,
-  GRAVITY,
-  HOME,
-  JUMP_V,
-  MATE,
-  MAX_TOUCHES,
-  MOVE_SPEED,
-  NET_H,
-  NET_W,
-  NET_X,
-  OPP_BACK,
-  OPP_FRONT,
-  POINT_BOUNCE,
-  POSE_HOLD,
-  POSE_IN,
-  POSE_OUT,
-  PREP_WINDOW,
-  REACH_DIVE,
-  REACH_JUMP,
-  REACH_STAND,
-  REACT_ATTACK,
-  REACT_TOUCH,
-  SERVE_HOLD,
-  TEAMMATE_GAP,
-  VISITOR,
-  WORLD_W,
+  AIR_DRAG, AWAY, BALL_EASE, BALL_GRAVITY, BALL_R, COURT_L, COURT_R, DT, GRAVITY, HOME,
+  JUMP_V, MATE, MAX_TOUCHES, MOVE_SPEED, NET_H, NET_W, NET_X, OPP_BACK, OPP_FRONT,
+  POINT_BOUNCE, POSE_HOLD, POSE_IN, POSE_OUT, PREP_WINDOW, REACH_DIVE, REACH_JUMP,
+  REACH_STAND, REACT_ATTACK, REACT_TOUCH, SERVE_HOLD, TEAMMATE_GAP, VISITOR, WORLD_W,
 } from './constants';
 import { clamp, damp, hypot, lerp, mulberry32, randRange, sign } from './math';
 
@@ -69,7 +40,6 @@ export type Player = {
   glance: number;
   arms: number;
   lastHitAt: number;
-  intentX: number;
   signal: number;
   spikeT: number;
   contactW: number;
@@ -155,6 +125,9 @@ export type Snapshot = {
 
 const TRAIL_MAX = 10;
 const JUMP_APEX_T = JUMP_V / GRAVITY;
+const NET_CLEAR_Y = NET_H + BALL_R + 10;
+
+type FlightPt = { x: number; y: number; vx: number; vy: number; t: number };
 
 function makePlayer(id: PlayerId, x: number): Player {
   const side: Side = id < 2 ? HOME : AWAY;
@@ -179,7 +152,6 @@ function makePlayer(id: PlayerId, x: number): Player {
     glance: 0,
     arms: 0,
     lastHitAt: -10,
-    intentX: x,
     signal: 0,
     spikeT: 0,
     contactW: 0,
@@ -196,50 +168,15 @@ function spawnPlayers(): Player[] {
   ];
 }
 
-function copyPlayer(dst: Player, src: Player): void {
-  dst.id = src.id;
-  dst.side = src.side;
-  dst.x = src.x;
-  dst.y = src.y;
-  dst.vx = src.vx;
-  dst.vy = src.vy;
-  dst.facing = src.facing;
-  dst.faceT = src.faceT;
-  dst.onGround = src.onGround;
-  dst.pose = src.pose;
-  dst.posePrev = src.posePrev;
-  dst.poseBlend = src.poseBlend;
-  dst.stride = src.stride;
-  dst.diveT = src.diveT;
-  dst.recoverT = src.recoverT;
-  dst.jumpT = src.jumpT;
-  dst.landT = src.landT;
-  dst.glance = src.glance;
-  dst.arms = src.arms;
-  dst.lastHitAt = src.lastHitAt;
-  dst.intentX = src.intentX;
-  dst.signal = src.signal;
-  dst.spikeT = src.spikeT;
-  dst.contactW = src.contactW;
-  dst.holdT = src.holdT;
-}
-
-function copyBall(dst: Ball, src: Ball): void {
-  dst.x = src.x;
-  dst.y = src.y;
-  dst.vx = src.vx;
-  dst.vy = src.vy;
-  dst.spin = src.spin;
-  dst.rot = src.rot;
-  dst.squash = src.squash;
-  dst.held = src.held;
+function emptyBall(): Ball {
+  return { x: 0, y: 0, vx: 0, vy: 0, spin: 0, rot: 0, squash: 0, held: true };
 }
 
 export function createSnapshot(): Snapshot {
   return {
     time: 0,
     phase: 'reset',
-    ball: { x: 0, y: 0, vx: 0, vy: 0, spin: 0, rot: 0, squash: 0, held: true },
+    ball: emptyBall(),
     players: spawnPlayers(),
     lastTouch: -1,
     serving: AWAY,
@@ -259,18 +196,15 @@ export function createSnapshot(): Snapshot {
 export function writeSnapshot(match: Match, out: Snapshot): Snapshot {
   out.time = match.time;
   out.phase = match.phase;
-  copyBall(out.ball, match.ball);
-  for (let i = 0; i < 4; i++) copyPlayer(out.players[i], match.players[i]);
+  Object.assign(out.ball, match.ball);
+  for (let i = 0; i < 4; i++) Object.assign(out.players[i], match.players[i]);
   out.lastTouch = match.lastTouch;
   out.serving = match.serving;
   out.pointWinner = match.pointWinner;
   out.rallies = match.rallies;
   if (match.lastHit) {
     if (!out.lastHit) out.lastHit = { player: 0, kind: 'bump', quality: 0, cleanSpike: false };
-    out.lastHit.player = match.lastHit.player;
-    out.lastHit.kind = match.lastHit.kind;
-    out.lastHit.quality = match.lastHit.quality;
-    out.lastHit.cleanSpike = match.lastHit.cleanSpike;
+    Object.assign(out.lastHit, match.lastHit);
   } else {
     out.lastHit = null;
   }
@@ -334,14 +268,20 @@ export function createMatch(seed = 1, reducedMotion = false): Match {
   return match;
 }
 
-export function snapshot(match: Match): Snapshot {
-  return writeSnapshot(match, createSnapshot());
-}
-
 export function lerpSnapshot(a: Snapshot, b: Snapshot, t: number, out?: Snapshot): Snapshot {
   const dst = out ?? createSnapshot();
-  const mixP = (p: Player, q: Player, o: Player): void => {
-    copyPlayer(o, q);
+  dst.time = lerp(a.time, b.time, t);
+  dst.phase = b.phase;
+  Object.assign(dst.ball, b.ball);
+  dst.ball.x = lerp(a.ball.x, b.ball.x, t);
+  dst.ball.y = lerp(a.ball.y, b.ball.y, t);
+  dst.ball.rot = lerp(a.ball.rot, b.ball.rot, t);
+  dst.ball.squash = lerp(a.ball.squash, b.ball.squash, t);
+  for (let i = 0; i < 4; i++) {
+    const p = a.players[i];
+    const q = b.players[i];
+    const o = dst.players[i];
+    Object.assign(o, q);
     o.x = lerp(p.x, q.x, t);
     o.y = lerp(p.y, q.y, t);
     o.vx = lerp(p.vx, q.vx, t);
@@ -356,15 +296,7 @@ export function lerpSnapshot(a: Snapshot, b: Snapshot, t: number, out?: Snapshot
     o.signal = lerp(p.signal, q.signal, t);
     o.spikeT = lerp(p.spikeT, q.spikeT, t);
     o.contactW = lerp(p.contactW, q.contactW, t);
-  };
-  dst.time = lerp(a.time, b.time, t);
-  dst.phase = b.phase;
-  copyBall(dst.ball, b.ball);
-  dst.ball.x = lerp(a.ball.x, b.ball.x, t);
-  dst.ball.y = lerp(a.ball.y, b.ball.y, t);
-  dst.ball.rot = lerp(a.ball.rot, b.ball.rot, t);
-  dst.ball.squash = lerp(a.ball.squash, b.ball.squash, t);
-  for (let i = 0; i < 4; i++) mixP(a.players[i], b.players[i], dst.players[i]);
+  }
   dst.lastTouch = b.lastTouch;
   dst.serving = b.serving;
   dst.pointWinner = b.pointWinner;
@@ -479,12 +411,6 @@ function contactQuality(p: Player, ball: Ball): number {
   return clamp(0.35 + 0.45 * xq + 0.2 * yq, 0, 1);
 }
 
-function ballisticTo(ball: Ball, tx: number, ty: number, flight: number): { vx: number; vy: number } {
-  const vx = (tx - ball.x) / flight;
-  const vy = (ty - ball.y) / flight + 0.5 * BALL_GRAVITY * flight;
-  return { vx, vy };
-}
-
 function loftTo(ball: Ball, tx: number, peakY: number, hang: number): { vx: number; vy: number } {
   const peak = Math.max(ball.y + 18, peakY);
   const vy = Math.sqrt(Math.max(16, 2 * BALL_GRAVITY * (peak - ball.y)));
@@ -510,6 +436,10 @@ function flightKeyOf(match: Match): string {
 function isAttackHit(match: Match): boolean {
   const kind = match.lastHit?.kind;
   return kind === 'spike' || kind === 'tip' || kind === 'block';
+}
+
+function isServe(match: Match): boolean {
+  return match.lastHit?.kind === 'serve';
 }
 
 function noteFlight(match: Match): void {
@@ -545,7 +475,7 @@ function receiveControl(match: Match, p: Player, ball: Ball, quality: number): n
   const attacked = match.lastHit?.kind === 'spike' || match.lastHit?.kind === 'tip';
   const speedPen = clamp((speed - (attacked ? 380 : 640)) / 320, 0, 1);
   const distPen = clamp((dist - 12) / 28, 0, 1);
-  const hurt = attacked ? 0.3 : 0.12;
+  const hurt = attacked ? 0.33 : 0.12;
   return clamp(quality * (1 - hurt * speedPen) * (1 - 0.22 * distPen), 0.1, 1);
 }
 
@@ -555,45 +485,48 @@ function landVy(ball: Ball, landX: number, vx: number): number {
 }
 
 function clearNet(ball: Ball, vx: number, vy: number): number {
-  const clearY = NET_H + BALL_R + 10;
   const yNet = heightAtNet(ball, vx, vy);
-  if (yNet >= clearY) return vy;
+  if (yNet >= NET_CLEAR_Y) return vy;
   const tNet = Math.abs(NET_X - ball.x) / Math.max(40, Math.abs(vx));
-  return vy + (clearY - yNet) / Math.max(0.07, tNet);
+  return vy + (NET_CLEAR_Y - yNet) / Math.max(0.07, tNet);
+}
+
+function advanceFlight(p: FlightPt): void {
+  p.vy -= BALL_GRAVITY * DT;
+  p.vx *= 1 - AIR_DRAG * DT;
+  p.x += p.vx * DT;
+  p.y += p.vy * DT;
+  p.t += DT;
+}
+
+function traceFlight(ball: Ball, vx: number, vy: number, maxSteps: number, stop: (p: FlightPt) => boolean): FlightPt[] {
+  const p: FlightPt = { x: ball.x, y: ball.y, vx, vy, t: 0 };
+  const path: FlightPt[] = [{ ...p }];
+  for (let i = 0; i < maxSteps; i++) {
+    advanceFlight(p);
+    path.push({ ...p });
+    if (stop(p)) break;
+  }
+  return path;
+}
+
+function yAtPath(path: FlightPt[], xq: number): number {
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1];
+    const b = path[i];
+    if ((a.x - xq) * (b.x - xq) <= 0) {
+      const u = Math.abs(b.x - a.x) < 1e-4 ? 0 : (xq - a.x) / (b.x - a.x);
+      return a.y + (b.y - a.y) * u;
+    }
+  }
+  return path[path.length - 1].y;
 }
 
 function predictFlight(ball: Ball, vx: number, vy: number): { landX: number; yAt: (x: number) => number } {
-  let x = ball.x;
-  let y = ball.y;
-  let svx = vx;
-  let svy = vy;
-  const samples: { x: number; y: number }[] = [{ x, y }];
-  let landX = x;
-  for (let i = 0; i < 240; i++) {
-    svy -= BALL_GRAVITY * DT;
-    svx *= 1 - AIR_DRAG * DT;
-    x += svx * DT;
-    y += svy * DT;
-    samples.push({ x, y });
-    if (y <= BALL_R && svy < 0) {
-      landX = x;
-      break;
-    }
-    landX = x;
-  }
+  const path = traceFlight(ball, vx, vy, 240, (p) => p.y <= BALL_R && p.vy < 0);
   return {
-    landX,
-    yAt(xq: number) {
-      for (let i = 1; i < samples.length; i++) {
-        const a = samples[i - 1];
-        const b = samples[i];
-        if ((a.x - xq) * (b.x - xq) <= 0) {
-          const u = Math.abs(b.x - a.x) < 1e-4 ? 0 : (xq - a.x) / (b.x - a.x);
-          return a.y + (b.y - a.y) * u;
-        }
-      }
-      return samples[samples.length - 1].y;
-    },
+    landX: path[path.length - 1].x,
+    yAt: (xq: number) => yAtPath(path, xq),
   };
 }
 
@@ -612,7 +545,7 @@ function deepOverVy(ball: Ball, toward: number, vx: number): number {
     const inCourt = land > COURT_L + 10 && land < COURT_R - 10;
     const deep = toward > 0 ? land > 548 : land < 92;
     const over = yGate > 104;
-    const clears = heightAtNet(ball, vx, vy) >= NET_H + BALL_R + 10;
+    const clears = heightAtNet(ball, vx, vy) >= NET_CLEAR_Y;
     if (!clears || !inCourt) continue;
     const score =
       (over ? 50 : 0) +
@@ -632,7 +565,7 @@ function steepestClearVy(ball: Ball, vx: number): number {
   let hi = 80;
   for (let i = 0; i < 14; i++) {
     const mid = (lo + hi) * 0.5;
-    if (heightAtNet(ball, vx, mid) >= NET_H + BALL_R + 10) hi = mid;
+    if (heightAtNet(ball, vx, mid) >= NET_CLEAR_Y) hi = mid;
     else lo = mid;
   }
   return hi;
@@ -669,8 +602,7 @@ function aimSpike(match: Match, ball: Ball, toward: number, timing: number): { v
   } else if (clean && wantShort) {
     vy = steepestClearVy(ball, vx);
     const land = predictLandX(ball, vx, vy);
-    const shortEnough = land < 424;
-    if (!shortEnough) {
+    if (land >= 424) {
       speed = lerp(630, 690, timing);
       vx = toward * speed;
       vy = deepOverVy(ball, toward, vx);
@@ -687,21 +619,21 @@ function aimSpike(match: Match, ball: Ball, toward: number, timing: number): { v
   return { vx, vy };
 }
 
+function markContact(p: Player): void {
+  p.holdT = POSE_HOLD;
+  p.recoverT = POSE_HOLD + POSE_OUT;
+  p.contactW = 1;
+}
+
 function applyHit(match: Match, p: Player, kind: HitKind, quality: number): void {
   const ball = match.ball;
   const mate = match.players[p.side === HOME ? (p.id === VISITOR ? MATE : VISITOR) : p.id === OPP_FRONT ? OPP_BACK : OPP_FRONT];
   const toward = p.side === HOME ? 1 : -1;
-  let targetX = p.x;
-  let targetY = 48;
-  let flight = 0.7;
-  let cleanSpike = false;
-
   p.contactW = 1;
 
   if (kind === 'bump') {
     const control = receiveControl(match, p, ball, quality);
-    const setterX = p.side === HOME ? (p.id === VISITOR ? 292 : 268) : mate.x;
-    targetX = setterX;
+    let targetX = p.side === HOME ? (p.id === VISITOR ? 292 : 268) : mate.x;
     targetX += (1 - control) * randRange(match.rng, -46, 46);
     if (p.id === MATE) targetX += randRange(match.rng, -8, 8);
     if (control < 0.28) {
@@ -713,48 +645,43 @@ function applyHit(match: Match, p: Player, kind: HitKind, quality: number): void
     ball.vy = bump.vy;
     ball.spin = toward * 7;
     ball.squash = 0.7;
-    p.holdT = POSE_HOLD;
-    p.recoverT = POSE_HOLD + POSE_OUT;
-    p.contactW = 1;
+    markContact(p);
     finishTouch(match, p, kind, control, false);
     setPose(p, p.diveT > 0 ? 'dive' : 'dig');
     return;
-  } else if (kind === 'set') {
-    const attacker = mate;
-    const approach = p.side === HOME ? (attacker.id === VISITOR ? 316 : 310) : attacker.x + toward * 6;
-    targetX = approach;
-    targetX += (1 - quality) * randRange(match.rng, -16, 16);
+  }
+
+  if (kind === 'set') {
+    const approach = p.side === HOME ? (mate.id === VISITOR ? 316 : 310) : mate.x + toward * 6;
+    const targetX = approach + (1 - quality) * randRange(match.rng, -16, 16);
     const peak = lerp(186, 200, quality);
     const set = loftTo(ball, targetX, peak, lerp(0.64, 0.52, quality));
     ball.vx = set.vx;
     ball.vy = set.vy;
     ball.spin = toward * 4;
     ball.squash = 0.4;
-    p.holdT = POSE_HOLD;
-    p.recoverT = POSE_HOLD + POSE_OUT;
-    p.contactW = 1;
+    markContact(p);
     finishTouch(match, p, kind, quality, false);
     match.lastSetQuality = quality;
     setPose(p, 'set');
     return;
-  } else if (kind === 'spike') {
+  }
+
+  if (kind === 'spike') {
     const jumpPeak = p.jumpT > 0.14 && p.jumpT < 0.4 && p.y > 46;
     const heightOk = ball.y > p.y + 64;
     const late = p.jumpT < 0.12 || p.y < 42;
     const setHelp = p.side === HOME && p.id === MATE ? lerp(0.58, 1, match.lastSetQuality) : 1;
     const timing =
       jumpPeak && heightOk && !late ? quality * setHelp : quality * (p.id === VISITOR ? 0.4 : 0.34);
-    cleanSpike = timing > 0.72 && !p.onGround && jumpPeak && heightOk && !late;
+    const cleanSpike = timing > 0.72 && !p.onGround && jumpPeak && heightOk && !late;
     const aim = aimSpike(match, ball, toward, timing);
     ball.vx = aim.vx;
     ball.vy = aim.vy;
     ball.spin = toward * lerp(8, 18, timing);
     ball.squash = 1;
-    p.lastHitAt = match.time;
-    p.recoverT = POSE_HOLD + POSE_OUT;
-    p.holdT = POSE_HOLD;
+    markContact(p);
     p.spikeT = 0.0001;
-    p.contactW = 1;
     finishTouch(match, p, kind, timing, cleanSpike);
     match.lastSpikeQuality = timing;
     match.trailOn = cleanSpike && !match.reducedMotion;
@@ -764,7 +691,9 @@ function applyHit(match: Match, p: Player, kind: HitKind, quality: number): void
     }
     setPose(p, 'spike');
     return;
-  } else if (kind === 'block') {
+  }
+
+  if (kind === 'block') {
     const towardOpp = p.side === HOME ? 1 : -1;
     const stuff = p.y > 48 && ball.y > NET_H + 8;
     if (stuff) {
@@ -776,34 +705,20 @@ function applyHit(match: Match, p: Player, kind: HitKind, quality: number): void
     }
     ball.spin = towardOpp * 8;
     ball.squash = 0.8;
-    p.contactW = 1;
     finishTouch(match, p, kind, quality, false);
     setPose(p, 'jump');
     return;
-  } else if (kind === 'tip') {
-    ball.vx = toward * randRange(match.rng, 210, 270);
-    ball.vy = 340;
-    if (Math.abs(ball.x - NET_X) < 42) ball.vy = 520;
-    ball.vy = clearNet(ball, ball.vx, ball.vy);
-    ball.spin = toward * 6;
-    ball.squash = 0.55;
-    p.holdT = POSE_HOLD;
-    p.recoverT = POSE_HOLD + POSE_OUT;
-    p.contactW = 1;
-    finishTouch(match, p, kind, quality, false);
-    setPose(p, 'dig');
-    return;
   }
 
-  const v = ballisticTo(ball, targetX, targetY, flight);
-  ball.vx = v.vx;
-  ball.vy = v.vy;
-  ball.spin = toward * 7;
-  ball.squash = 0.7;
-  p.holdT = POSE_HOLD;
-  p.recoverT = POSE_HOLD + POSE_OUT;
+  ball.vx = toward * randRange(match.rng, 210, 270);
+  ball.vy = 340;
+  if (Math.abs(ball.x - NET_X) < 42) ball.vy = 520;
+  ball.vy = clearNet(ball, ball.vx, ball.vy);
+  ball.spin = toward * 6;
+  ball.squash = 0.55;
+  markContact(p);
   finishTouch(match, p, kind, quality, false);
-  setPose(p, p.diveT > 0 ? 'dive' : 'dig');
+  setPose(p, 'dig');
 }
 
 function finishTouch(match: Match, p: Player, kind: HitKind, quality: number, cleanSpike: boolean): void {
@@ -829,10 +744,6 @@ function setPose(p: Player, pose: PoseName): void {
   p.posePrev = p.pose;
   p.pose = pose;
   p.poseBlend = 0;
-}
-
-function isServe(match: Match): boolean {
-  return match.lastHit?.kind === 'serve';
 }
 
 function chooseHit(match: Match, p: Player): HitKind | null {
@@ -866,14 +777,13 @@ function chooseHit(match: Match, p: Player): HitKind | null {
 
   if (nextTouch === 2) return ball.y < 58 && ball.vy < 0 ? 'bump' : 'set';
   if (nextTouch >= 3) {
-    if (!p.onGround && spikeHigh && p.jumpT > 0.12) return 'spike';
     if (p.onGround && ball.y > 70) return 'tip';
     return p.onGround ? 'bump' : null;
   }
   return 'bump';
 }
 
-function tryHits(match: Match, input: InputState): void {
+function tryHits(match: Match): void {
   const ball = match.ball;
   let best: { p: Player; q: number } | null = null;
   for (const p of match.players) {
@@ -890,42 +800,20 @@ function tryHits(match: Match, input: InputState): void {
 }
 
 function predictLanding(ball: Ball, hitY: number): { x: number; t: number } {
-  let x = ball.x;
-  let y = ball.y;
-  let vx = ball.vx;
-  let vy = ball.vy;
-  let t = 0;
-  for (let i = 0; i < 240; i++) {
-    vy -= BALL_GRAVITY * DT;
-    vx *= 1 - AIR_DRAG * DT;
-    x += vx * DT;
-    y += vy * DT;
-    t += DT;
-    if (y <= hitY && vy < 0) return { x, t };
-    if (t > 2.4) break;
-  }
-  return { x, t };
+  const path = traceFlight(ball, ball.vx, ball.vy, 240, (p) => (p.y <= hitY && p.vy < 0) || p.t > 2.4);
+  const last = path[path.length - 1];
+  return { x: last.x, t: last.t };
+}
+
+function inPrepReach(p: Player, x: number, y: number): boolean {
+  const reachX = (p.diveT > 0 ? 40 : 24) + BALL_R;
+  return Math.abs(x - p.x) <= reachX && y <= p.y + reachOf(p) + BALL_R && y >= p.y + 16;
 }
 
 function timeToContact(p: Player, ball: Ball): number {
-  let x = ball.x;
-  let y = ball.y;
-  let vx = ball.vx;
-  let vy = ball.vy;
-  let t = 0;
-  while (t < PREP_WINDOW) {
-    vy -= BALL_GRAVITY * DT;
-    vx *= 1 - AIR_DRAG * DT;
-    x += vx * DT;
-    y += vy * DT;
-    t += DT;
-    const dx = Math.abs(x - p.x);
-    const reachX = (p.diveT > 0 ? 40 : 24) + BALL_R;
-    const top = p.y + reachOf(p) + BALL_R;
-    const bot = p.y + 16;
-    if (dx <= reachX && y <= top && y >= bot) return t;
-  }
-  return Infinity;
+  const path = traceFlight(ball, ball.vx, ball.vy, Math.ceil(PREP_WINDOW / DT), (pt) => pt.t > 0 && inPrepReach(p, pt.x, pt.y));
+  const last = path[path.length - 1];
+  return last.t > 0 && inPrepReach(p, last.x, last.y) ? last.t : Infinity;
 }
 
 function prepPoses(match: Match, input: InputState): void {
@@ -979,16 +867,35 @@ function jump(p: Player): void {
   setPose(p, 'jump');
 }
 
+function tickHold(p: Player, dt: number): void {
+  if (p.recoverT > 0) p.recoverT -= dt;
+  if (p.holdT > 0) p.holdT -= dt;
+}
+
+function slideDive(p: Player, dt: number, speed: number): void {
+  p.diveT -= dt;
+  p.x += p.facing * speed * dt;
+  clampPlayer(p);
+}
+
+function maybeDive(match: Match, p: Player, diveOk: boolean, maxGap: number, diveT: number): void {
+  const ball = match.ball;
+  if (!(diveOk && ball.y < 28 && ball.vy < 0)) return;
+  const gap = Math.abs(ball.x - p.x);
+  if (gap > 20 && gap < maxGap) {
+    p.diveT = diveT;
+    p.facing = ball.x >= p.x ? 1 : -1;
+    setPose(p, 'dive');
+  }
+}
+
 function updateVisitor(match: Match, input: InputState, dt: number): void {
   const p = match.players[VISITOR];
   if (p.diveT > 0) {
-    p.diveT -= dt;
-    p.x += p.facing * 70 * dt;
-    clampPlayer(p);
+    slideDive(p, dt, 70);
     return;
   }
-  if (p.recoverT > 0) p.recoverT -= dt;
-  if (p.holdT > 0) p.holdT -= dt;
+  tickHold(p, dt);
 
   let tx = p.x;
   if (input.pointerX !== null) tx = input.pointerX;
@@ -1022,12 +929,9 @@ function teammateBrain(match: Match, dt: number): void {
   const mate = match.players[MATE];
   const visitor = match.players[VISITOR];
   const ball = match.ball;
-  if (mate.recoverT > 0) mate.recoverT -= dt;
-  if (mate.holdT > 0) mate.holdT -= dt;
+  tickHold(mate, dt);
   if (mate.diveT > 0) {
-    mate.diveT -= dt;
-    mate.x += mate.facing * 64 * dt;
-    clampPlayer(mate);
+    slideDive(mate, dt, 64);
     return;
   }
 
@@ -1039,7 +943,6 @@ function teammateBrain(match: Match, dt: number): void {
   const mid = (COURT_L + NET_X) * 0.5;
   const visitorFront = visitor.x > mid;
   const coverX = visitorFront ? 138 : 258;
-  mate.intentX = coverX;
   mate.signal = 0;
   mate.arms = damp(mate.arms, 0, 6, dt);
 
@@ -1079,8 +982,6 @@ function teammateBrain(match: Match, dt: number): void {
       tx = clamp(NET_X - 52, 240, 292);
     } else if (third && match.lastTouch !== MATE) {
       tx = clamp(meet.x, 268, 312);
-    } else if (third && match.lastTouch === MATE) {
-      tx = coverX;
     } else {
       tx = coverX;
     }
@@ -1096,8 +997,7 @@ function teammateBrain(match: Match, dt: number): void {
 
   tx = separateFromVisitor(tx, visitor.x);
   tx = clamp(tx, COURT_L + 12, NET_X - 18);
-  mate.intentX = tx;
-    if (!waiting) moveToward(mate, tx, dt, 230);
+  if (!waiting) moveToward(mate, tx, dt, 230);
   else mate.vx = 0;
   clampPlayer(mate);
 
@@ -1128,14 +1028,7 @@ function teammateBrain(match: Match, dt: number): void {
     jump(mate);
   }
 
-  if (rally && homeBall && mateCan && ball.y < 28 && ball.vy < 0 && match.diveHome) {
-    const gap = Math.abs(ball.x - mate.x);
-    if (gap > 20 && gap < 46) {
-      mate.diveT = 0.36;
-      mate.facing = ball.x >= mate.x ? 1 : -1;
-      setPose(mate, 'dive');
-    }
-  }
+  if (rally && homeBall && mateCan) maybeDive(match, mate, match.diveHome, 46, 0.36);
 }
 
 function opponentBrain(match: Match, dt: number): void {
@@ -1146,12 +1039,9 @@ function opponentBrain(match: Match, dt: number): void {
 
   for (const id of [OPP_FRONT, OPP_BACK] as PlayerId[]) {
     const p = match.players[id];
-    if (p.recoverT > 0) p.recoverT -= dt;
-    if (p.holdT > 0) p.holdT -= dt;
+    tickHold(p, dt);
     if (p.diveT > 0) {
-      p.diveT -= dt;
-      p.x += p.facing * 60 * dt;
-      clampPlayer(p);
+      slideDive(p, dt, 60);
       continue;
     }
 
@@ -1213,14 +1103,7 @@ function opponentBrain(match: Match, dt: number): void {
     else p.vx = 0;
     clampPlayer(p);
 
-    if (match.phase === 'rally' && awayBall && can && ball.y < 28 && ball.vy < 0 && match.diveAway) {
-      const gap = Math.abs(ball.x - p.x);
-      if (gap > 20 && gap < 44) {
-        p.diveT = 0.34;
-        p.facing = ball.x >= p.x ? 1 : -1;
-        setPose(p, 'dive');
-      }
-    }
+    if (match.phase === 'rally' && awayBall && can) maybeDive(match, p, match.diveAway, 44, 0.34);
   }
 }
 
@@ -1261,13 +1144,10 @@ function integratePlayer(p: Player, dt: number): void {
   if (p.diveT > 0) setPose(p, 'dive');
   else if (!p.onGround && p.pose !== 'spike') setPose(p, 'jump');
   else if (p.landT > 0) setPose(p, 'land');
-  else if (p.pose === 'dig' || p.pose === 'set' || p.pose === 'spike') {
-    if (p.recoverT > 0.02 || p.holdT > 0) {
-      /* hold contact pose */
-    } else if (speed > 28) setPose(p, 'stride');
+  else if (!((p.pose === 'dig' || p.pose === 'set' || p.pose === 'spike') && (p.recoverT > 0.02 || p.holdT > 0))) {
+    if (speed > 28) setPose(p, 'stride');
     else setPose(p, 'ready');
-  } else if (speed > 28) setPose(p, 'stride');
-  else setPose(p, 'ready');
+  }
 
   if (p.pose === 'stride') p.stride += dt * (6 + speed * 0.02);
   updateFacing(p, dt);
@@ -1282,6 +1162,17 @@ function bounceFloor(match: Match): void {
     ball.vx *= 0.72;
     ball.squash = 0.85;
     if (Math.abs(ball.vy) < 38) ball.vy = 0;
+  }
+}
+
+function bounceWalls(ball: Ball): void {
+  if (ball.x < 8) {
+    ball.x = 8;
+    ball.vx = Math.abs(ball.vx) * 0.3;
+  }
+  if (ball.x > WORLD_W - 8) {
+    ball.x = WORLD_W - 8;
+    ball.vx = -Math.abs(ball.vx) * 0.3;
   }
 }
 
@@ -1303,14 +1194,7 @@ function integrateBall(match: Match, dt: number, live: boolean): void {
 
   if (!live) {
     bounceFloor(match);
-    if (ball.x < 8) {
-      ball.x = 8;
-      ball.vx = Math.abs(ball.vx) * 0.3;
-    }
-    if (ball.x > WORLD_W - 8) {
-      ball.x = WORLD_W - 8;
-      ball.vx = -Math.abs(ball.vx) * 0.3;
-    }
+    bounceWalls(ball);
     return;
   }
 
@@ -1338,14 +1222,7 @@ function integrateBall(match: Match, dt: number, live: boolean): void {
     match.netRippleX = clamp(ball.y, 8, NET_H);
   }
 
-  if (ball.x < 8) {
-    ball.x = 8;
-    ball.vx = Math.abs(ball.vx) * 0.3;
-  }
-  if (ball.x > WORLD_W - 8) {
-    ball.x = WORLD_W - 8;
-    ball.vx = -Math.abs(ball.vx) * 0.3;
-  }
+  bounceWalls(ball);
 
   if (match.trailOn) {
     match.trail.push({ x: ball.x, y: ball.y });
@@ -1406,6 +1283,12 @@ function serverHoldPoint(match: Match): { x: number; y: number } {
   return { x: server.x + (match.serving === HOME ? 16 : -16), y: 64 };
 }
 
+function driveCast(match: Match, input: InputState, dt: number): void {
+  updateVisitor(match, { ...input, jumpPressed: false, jump: false }, dt);
+  teammateBrain(match, dt);
+  opponentBrain(match, dt);
+}
+
 export function step(
   match: Match,
   input: InputState = { axis: 0, pointerX: null, jump: false, jumpPressed: false },
@@ -1422,9 +1305,7 @@ export function step(
 
   if (match.phase === 'point') {
     match.phaseT -= dt;
-    updateVisitor(match, { ...input, jumpPressed: false, jump: false }, dt);
-    teammateBrain(match, dt);
-    opponentBrain(match, dt);
+    driveCast(match, input, dt);
     integrateBall(match, dt, false);
     updatePosesCosmetic(match, dt);
     if (match.phaseT <= 0) {
@@ -1460,9 +1341,7 @@ export function step(
 
   if (match.phase === 'serve') {
     match.phaseT -= dt;
-    updateVisitor(match, { ...input, jumpPressed: false, jump: false }, dt);
-    teammateBrain(match, dt);
-    opponentBrain(match, dt);
+    driveCast(match, input, dt);
     updatePosesCosmetic(match, dt);
     holdServe(match);
     if (match.phaseT <= 0) launchServe(match);
@@ -1476,7 +1355,7 @@ export function step(
   opponentBrain(match, dt);
   integrateBall(match, dt, true);
   prepPoses(match, input);
-  tryHits(match, input);
+  tryHits(match);
   updatePosesCosmetic(match, dt);
   checkFloor(match);
 }
