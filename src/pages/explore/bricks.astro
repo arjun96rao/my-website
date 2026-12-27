@@ -19,20 +19,20 @@ const chapters = [
     id: 'cerner',
     name: 'Cerner',
     years: '2018-2021',
-    note: 'Software engineer in Population Health. I moved one filter and cut a shared Hadoop job\'s cluster load by 90%, and spoke at Cerner\'s DevCon twice, starting in my first year.',
+    note: 'As a software engineer in Population Health, I moved one filter and cut a shared Hadoop job\'s cluster load by 90%. I spoke at Cerner\'s DevCon twice, starting in my first year.',
     href: '/stories/hadoop/',
   },
   {
     id: 'design',
     name: 'Design thinking',
     years: '2021',
-    note: 'Nine-month design thinking diploma, ending in a redesigned walking assistant for older people and people recovering from injuries.',
+    note: 'I spent nine months on a design thinking diploma. It ended in a redesigned walking assistant for older people and people recovering from injuries.',
   },
   {
     id: 'rady',
     name: 'UC San Diego, Rady',
     years: '2022-2024',
-    note: 'MBA. I co-founded Sitewise with a PhD researcher and tested 3D Wi-Fi sensing in three markets before an honest stop.',
+    note: 'During my MBA I co-founded Sitewise with a PhD researcher. We tested 3D Wi-Fi sensing in three markets, then made an honest stop.',
     href: '/stories/sitewise/',
   },
   {
@@ -45,14 +45,14 @@ const chapters = [
     id: 'platform',
     name: 'AmbyTech, AI platform',
     years: '2024-Present',
-    note: 'Sole product manager for an agentic platform that turns messy factory manuals and videos into verified procedures.',
+    note: 'I am the sole product manager for an agentic platform that turns messy factory manuals and videos into verified procedures.',
     href: '/stories/agentic-platform/',
   },
   {
     id: 'ambykit',
     name: 'AmbyTech, AmbyKit',
     years: '2024-Present',
-    note: 'Hands-free support kit, taken from $3,000+ AR glasses to a one-tap call on an iPad.',
+    note: 'I took our hands-free support kit from $3,000+ AR glasses to a one-tap call on an iPad.',
     href: '/stories/support-kit/',
   },
 ];
@@ -97,16 +97,16 @@ const chapters = [
 </script>
 
 <style>
+  :global(main) { padding-block: 1.15rem 1.75rem; }
+
   .bricks h1 {
     font-size: 1.25rem;
     margin-bottom: 0.35rem;
   }
 
   .stage {
-    position: relative;
     width: 100%;
-    height: clamp(240px, 39svh, 332px);
-    margin: 0.1rem 0 0.1rem;
+    height: clamp(260px, 42svh, 360px);
   }
 
   .canvas {
@@ -115,7 +115,6 @@ const chapters = [
     height: 100%;
     touch-action: none;
     cursor: grab;
-    background: transparent;
   }
 
   .canvas:active { cursor: grabbing; }
@@ -145,7 +144,6 @@ const chapters = [
   .chapter-name { font-weight: 500; }
   .chapter-copy { margin-top: 0.35rem; }
   .chapter-copy p { margin-bottom: 0.45rem; }
-  .chapter-copy a { font-size: 0.9375rem; }
   .copy-kicker,
   .chapter-copy h2 { display: none; }
   .notes { display: none; }
@@ -191,7 +189,7 @@ const chapters = [
 
   .bricks[data-ready] .notes {
     display: block;
-    min-height: 8.2rem;
+    min-height: 11.1rem;
     margin-top: 0.3rem;
   }
 
@@ -210,11 +208,11 @@ const chapters = [
   .bricks[data-ready] .chapter-copy p { margin-bottom: 0.55rem; }
 
   @media (min-width: 40rem) {
-    .stage { height: 32rem; }
+    .stage { height: min(30.6rem, calc(100svh - 25.6rem)); }
   }
 
   @media (max-width: 24.5rem) {
-    .bricks[data-ready] .notes { min-height: 9.6rem; }
+    .bricks[data-ready] .notes { min-height: 12.2rem; }
     .bricks[data-ready] .chapter-copy h2 { font-size: 1.125rem; }
   }
 </style>

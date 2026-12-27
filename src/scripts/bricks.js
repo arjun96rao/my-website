@@ -1,7 +1,7 @@
 import {
-  AmbientLight, CanvasTexture, Color, CylinderGeometry, DirectionalLight, Group, Mesh,
-  MeshBasicMaterial, MeshStandardMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry,
-  Raycaster, Scene, SRGBColorSpace, Vector2, WebGLRenderer,
+  Color, CylinderGeometry, DirectionalLight, Group, HemisphereLight, Mesh,
+  MeshStandardMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry,
+  Raycaster, Scene, ShadowMaterial, SRGBColorSpace, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
@@ -9,21 +9,22 @@ const BRICK_H = 9.6 / 8;
 const STUD_R = 4.8 / 16;
 const STUD_H = 1.7 / 8;
 const GAP = 0.018;
-const LIFT = 0.55;
-const OPEN = 1.1;
+const LIFT = 0.9;
+const OPEN = 1.8;
+const SLIDE = 0.5;
 const INTRO_LIFT = 1.6;
 const STEP = 1 / 240;
 const TRAIL_MS = 80;
 
 const LAYOUT = [
-  { id: 'origins', sx: 4, sz: 4, x: 0, z: 0, layer: 0, color: '#d8c3a0' },
-  { id: 'manipal', sx: 2, sz: 4, x: 1, z: 0, layer: 1, color: '#8fa3ad' },
-  { id: 'cerner', sx: 4, sz: 2, x: 0, z: 1, layer: 2, color: '#3f5566' },
-  { id: 'design', sx: 2, sz: 2, x: 1, z: 1, layer: 3, color: '#d19a3c' },
-  { id: 'rady', sx: 2, sz: 3, x: 1, z: 0, layer: 4, color: '#5f8f7f' },
-  { id: 'print', sx: 4, sz: 2, x: 0, z: 1, layer: 5, color: '#ece7dc' },
-  { id: 'platform', sx: 2, sz: 2, x: 0, z: 1, layer: 6, color: '#26282b' },
-  { id: 'ambykit', sx: 2, sz: 2, x: 2, z: 1, layer: 6, color: '#b5553c' },
+  { id: 'origins', sx: 8, sz: 6, x: 0, z: 0, layer: 0, color: '#d8c3a0' },
+  { id: 'manipal', sx: 6, sz: 4, x: 1, z: 1, layer: 1, color: '#8fa3ad' },
+  { id: 'cerner', sx: 4, sz: 3, x: 0, z: 2, layer: 2, color: '#3f5566' },
+  { id: 'design', sx: 3, sz: 3, x: 4, z: 1, layer: 2, color: '#d19a3c' },
+  { id: 'rady', sx: 3, sz: 2, x: 1, z: 3, layer: 3, color: '#5f8f7f' },
+  { id: 'print', sx: 4, sz: 2, x: 4, z: 1, layer: 3, color: '#ece7dc' },
+  { id: 'platform', sx: 2, sz: 2, x: 1, z: 3, layer: 4, color: '#26282b' },
+  { id: 'ambykit', sx: 2, sz: 2, x: 5, z: 1, layer: 4, color: '#b5553c' },
 ];
 
 const studGeo = new CylinderGeometry(STUD_R, STUD_R, STUD_H, 24, 1);
@@ -46,7 +47,7 @@ function stepSpring(spring, dt, stiffness, damping, instant) {
 }
 
 function makeBrick(spec, y) {
-  const material = new MeshStandardMaterial({ color: new Color(spec.color), roughness: 0.74, metalness: 0 });
+  const material = new MeshStandardMaterial({ color: new Color(spec.color), roughness: 0.58, metalness: 0 });
   const group = new Group();
   const body = new Mesh(new RoundedBoxGeometry(spec.sx - GAP, BRICK_H, spec.sz - GAP, 4, 0.048), material);
   body.castShadow = body.receiveShadow = true;
@@ -55,7 +56,7 @@ function makeBrick(spec, y) {
   for (let ix = 0; ix < spec.sx; ix += 1) {
     for (let iz = 0; iz < spec.sz; iz += 1) {
       const stud = new Mesh(studGeo, material);
-      stud.position.set((ix - (spec.sx - 1) / 2), top, iz - (spec.sz - 1) / 2);
+      stud.position.set(ix - (spec.sx - 1) / 2, top, iz - (spec.sz - 1) / 2);
       stud.castShadow = stud.receiveShadow = true;
       group.add(stud);
     }
@@ -67,34 +68,16 @@ function makeBrick(spec, y) {
       group.add(tube);
     }
   }
-  group.position.set(spec.x + spec.sx / 2, y + BRICK_H / 2, spec.z + spec.sz / 2);
+  const baseX = spec.x + spec.sx / 2;
+  const baseZ = spec.z + spec.sz / 2;
+  group.position.set(baseX, y + BRICK_H / 2, baseZ);
   group.userData = {
-    id: spec.id, layer: spec.layer, baseY: y + BRICK_H / 2, material, bodyGeo: body.geometry,
+    id: spec.id, layer: spec.layer, sx: spec.sx, sz: spec.sz, baseX, baseZ, baseY: y + BRICK_H / 2,
+    material, bodyGeo: body.geometry,
     lift: makeSpring(0), hover: makeSpring(0), appear: makeSpring(1),
+    slideX: makeSpring(0), slideZ: makeSpring(0),
   };
   return group;
-}
-
-function makeShadowBlob() {
-  const size = 512;
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const ctx = c.getContext('2d');
-  const g = ctx.createRadialGradient(size / 2, size / 2, 10, size / 2, size / 2, size / 2);
-  g.addColorStop(0, 'rgba(17,17,17,0.26)');
-  g.addColorStop(0.32, 'rgba(17,17,17,0.1)');
-  g.addColorStop(0.62, 'rgba(17,17,17,0.03)');
-  g.addColorStop(1, 'rgba(17,17,17,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, size, size);
-  const tex = new CanvasTexture(c);
-  tex.colorSpace = SRGBColorSpace;
-  const mat = new MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false });
-  const mesh = new Mesh(new PlaneGeometry(14, 14), mat);
-  mesh.rotation.x = -Math.PI / 2;
-  mesh.position.y = 0.002;
-  mesh.renderOrder = -1;
-  return { mesh, tex, mat };
 }
 
 export function mountBricks(root) {
@@ -109,7 +92,7 @@ export function mountBricks(root) {
   if (!gl) return;
   let renderer;
   try {
-    renderer = new WebGLRenderer({ canvas, context: gl, antialias: true, alpha: true, premultipliedAlpha: false, powerPreference: 'high-performance' });
+    renderer = new WebGLRenderer({ canvas, context: gl, antialias: true, alpha: true, premultipliedAlpha: false });
   } catch { return; }
 
   const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -119,6 +102,7 @@ export function mountBricks(root) {
   const scene = new Scene();
   const camera = new PerspectiveCamera(28, 1, 0.1, 90);
   const sculpture = new Group();
+  sculpture.position.set(-4, 0, -3);
   scene.add(sculpture);
 
   renderer.setClearColor(0x000000, 0);
@@ -128,27 +112,30 @@ export function mountBricks(root) {
   renderer.shadowMap.autoUpdate = false;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
-  scene.add(new AmbientLight(0xffffff, 0.85));
-  const key = new DirectionalLight(0xffffff, 0.72);
-  key.position.set(5.4, 11.2, 6.2);
+  scene.add(new HemisphereLight(0xffffff, 0xe7e1d6, 1.46));
+  const key = new DirectionalLight(0xfff6ea, 1.92);
+  key.position.set(3.6, 15.6, 2.8);
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);
   key.shadow.camera.near = 1;
-  key.shadow.camera.far = 32;
-  key.shadow.camera.left = -8;
-  key.shadow.camera.right = 8;
+  key.shadow.camera.far = 36;
+  key.shadow.camera.left = -10;
+  key.shadow.camera.right = 10;
   key.shadow.camera.top = 12;
-  key.shadow.camera.bottom = -6;
-  key.shadow.bias = -0.0003;
-  key.shadow.normalBias = 0.03;
-  key.shadow.radius = 6;
+  key.shadow.camera.bottom = -8;
+  key.shadow.bias = -0.00025;
+  key.shadow.normalBias = 0.028;
+  key.shadow.radius = 9;
   scene.add(key, key.target);
-  key.target.position.set(0, 3.6, 0);
-  const fill = new DirectionalLight(0xffffff, 0.9);
-  fill.position.set(-5, 3.5, 6);
+  key.target.position.set(0, 2.2, 0);
+  const fill = new DirectionalLight(0xeaf1f6, 0.5);
+  fill.position.set(-5.4, 5.2, 5.8);
   scene.add(fill);
-  const blob = makeShadowBlob();
-  scene.add(blob.mesh);
+
+  const ground = new Mesh(new PlaneGeometry(22, 22), new ShadowMaterial({ opacity: 0.16 }));
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  scene.add(ground);
 
   const bricks = LAYOUT.map((spec) => {
     const brick = makeBrick(spec, spec.layer * BRICK_H);
@@ -157,21 +144,19 @@ export function mountBricks(root) {
     sculpture.add(brick);
     return brick;
   });
-  sculpture.position.set(-2, 0, -2);
 
-  const stackH = 7 * BRICK_H;
-  const lookY = stackH * 0.52;
-  const boundR = Math.hypot(2, 2) + 0.35;
-
-  let yaw = 0.7, pitch = 0.58, yawVel = 0, pitchVel = 0;
+  const lookY = (5 * BRICK_H + STUD_H) * 0.5;
+  let yaw = 0.58, pitch = 0.5, yawVel = 0, pitchVel = 0;
   let dragging = false, dragged = false, downX = 0, downY = 0;
   let pointerId = null, hoverId = null, selectedId = null;
   let running = false, raf = 0, lastT = 0, visible = true;
   let disposed = false, contextLost = false, intro = !reduced, introT = 0;
-  let radius = 22, shadowsDirty = true;
+  let shadowsDirty = true;
+  const radiusSpring = makeSpring(22);
   const trail = [];
   const raycaster = new Raycaster();
   const pointer = new Vector2();
+  const projected = new Vector3();
 
   copies.forEach((copy) => { copy.setAttribute('aria-live', 'polite'); notes.appendChild(copy); });
   root.setAttribute('data-ready', '');
@@ -188,9 +173,24 @@ export function mountBricks(root) {
     selectedId = id;
     const selLayer = bricks.find((b) => b.userData.id === id)?.userData.layer ?? -1;
     bricks.forEach((brick) => {
-      brick.userData.lift.target = !id ? 0 : brick.userData.id === id ? LIFT : brick.userData.layer > selLayer ? OPEN : 0;
+      const u = brick.userData;
+      const chosen = u.id === id;
+      u.lift.target = !id ? 0 : chosen ? LIFT : u.layer > selLayer ? OPEN : 0;
+      u.slideX.target = 0;
+      u.slideZ.target = 0;
+      if (chosen) {
+        const mate = bricks.find((other) => other !== brick && other.userData.layer === u.layer);
+        if (mate) {
+          const dx = u.baseX - mate.userData.baseX;
+          const dz = u.baseZ - mate.userData.baseZ;
+          const len = Math.hypot(dx, dz) || 1;
+          u.slideX.target = (dx / len) * SLIDE;
+          u.slideZ.target = (dz / len) * SLIDE;
+        }
+      }
     });
     setNote(id);
+    fitRadius();
     kick();
   }
 
@@ -208,16 +208,52 @@ export function mountBricks(root) {
 
   function placeCamera() {
     const cy = Math.cos(pitch);
-    camera.position.set(Math.sin(yaw) * cy * radius, Math.sin(pitch) * radius + 0.15, Math.cos(yaw) * cy * radius);
+    const r = radiusSpring.value;
+    camera.position.set(Math.sin(yaw) * cy * r, Math.sin(pitch) * r + 0.12, Math.cos(yaw) * cy * r);
     camera.lookAt(0, lookY, 0);
   }
 
+  function eachCorner(fn) {
+    bricks.forEach((brick) => {
+      const u = brick.userData;
+      const poses = intro
+        ? [[INTRO_LIFT, 0]]
+        : selectedId
+          ? [[0, 0], [u.layer ? OPEN : LIFT, 0], [LIFT, -SLIDE], [LIFT, SLIDE]]
+          : [[0, 0]];
+      poses.forEach(([lift, slide]) => {
+        const x0 = sculpture.position.x + u.baseX - u.sx / 2 + slide;
+        const x1 = sculpture.position.x + u.baseX + u.sx / 2 + slide;
+        const z0 = sculpture.position.z + u.baseZ - u.sz / 2 + slide;
+        const z1 = sculpture.position.z + u.baseZ + u.sz / 2 + slide;
+        const y0 = u.baseY - BRICK_H / 2 + lift;
+        const y1 = u.baseY + BRICK_H / 2 + STUD_H + lift;
+        for (const x of [x0, x1]) for (const y of [y0, y1]) for (const z of [z0, z1]) fn(x, y, z);
+      });
+    });
+  }
+
   function fitRadius() {
-    const vFov = (camera.fov * Math.PI) / 180;
-    const hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
-    const top = stackH + STUD_H + Math.max(OPEN, INTRO_LIFT) + 0.4;
-    const halfH = Math.max(lookY + 0.55, top - lookY + 0.35);
-    radius = Math.max(halfH / Math.tan(vFov / 2), (boundR + 0.7) / Math.tan(hFov / 2)) * 1.22;
+    const margin = canvas.clientWidth < 640 ? 0.95 : 0.93;
+    let radius = 16;
+    for (let n = 0; n < 4; n += 1) {
+      let worst = 0;
+      const cy = Math.cos(pitch);
+      camera.position.set(Math.sin(yaw) * cy * radius, Math.sin(pitch) * radius + 0.12, Math.cos(yaw) * cy * radius);
+      camera.lookAt(0, lookY, 0);
+      camera.updateMatrixWorld();
+      eachCorner((x, y, z) => {
+        projected.set(x, y, z).project(camera);
+        worst = Math.max(worst, Math.abs(projected.x), Math.abs(projected.y));
+      });
+      radius *= worst / margin;
+    }
+    radiusSpring.target = radius;
+    if (reduced || dragging || !running) {
+      radiusSpring.value = radius;
+      radiusSpring.vel = 0;
+    }
+    placeCamera();
   }
 
   function resize() {
@@ -228,22 +264,25 @@ export function mountBricks(root) {
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     fitRadius();
-    placeCamera();
     kick();
   }
 
   function stillMoving() {
     if (Math.abs(yawVel) > 0.0007 || Math.abs(pitchVel) > 0.0007) return true;
+    if (Math.abs(radiusSpring.value - radiusSpring.target) > 0.00035 || Math.abs(radiusSpring.vel) > 0.00035) return true;
     return bricks.some(({ userData: u }) =>
-      [u.lift, u.hover, u.appear].some((s) => Math.abs(s.value - s.target) > 0.00035 || Math.abs(s.vel) > 0.00035));
+      [u.lift, u.hover, u.appear, u.slideX, u.slideZ].some((s) => Math.abs(s.value - s.target) > 0.00035 || Math.abs(s.vel) > 0.00035));
   }
 
   function applyPose() {
     let moved = false;
     bricks.forEach((brick) => {
-      const y = brick.userData.baseY + brick.userData.lift.value + brick.userData.hover.value + (1 - brick.userData.appear.value) * INTRO_LIFT;
-      if (Math.abs(brick.position.y - y) > 1e-5) moved = true;
-      brick.position.y = y;
+      const u = brick.userData;
+      const x = u.baseX + u.slideX.value;
+      const z = u.baseZ + u.slideZ.value;
+      const y = u.baseY + u.lift.value + u.hover.value + (1 - u.appear.value) * INTRO_LIFT;
+      if (Math.abs(brick.position.x - x) > 1e-5 || Math.abs(brick.position.y - y) > 1e-5 || Math.abs(brick.position.z - z) > 1e-5) moved = true;
+      brick.position.set(x, y, z);
     });
     if (moved) shadowsDirty = true;
   }
@@ -265,10 +304,14 @@ export function mountBricks(root) {
         }
       }
       bricks.forEach((brick) => {
-        stepSpring(brick.userData.appear, h, 120, 14, instant);
-        stepSpring(brick.userData.lift, h, 160, 18, instant);
-        stepSpring(brick.userData.hover, h, 170, 20, instant);
+        const u = brick.userData;
+        stepSpring(u.appear, h, 120, 14, instant);
+        stepSpring(u.lift, h, 160, 20, instant);
+        stepSpring(u.hover, h, 170, 20, instant);
+        stepSpring(u.slideX, h, 160, 20, instant);
+        stepSpring(u.slideZ, h, 160, 20, instant);
       });
+      stepSpring(radiusSpring, h, 90, 16, instant);
       if (instant) break;
     }
   }
@@ -281,11 +324,12 @@ export function mountBricks(root) {
     lastT = now;
     if (intro) {
       introT += dt;
-      bricks.forEach((brick, i) => { if (introT > i * 0.11) brick.userData.appear.target = 1; });
-      if (introT > bricks.length * 0.11 + 0.9) intro = false;
+      bricks.forEach((brick, i) => { if (introT > i * 0.09) brick.userData.appear.target = 1; });
+      if (introT > bricks.length * 0.09 + 0.9) { intro = false; fitRadius(); }
     }
     integrate(dt);
     applyPose();
+    if (dragging || Math.abs(yawVel) > 0.0007 || Math.abs(pitchVel) > 0.0007) fitRadius();
     placeCamera();
     if (shadowsDirty) { renderer.shadowMap.needsUpdate = true; shadowsDirty = false; }
     renderer.render(scene, camera);
@@ -307,7 +351,7 @@ export function mountBricks(root) {
   }
 
   function releaseCap(id) {
-    try { canvas.releasePointerCapture(id); } catch { /* already released */ }
+    try { canvas.releasePointerCapture(id); } catch {}
   }
 
   function endDrag() {
@@ -403,7 +447,7 @@ export function mountBricks(root) {
       if (selectedId) { e.preventDefault(); select(null); }
       return;
     }
-    if (!document.activeElement?.matches?.('[data-chapter]')) return;
+    if (!document.activeElement?.matches('[data-chapter]')) return;
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
       e.preventDefault();
       select(ids[(i + 1 + ids.length) % ids.length]);
@@ -468,9 +512,8 @@ export function mountBricks(root) {
     bricks.forEach((brick) => { brick.userData.bodyGeo.dispose(); brick.userData.material.dispose(); });
     studGeo.dispose();
     tubeGeo.dispose();
-    blob.mesh.geometry.dispose();
-    blob.mat.dispose();
-    blob.tex.dispose();
+    ground.geometry.dispose();
+    ground.material.dispose();
     renderer.dispose();
   }
 
