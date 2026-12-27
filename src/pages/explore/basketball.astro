@@ -1,0 +1,131 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { site } from '../../site';
+---
+<Layout
+  title={`Half-court rhythm · ${site.name}`}
+  description="Interactive 3D half-court basketball built around passing, defensive rotation, and creating the open look together."
+  showBackNav={true}
+>
+  <article class="bball-page">
+    <header class="bball-copy">
+      <p class="meta">Off the keyboard · Basketball</p>
+      <h1>Half-court rhythm</h1>
+      <p>
+        School and intraschool basketball taught me that the cleanest shot rarely belongs to the first player with the ball. Swing the pass, pull the help defense across the paint, and let the open look come to you.
+      </p>
+    </header>
+
+    <div class="court-shell">
+      <div
+        id="basketball-stage"
+        class="court-stage"
+        aria-label="Interactive 3D half-court basketball canvas"
+      >
+        <noscript>
+          <p class="court-fallback">Enable JavaScript to play the interactive 3D half-court.</p>
+        </noscript>
+      </div>
+      <p id="basketball-whisper" class="court-whisper" aria-live="polite">
+        Tap a teammate to pass. Drag upward to shoot.
+      </p>
+    </div>
+  </article>
+</Layout>
+
+<style>
+  .bball-page {
+    display: flex;
+    flex-direction: column;
+    gap: 1.35rem;
+  }
+
+  .bball-copy p:last-child {
+    margin-bottom: 0;
+  }
+
+  .court-shell {
+    width: 100%;
+    margin-top: 0.25rem;
+  }
+
+  .court-stage {
+    position: relative;
+    width: 100%;
+    height: clamp(390px, 58vh, 520px);
+    background: var(--paper);
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .court-stage :global(canvas) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    outline: none;
+  }
+
+  .court-stage :global(canvas:focus-visible) {
+    outline: 2px solid var(--ink);
+    outline-offset: -2px;
+  }
+
+  .court-whisper {
+    margin: 0.65rem 0 0;
+    color: var(--quiet);
+    font-size: 0.875rem;
+    line-height: 1.5;
+    min-height: 1.5em;
+    text-align: center;
+  }
+
+  .court-fallback {
+    margin: 0;
+    padding: 3rem 1rem;
+    color: var(--quiet);
+    font-size: 0.9375rem;
+    text-align: center;
+  }
+
+  @media (max-width: 480px) {
+    .court-stage {
+      height: clamp(380px, 54svh, 460px);
+    }
+  }
+</style>
+
+<script>
+  import { BasketballGizmo } from '../../lib/basketball/engine';
+
+  const stage = document.getElementById('basketball-stage');
+  const whisper = document.getElementById('basketball-whisper');
+
+  if (stage) {
+    let gizmo: BasketballGizmo | null = null;
+    try {
+      gizmo = new BasketballGizmo({
+        container: stage,
+        onWhisper: ({ text }) => {
+          if (whisper && whisper.textContent !== text) {
+            whisper.textContent = text;
+          }
+        },
+      });
+    } catch {
+      if (whisper) {
+        whisper.textContent = 'WebGL is unavailable in this browser.';
+      }
+    }
+
+    const cleanup = () => {
+      if (gizmo) {
+        gizmo.dispose();
+        gizmo = null;
+      }
+    };
+
+    window.addEventListener('pagehide', cleanup, { once: true });
+  }
+</script>
