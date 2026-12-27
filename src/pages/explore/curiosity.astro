@@ -1,0 +1,136 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { site } from '../../site';
+---
+<Layout
+  title={`Curiosity | ${site.name}`}
+  description="A tiny Route 1 you can bend, then walk, to feel how curiosity turns into systems intuition."
+  showBackNav={true}
+>
+  <section class="why">
+    <p class="meta">Curiosity</p>
+    <h1>The Why? Engine</h1>
+    <p class="lede">Paint Route 1, set the wild level, then walk it. One rule change teaches the whole curve.</p>
+
+    <div class="stage">
+      <canvas
+        id="route"
+        width="224"
+        height="144"
+        tabindex="0"
+        aria-label="Route 1 map. Drag to paint tiles. Press Walk to send the trainer through."
+      ></canvas>
+    </div>
+
+    <div class="tools" role="toolbar" aria-label="Map tools">
+      <button type="button" class="tool is-on" data-tile="grass" aria-pressed="true">Grass</button>
+      <button type="button" class="tool" data-tile="path" aria-pressed="false">Path</button>
+      <button type="button" class="tool" data-tile="water" aria-pressed="false">Water</button>
+      <button type="button" class="tool" data-tile="tree" aria-pressed="false">Tree</button>
+    </div>
+
+    <div class="rules">
+      <label>
+        <span>Wild level <strong id="level-val">3</strong></span>
+        <input id="level" type="range" min="1" max="100" value="3" />
+      </label>
+      <label>
+        <span>Encounters <strong id="rate-val">Common</strong></span>
+        <input id="rate" type="range" min="1" max="3" value="2" />
+      </label>
+    </div>
+
+    <div class="actions">
+      <button type="button" id="walk">Walk</button>
+      <button type="button" id="reset">Reset route</button>
+    </div>
+
+    <p class="note" id="note" aria-live="polite">Lv. 3 in the grass. A first route should still be askable.</p>
+  </section>
+</Layout>
+
+<script>
+  import { mountCuriosity } from '../../scripts/curiosity';
+  mountCuriosity();
+</script>
+
+<style is:global>
+  html, body { overflow-x: clip; }
+  main { width: min(100% - 2.5rem, 44rem); }
+</style>
+
+<style>
+  .why { max-width: 100%; }
+  .lede { color: var(--quiet); max-width: 36rem; }
+  .stage {
+    margin: 1.5rem 0 1rem;
+    border: 1px solid var(--rule);
+    background: var(--paper);
+    line-height: 0;
+    overflow: hidden;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    touch-action: none;
+    cursor: crosshair;
+    background: #ffffff;
+  }
+  canvas:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+  .tools, .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin: 0 0 1rem;
+  }
+  .tool, .actions button {
+    appearance: none;
+    border: 1px solid var(--rule);
+    background: var(--paper);
+    color: var(--quiet);
+    font: inherit;
+    font-size: 0.875rem;
+    padding: 0.35rem 0.7rem;
+    cursor: pointer;
+    transition: color 140ms ease, border-color 140ms ease;
+  }
+  .tool:hover, .actions button:hover,
+  .tool:focus-visible, .actions button:focus-visible {
+    color: var(--ink);
+    border-color: var(--ink);
+  }
+  .tool.is-on {
+    color: var(--ink);
+    border-color: var(--ink);
+  }
+  .rules {
+    display: grid;
+    gap: 0.85rem;
+    margin: 0 0 1.1rem;
+  }
+  .rules label {
+    display: grid;
+    gap: 0.3rem;
+    min-width: 0;
+    color: var(--quiet);
+    font-size: 0.875rem;
+  }
+  .rules strong { color: var(--ink); font-weight: 500; }
+  .rules input[type='range'] {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    accent-color: var(--ink);
+  }
+  .note {
+    min-height: 3.2rem;
+    margin: 0;
+    color: var(--ink);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tool, .actions button, canvas { transition: none; }
+  }
+</style>

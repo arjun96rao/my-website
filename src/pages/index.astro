@@ -39,4 +39,54 @@ const icons = {
       <a href={`/stories/${story.slug}/`} aria-label={`Read more: ${story.title}`}>Read more →</a>
     </section>
   ))}
+
+  <section class="explore">
+    <p class="meta">Explore other parts of my experience</p>
+    <a
+      class="glyph"
+      href="/explore/curiosity/"
+      aria-label="Curiosity, the Why engine"
+      title="Curiosity"
+    >
+      <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+        <path
+          d="M4.2 8.6c.4-2.7 2.5-4.7 5.1-4.7 2.5 0 4.4 1.8 4.4 4.1 0 1.9-1.1 3.1-2.6 3.9-.8.4-1.2.9-1.2 1.8"
+          stroke="currentColor"
+          stroke-width="1.15"
+          stroke-linecap="round"
+        />
+        <path
+          d="M6.1 9.4c.2-1.8 1.6-3.1 3.3-3.1"
+          stroke="currentColor"
+          stroke-width="1"
+          stroke-linecap="round"
+          opacity="0.55"
+        />
+        <circle cx="9.9" cy="14.15" r="0.85" fill="currentColor" />
+      </svg>
+    </a>
+  </section>
 </Layout>
+
+<style>
+  .explore { margin-top: 4.5rem; }
+  .explore .meta { margin-bottom: 0.9rem; }
+  .glyph {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border: 1px solid var(--rule);
+    border-radius: 50%;
+    color: var(--quiet);
+    text-decoration: none;
+    transition: color 160ms ease, border-color 160ms ease;
+  }
+  .glyph:hover,
+  .glyph:focus-visible {
+    color: var(--ink);
+    border-color: var(--ink);
+  }
+  .glyph svg { display: block; }
+</style>
