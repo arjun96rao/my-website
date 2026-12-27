@@ -566,12 +566,6 @@ export function createThread(
     ctx.fillStyle = draggingTab || tabSnapFlash > 0.12 ? '#ffffff' : '#111111';
     ctx.fillText('?', tx, tabY + 0.5);
 
-    if (!draggingTab && Math.abs(pullDelta) < 0.5) {
-      ctx.font = '500 12px ui-sans-serif, system-ui, -apple-system, sans-serif';
-      ctx.fillStyle = hoveredTab ? '#111111' : '#6a6a6a';
-      ctx.fillText('pull', tx, tabY + 21, 44);
-    }
-
     ctx.restore();
   }
 

@@ -45,8 +45,7 @@ export const LABS: LabMeta[] = [
     question: 'Why does a Lv. 100 in Route 1 break the whole game?',
     ariaLabel: 'Route 1 map. Drag to paint tiles, or use arrow keys to move the trainer.',
     accent: '#3d7a47',
-    caption:
-      'Edited about six Pokémon ROMs to see how encounter tables hold up. One overpowered spawn breaks the whole curve.',
+    caption: 'One overpowered spawn breaks the whole curve.',
   },
   {
     id: 'print',
