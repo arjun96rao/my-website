@@ -8,6 +8,7 @@ const REST_AZIMUTH = 0.62;
 const REST_TILT = 0.4;
 const FOV = 0.3;
 const BROAD = 108; // widest the sculpture gets as it turns, in mm
+const TURN = 5.2; // radians for a drag across the sculpture
 const PASSES = 8; // frames blended into the resting picture
 
 type V3 = [number, number, number];
@@ -238,7 +239,6 @@ export function start(root: HTMLElement, fail: (error: unknown) => void) {
       let [near, far] = [0, Infinity];
       for (let k = 0; k < 3; k++) {
         const o = eye[k] - (k === 1 ? lift[i].x : 0);
-        // Thin plates get a taller target.
         const pad = k === 1 ? Math.max(0, 3.5 - (max[1] - min[1]) / 2) : 0;
         const [a, b] = [(min[k] - pad - o) / d[k], (max[k] + (k === 1 ? 1.2 : 0) + pad - o) / d[k]];
         near = Math.max(near, Math.min(a, b));
@@ -322,6 +322,7 @@ export function start(root: HTMLElement, fail: (error: unknown) => void) {
     last = 0;
   }
 
+  const page = document.documentElement.classList;
   const life = new AbortController();
   const signal = life.signal;
 
@@ -352,7 +353,7 @@ export function start(root: HTMLElement, fail: (error: unknown) => void) {
       hover(-1);
       canvas.classList.add('dragging');
     }
-    const turn = 5.2 / Math.min(width, 620);
+    const turn = TURN / Math.min(width, 620);
     azimuth -= (e.clientX - downX) * turn;
     // The tilt stretches a little past its limits and springs back on release.
     const want = tilt.x + (e.clientY - downY) * turn * 0.6;
@@ -376,7 +377,7 @@ export function start(root: HTMLElement, fail: (error: unknown) => void) {
       const span = recent.length > 1 ? e.timeStamp - recent[0].t : 0;
       if (span > 0 && !calm.matches) {
         const speed = ((e.clientX - recent[0].x) / Math.max(span, 16)) * 1000;
-        spin = clamp((-speed * 5.2) / Math.min(width, 620), -9, 9);
+        spin = clamp((-speed * TURN) / Math.min(width, 620), -9, 9);
       }
       if (calm.matches) tilt.x = tilt.to;
       wake();
@@ -444,8 +445,9 @@ export function start(root: HTMLElement, fail: (error: unknown) => void) {
 
   document.addEventListener('visibilitychange', () => (document.hidden ? sleep() : wake()), { signal });
   calm.addEventListener('change', retarget, { signal });
+  const unplace = () => [...notes, leader].forEach((el) => el.removeAttribute('style'));
   wide.addEventListener('change', () => {
-    for (const el of [...notes, leader]) el.removeAttribute('style');
+    unplace();
     measure();
     retarget();
   }, { signal });
@@ -455,9 +457,14 @@ export function start(root: HTMLElement, fail: (error: unknown) => void) {
     sleep();
     renderer = null;
     canvas.classList.remove('drawn');
+    // Show the plain list until the context comes back.
+    unplace();
+    page.remove('bricks-3d');
   }, { signal });
   canvas.addEventListener('webglcontextrestored', () => {
     renderer = createRenderer(canvas, bricks);
+    if (!renderer) return;
+    page.add('bricks-3d');
     wake();
   }, { signal });
   addEventListener('pagehide', (e) => {

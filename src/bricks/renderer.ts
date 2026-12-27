@@ -318,7 +318,6 @@ vec3 plastic() {
   vec3 base = uColor[vId];
   float open = vSky.a;
 
-  // The 3D printed brick keeps its layer lines.
   if (uPrinted[vId] > 0.5) {
     float layer = vLocal.y / 0.64;
     float soft = 1.0 - smoothstep(0.25, 0.7, fwidth(layer));
@@ -449,7 +448,7 @@ precision highp int;
       });
       return array;
     };
-    const bare = layout();
+    const bare = fine ? layout() : null;
     const array = layout();
     buffer(gl.ELEMENT_ARRAY_BUFFER, indices);
     return { bare, array, vertices: vertices.length / 8, length: indices.length };
