@@ -1,136 +1,76 @@
 import {
-  AmbientLight,
-  CanvasTexture,
-  Color,
-  CylinderGeometry,
-  DirectionalLight,
-  Group,
-  HemisphereLight,
-  Mesh,
-  MeshBasicMaterial,
-  MeshPhysicalMaterial,
-  PCFSoftShadowMap,
-  PerspectiveCamera,
-  PlaneGeometry,
-  Raycaster,
-  Scene,
-  SRGBColorSpace,
-  Vector2,
-  WebGLRenderer,
+  AmbientLight, CanvasTexture, Color, CylinderGeometry, DirectionalLight, Group, Mesh,
+  MeshBasicMaterial, MeshStandardMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry,
+  Raycaster, Scene, SRGBColorSpace, Vector2, WebGLRenderer,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
-const PITCH = 1;
 const BRICK_H = 9.6 / 8;
 const STUD_R = 4.8 / 16;
 const STUD_H = 1.7 / 8;
 const GAP = 0.018;
-const LIFT = 0.78;
-const INTRO_LIFT = 0.42;
+const LIFT = 0.55;
+const OPEN = 1.1;
+const INTRO_LIFT = 1.6;
+const STEP = 1 / 240;
+const TRAIL_MS = 80;
 
 const LAYOUT = [
-  { id: 'origins', sx: 2, sz: 4, x: 0, z: 0, color: '#d2be9c' },
-  { id: 'manipal', sx: 4, sz: 2, x: -1, z: 1, color: '#c3c6c9' },
-  { id: 'cerner', sx: 2, sz: 4, x: 0, z: 0, color: '#4d6070' },
-  { id: 'design', sx: 2, sz: 2, x: 0, z: 1, color: '#c4a36c' },
-  { id: 'rady', sx: 2, sz: 3, x: 0, z: 0, color: '#6d8a82' },
-  { id: 'print', sx: 4, sz: 2, x: -1, z: 1, color: '#ddd8ce' },
-  { id: 'platform', sx: 2, sz: 2, x: -1, z: 1, color: '#2a2a2a' },
-  { id: 'ambykit', sx: 2, sz: 2, x: 1, z: 1, color: '#8d5648' },
+  { id: 'origins', sx: 4, sz: 4, x: 0, z: 0, layer: 0, color: '#d8c3a0' },
+  { id: 'manipal', sx: 2, sz: 4, x: 1, z: 0, layer: 1, color: '#8fa3ad' },
+  { id: 'cerner', sx: 4, sz: 2, x: 0, z: 1, layer: 2, color: '#3f5566' },
+  { id: 'design', sx: 2, sz: 2, x: 1, z: 1, layer: 3, color: '#d19a3c' },
+  { id: 'rady', sx: 2, sz: 3, x: 1, z: 0, layer: 4, color: '#5f8f7f' },
+  { id: 'print', sx: 4, sz: 2, x: 0, z: 1, layer: 5, color: '#ece7dc' },
+  { id: 'platform', sx: 2, sz: 2, x: 0, z: 1, layer: 6, color: '#26282b' },
+  { id: 'ambykit', sx: 2, sz: 2, x: 2, z: 1, layer: 6, color: '#b5553c' },
 ];
 
-function clamp(v, a, b) {
-  return Math.max(a, Math.min(b, v));
-}
-
-function prefersReducedMotion() {
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
-function makeSpring(value = 0) {
-  return { value, vel: 0, target: value };
-}
+const studGeo = new CylinderGeometry(STUD_R, STUD_R, STUD_H, 24, 1);
+const tubeGeo = new CylinderGeometry(0.24, 0.24, BRICK_H * 0.7, 12, 1, true);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const makeSpring = (value = 0) => ({ value, vel: 0, target: value });
 
 function stepSpring(spring, dt, stiffness, damping, instant) {
   if (instant) {
-    const delta = Math.abs(spring.target - spring.value);
     spring.value = spring.target;
     spring.vel = 0;
-    return delta;
+    return;
   }
-  const acc = -stiffness * (spring.value - spring.target) - damping * spring.vel;
-  spring.vel += acc * dt;
+  spring.vel += (-stiffness * (spring.value - spring.target) - damping * spring.vel) * dt;
   spring.value += spring.vel * dt;
   if (Math.abs(spring.value - spring.target) < 0.00035 && Math.abs(spring.vel) < 0.00035) {
     spring.value = spring.target;
     spring.vel = 0;
   }
-  return Math.abs(spring.value - spring.target) + Math.abs(spring.vel);
-}
-
-function brickSize(sx, sz) {
-  return { w: sx * PITCH - GAP, d: sz * PITCH - GAP, h: BRICK_H };
-}
-
-function addStuds(group, sx, sz, material) {
-  const geo = new CylinderGeometry(STUD_R, STUD_R, STUD_H, 28, 1);
-  const cap = new CylinderGeometry(STUD_R * 0.9, STUD_R * 0.98, 0.02, 28, 1);
-  const top = BRICK_H / 2 + STUD_H / 2;
-  for (let ix = 0; ix < sx; ix += 1) {
-    for (let iz = 0; iz < sz; iz += 1) {
-      const x = (ix - (sx - 1) / 2) * PITCH;
-      const z = (iz - (sz - 1) / 2) * PITCH;
-      const stud = new Mesh(geo, material);
-      stud.position.set(x, top, z);
-      stud.castShadow = true;
-      stud.receiveShadow = true;
-      group.add(stud);
-      const lip = new Mesh(cap, material);
-      lip.position.set(x, top + STUD_H / 2 - 0.004, z);
-      lip.castShadow = true;
-      group.add(lip);
-    }
-  }
-  return [geo, cap];
-}
-
-function addUnderside(group, sx, sz, material) {
-  if (sx < 2 || sz < 2) return [];
-  const tubeGeo = new CylinderGeometry(0.24, 0.24, BRICK_H * 0.7, 16, 1, true);
-  for (let ix = 0; ix < sx - 1; ix += 1) {
-    for (let iz = 0; iz < sz - 1; iz += 1) {
-      const tube = new Mesh(tubeGeo, material);
-      tube.position.set((ix - (sx - 2) / 2) * PITCH, -BRICK_H * 0.08, (iz - (sz - 2) / 2) * PITCH);
-      group.add(tube);
-    }
-  }
-  return [tubeGeo];
 }
 
 function makeBrick(spec, y) {
-  const { w, d, h } = brickSize(spec.sx, spec.sz);
-  const material = new MeshPhysicalMaterial({
-    color: new Color(spec.color),
-    roughness: 0.46,
-    metalness: 0,
-    clearcoat: 0.16,
-    clearcoatRoughness: 0.62,
-  });
+  const material = new MeshStandardMaterial({ color: new Color(spec.color), roughness: 0.74, metalness: 0 });
   const group = new Group();
-  const body = new Mesh(new RoundedBoxGeometry(w, h, d, 5, 0.048), material);
-  body.castShadow = true;
-  body.receiveShadow = true;
+  const body = new Mesh(new RoundedBoxGeometry(spec.sx - GAP, BRICK_H, spec.sz - GAP, 4, 0.048), material);
+  body.castShadow = body.receiveShadow = true;
   group.add(body);
-
-  const geos = [body.geometry, ...addStuds(group, spec.sx, spec.sz, material), ...addUnderside(group, spec.sx, spec.sz, material)];
-  const cx = spec.x + spec.sx / 2;
-  const cz = spec.z + spec.sz / 2;
-  group.position.set(cx, y + h / 2, cz);
+  const top = BRICK_H / 2 + STUD_H / 2;
+  for (let ix = 0; ix < spec.sx; ix += 1) {
+    for (let iz = 0; iz < spec.sz; iz += 1) {
+      const stud = new Mesh(studGeo, material);
+      stud.position.set((ix - (spec.sx - 1) / 2), top, iz - (spec.sz - 1) / 2);
+      stud.castShadow = stud.receiveShadow = true;
+      group.add(stud);
+    }
+  }
+  for (let ix = 0; ix < spec.sx - 1; ix += 1) {
+    for (let iz = 0; iz < spec.sz - 1; iz += 1) {
+      const tube = new Mesh(tubeGeo, material);
+      tube.position.set(ix - (spec.sx - 2) / 2, -BRICK_H * 0.08, iz - (spec.sz - 2) / 2);
+      group.add(tube);
+    }
+  }
+  group.position.set(spec.x + spec.sx / 2, y + BRICK_H / 2, spec.z + spec.sz / 2);
   group.userData = {
-    id: spec.id,
-    baseY: y + h / 2,
-    material,
-    geos,
+    id: spec.id, layer: spec.layer, baseY: y + BRICK_H / 2, material, bodyGeo: body.geometry,
+    lift: makeSpring(0), hover: makeSpring(0), appear: makeSpring(1),
   };
   return group;
 }
@@ -138,64 +78,44 @@ function makeBrick(spec, y) {
 function makeShadowBlob() {
   const size = 512;
   const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
+  c.width = c.height = size;
   const ctx = c.getContext('2d');
-  const g = ctx.createRadialGradient(size / 2, size / 2, 8, size / 2, size / 2, size / 2);
-  g.addColorStop(0, 'rgba(17,17,17,0.28)');
-  g.addColorStop(0.28, 'rgba(17,17,17,0.12)');
-  g.addColorStop(0.58, 'rgba(17,17,17,0.04)');
+  const g = ctx.createRadialGradient(size / 2, size / 2, 10, size / 2, size / 2, size / 2);
+  g.addColorStop(0, 'rgba(17,17,17,0.26)');
+  g.addColorStop(0.32, 'rgba(17,17,17,0.1)');
+  g.addColorStop(0.62, 'rgba(17,17,17,0.03)');
   g.addColorStop(1, 'rgba(17,17,17,0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, size, size);
   const tex = new CanvasTexture(c);
   tex.colorSpace = SRGBColorSpace;
-  const mat = new MeshBasicMaterial({
-    map: tex,
-    transparent: true,
-    depthWrite: false,
-  });
-  const mesh = new Mesh(new PlaneGeometry(8.4, 7.2), mat);
+  const mat = new MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false });
+  const mesh = new Mesh(new PlaneGeometry(14, 14), mat);
   mesh.rotation.x = -Math.PI / 2;
-  mesh.position.set(0, 0.002, 0);
+  mesh.position.y = 0.002;
   mesh.renderOrder = -1;
   return { mesh, tex, mat };
 }
 
 export function mountBricks(root) {
   const canvas = root.querySelector('.canvas');
-  const note = root.querySelector('[data-note]');
-  const noteYears = root.querySelector('[data-note-years]');
-  const noteName = root.querySelector('[data-note-name]');
-  const noteBody = root.querySelector('[data-note-body]');
-  const noteLink = root.querySelector('[data-note-link]');
+  const notes = root.querySelector('[data-notes]');
   const buttons = [...root.querySelectorAll('[data-chapter]')];
-  const raw = root.querySelector('[data-chapters]');
-  if (!canvas || !raw) return;
+  if (!canvas || !notes || !buttons.length) return;
+  const copies = buttons.map((btn) => btn.parentElement.querySelector('[data-chapter-copy]'));
+  const ids = buttons.map((btn) => btn.dataset.chapter);
 
-  let chapters;
-  try {
-    chapters = JSON.parse(raw.textContent);
-  } catch {
-    return;
-  }
-  const byId = Object.fromEntries(chapters.map((c) => [c.id, c]));
-
+  const gl = canvas.getContext('webgl2', { alpha: true, antialias: true }) || canvas.getContext('webgl', { alpha: true, antialias: true });
+  if (!gl) return;
   let renderer;
   try {
-    renderer = new WebGLRenderer({
-      canvas,
-      antialias: true,
-      alpha: true,
-      premultipliedAlpha: false,
-      powerPreference: 'high-performance',
-    });
-  } catch {
-    return;
-  }
-  if (!renderer.getContext()) return;
+    renderer = new WebGLRenderer({ canvas, context: gl, antialias: true, alpha: true, premultipliedAlpha: false, powerPreference: 'high-performance' });
+  } catch { return; }
 
-  const reduced = prefersReducedMotion();
+  const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const hoverQuery = window.matchMedia('(hover: hover) and (pointer: fine)');
+  let reduced = motionQuery.matches;
+
   const scene = new Scene();
   const camera = new PerspectiveCamera(28, 1, 0.1, 90);
   const sculpture = new Group();
@@ -203,127 +123,72 @@ export function mountBricks(root) {
 
   renderer.setClearColor(0x000000, 0);
   renderer.outputColorSpace = SRGBColorSpace;
-  renderer.toneMappingExposure = 1.02;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = PCFSoftShadowMap;
+  renderer.shadowMap.type = PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
-  scene.add(new AmbientLight(0xffffff, 0.62));
-  scene.add(new HemisphereLight(0xffffff, 0xefeae2, 0.48));
-
-  const key = new DirectionalLight(0xfff4e6, 1.55);
+  scene.add(new AmbientLight(0xffffff, 0.85));
+  const key = new DirectionalLight(0xffffff, 0.72);
   key.position.set(5.4, 11.2, 6.2);
   key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.mapSize.set(1024, 1024);
   key.shadow.camera.near = 1;
-  key.shadow.camera.far = 28;
-  key.shadow.camera.left = -6;
-  key.shadow.camera.right = 6;
-  key.shadow.camera.top = 8;
-  key.shadow.camera.bottom = -4;
-  key.shadow.bias = -0.00025;
-  key.shadow.normalBias = 0.025;
-  key.shadow.radius = 3.5;
-  scene.add(key);
-  scene.add(key.target);
-  key.target.position.set(0, 3.4, 0);
-
-  const fill = new DirectionalLight(0xeef3f8, 0.72);
-  fill.position.set(-6.8, 5.4, -2.2);
+  key.shadow.camera.far = 32;
+  key.shadow.camera.left = -8;
+  key.shadow.camera.right = 8;
+  key.shadow.camera.top = 12;
+  key.shadow.camera.bottom = -6;
+  key.shadow.bias = -0.0003;
+  key.shadow.normalBias = 0.03;
+  key.shadow.radius = 6;
+  scene.add(key, key.target);
+  key.target.position.set(0, 3.6, 0);
+  const fill = new DirectionalLight(0xffffff, 0.9);
+  fill.position.set(-5, 3.5, 6);
   scene.add(fill);
-
-  const rim = new DirectionalLight(0xffffff, 0.28);
-  rim.position.set(1.2, 3.5, -7.4);
-  scene.add(rim);
-
   const blob = makeShadowBlob();
   scene.add(blob.mesh);
 
-  const bricks = [];
-  let stackH = 0;
-  for (const spec of LAYOUT) {
-    const brick = makeBrick(spec, stackH);
-    brick.userData.lift = makeSpring(0);
-    brick.userData.hover = makeSpring(0);
-    brick.userData.appear = makeSpring(reduced ? 1 : 0);
+  const bricks = LAYOUT.map((spec) => {
+    const brick = makeBrick(spec, spec.layer * BRICK_H);
+    brick.userData.appear.value = brick.userData.appear.target = reduced ? 1 : 0;
     if (!reduced) brick.position.y = brick.userData.baseY + INTRO_LIFT;
     sculpture.add(brick);
-    bricks.push(brick);
-    stackH += BRICK_H;
-  }
+    return brick;
+  });
+  sculpture.position.set(-2, 0, -2);
 
-  sculpture.position.set(-1, 0, -2);
-  const lookY = stackH * 0.46;
+  const stackH = 7 * BRICK_H;
+  const lookY = stackH * 0.52;
+  const boundR = Math.hypot(2, 2) + 0.35;
 
-  const yaw = makeSpring(0.7);
-  const pitch = makeSpring(0.58);
-  yaw.target = 0.7;
-  pitch.target = 0.58;
-  let yawVel = 0;
-  let pitchVel = 0;
-  let dragging = false;
-  let dragged = false;
-  let downX = 0;
-  let downY = 0;
-  let lastX = 0;
-  let lastY = 0;
-  let pointerId = null;
-  let hoverId = null;
-  let selectedId = null;
-  let running = false;
-  let raf = 0;
-  let lastT = 0;
-  let visible = true;
-  let disposed = false;
-  let intro = !reduced;
-  let introT = 0;
-  let radius = 22;
+  let yaw = 0.7, pitch = 0.58, yawVel = 0, pitchVel = 0;
+  let dragging = false, dragged = false, downX = 0, downY = 0;
+  let pointerId = null, hoverId = null, selectedId = null;
+  let running = false, raf = 0, lastT = 0, visible = true;
+  let disposed = false, contextLost = false, intro = !reduced, introT = 0;
+  let radius = 22, shadowsDirty = true;
+  const trail = [];
   const raycaster = new Raycaster();
   const pointer = new Vector2();
-  const hoverQuery = window.matchMedia('(hover: hover) and (pointer: fine)');
 
+  copies.forEach((copy) => { copy.setAttribute('aria-live', 'polite'); notes.appendChild(copy); });
   root.setAttribute('data-ready', '');
-  note.hidden = false;
-  root.querySelectorAll('[data-chapter-copy]').forEach((el) => {
-    el.setAttribute('aria-hidden', 'true');
-  });
-
-  function chapterIndex(id) {
-    return chapters.findIndex((c) => c.id === id);
-  }
 
   function setNote(id) {
-    const chapter = id ? byId[id] : null;
-    buttons.forEach((btn) => {
-      btn.setAttribute('aria-pressed', btn.dataset.chapter === id ? 'true' : 'false');
+    buttons.forEach((btn, i) => {
+      const on = btn.dataset.chapter === id;
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      copies[i].classList.toggle('is-open', on);
     });
-    if (!chapter) {
-      noteYears.textContent = '';
-      noteName.textContent = '';
-      noteBody.textContent = '';
-      noteLink.hidden = true;
-      noteLink.removeAttribute('href');
-      note.classList.remove('is-open');
-      return;
-    }
-    noteYears.textContent = chapter.years;
-    noteName.textContent = chapter.name;
-    noteBody.textContent = chapter.note;
-    note.classList.add('is-open');
-    if (chapter.href) {
-      noteLink.hidden = false;
-      noteLink.href = chapter.href;
-      noteLink.setAttribute('aria-label', `Read more: ${chapter.name}`);
-    } else {
-      noteLink.hidden = true;
-      noteLink.removeAttribute('href');
-    }
   }
 
   function select(id) {
     selectedId = id;
+    const selLayer = bricks.find((b) => b.userData.id === id)?.userData.layer ?? -1;
     bricks.forEach((brick) => {
-      brick.userData.lift.target = brick.userData.id === id ? LIFT : 0;
+      brick.userData.lift.target = !id ? 0 : brick.userData.id === id ? LIFT : brick.userData.layer > selLayer ? OPEN : 0;
     });
     setNote(id);
     kick();
@@ -342,28 +207,21 @@ export function mountBricks(root) {
   }
 
   function placeCamera() {
-    const cy = Math.cos(pitch.value);
-    camera.position.set(
-      Math.sin(yaw.value) * cy * radius,
-      Math.sin(pitch.value) * radius + 0.15,
-      Math.cos(yaw.value) * cy * radius,
-    );
+    const cy = Math.cos(pitch);
+    camera.position.set(Math.sin(yaw) * cy * radius, Math.sin(pitch) * radius + 0.15, Math.cos(yaw) * cy * radius);
     camera.lookAt(0, lookY, 0);
   }
 
   function fitRadius() {
     const vFov = (camera.fov * Math.PI) / 180;
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
-    const halfH = (stackH + STUD_H + LIFT + 0.55) * 0.52;
-    const halfW = 2.85;
-    const distV = halfH / Math.tan(vFov / 2);
-    const distH = halfW / Math.tan(hFov / 2);
-    radius = Math.max(distV, distH) * 1.02;
+    const top = stackH + STUD_H + Math.max(OPEN, INTRO_LIFT) + 0.4;
+    const halfH = Math.max(lookY + 0.55, top - lookY + 0.35);
+    radius = Math.max(halfH / Math.tan(vFov / 2), (boundR + 0.7) / Math.tan(hFov / 2)) * 1.22;
   }
 
   function resize() {
-    const w = canvas.clientWidth;
-    const h = canvas.clientHeight;
+    const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(w, h, false);
@@ -376,239 +234,254 @@ export function mountBricks(root) {
 
   function stillMoving() {
     if (Math.abs(yawVel) > 0.0007 || Math.abs(pitchVel) > 0.0007) return true;
-    return bricks.some((brick) => {
-      const lift = brick.userData.lift;
-      const hover = brick.userData.hover;
-      const appear = brick.userData.appear;
-      return (
-        Math.abs(lift.value - lift.target) > 0.00035 ||
-        Math.abs(lift.vel) > 0.00035 ||
-        Math.abs(hover.value - hover.target) > 0.00035 ||
-        Math.abs(hover.vel) > 0.00035 ||
-        Math.abs(appear.value - appear.target) > 0.00035
-      );
+    return bricks.some(({ userData: u }) =>
+      [u.lift, u.hover, u.appear].some((s) => Math.abs(s.value - s.target) > 0.00035 || Math.abs(s.vel) > 0.00035));
+  }
+
+  function applyPose() {
+    let moved = false;
+    bricks.forEach((brick) => {
+      const y = brick.userData.baseY + brick.userData.lift.value + brick.userData.hover.value + (1 - brick.userData.appear.value) * INTRO_LIFT;
+      if (Math.abs(brick.position.y - y) > 1e-5) moved = true;
+      brick.position.y = y;
     });
+    if (moved) shadowsDirty = true;
+  }
+
+  function integrate(dt) {
+    const instant = reduced;
+    let left = instant ? STEP : dt;
+    while (left > 1e-8) {
+      const h = Math.min(STEP, left);
+      left -= h;
+      if (!dragging) {
+        if (reduced) yawVel = pitchVel = 0;
+        else {
+          yawVel *= Math.exp(-3.2 * h);
+          pitchVel *= Math.exp(-3.6 * h);
+          yaw += yawVel * h;
+          pitch = clamp(pitch + pitchVel * h, 0.34, 1.08);
+          if (pitch === 0.34 || pitch === 1.08) pitchVel = 0;
+        }
+      }
+      bricks.forEach((brick) => {
+        stepSpring(brick.userData.appear, h, 120, 14, instant);
+        stepSpring(brick.userData.lift, h, 160, 18, instant);
+        stepSpring(brick.userData.hover, h, 170, 20, instant);
+      });
+      if (instant) break;
+    }
   }
 
   function frame(now) {
-    if (disposed) return;
+    if (disposed || contextLost) return;
     raf = 0;
-    if (!visible || document.hidden) {
-      running = false;
-      return;
-    }
+    if (!visible || document.hidden) { running = false; return; }
     const dt = clamp((now - lastT) / 1000 || 0.016, 0.001, 0.05);
     lastT = now;
-    const instant = reduced;
-
     if (intro) {
       introT += dt;
-      bricks.forEach((brick, i) => {
-        if (introT > i * 0.07) brick.userData.appear.target = 1;
-      });
-      if (introT > bricks.length * 0.07 + 0.75) intro = false;
+      bricks.forEach((brick, i) => { if (introT > i * 0.11) brick.userData.appear.target = 1; });
+      if (introT > bricks.length * 0.11 + 0.9) intro = false;
     }
-
-    if (!dragging) {
-      yawVel *= Math.exp(-3.2 * dt);
-      pitchVel *= Math.exp(-3.6 * dt);
-      yaw.value += yawVel * dt;
-      pitch.value = clamp(pitch.value + pitchVel * dt, 0.34, 1.08);
-      yaw.target = yaw.value;
-      pitch.target = pitch.value;
-      if (pitch.value === 0.34 || pitch.value === 1.08) pitchVel = 0;
-    }
-
-    bricks.forEach((brick) => {
-      stepSpring(brick.userData.appear, dt, 88, 16, instant);
-      stepSpring(brick.userData.lift, dt, 150, 18, instant);
-      stepSpring(brick.userData.hover, dt, 170, 20, instant);
-      const appear = brick.userData.appear.value;
-      brick.position.y =
-        brick.userData.baseY + brick.userData.lift.value + brick.userData.hover.value + (1 - appear) * INTRO_LIFT;
-      brick.scale.setScalar(0.96 + 0.04 * appear);
-    });
-
+    integrate(dt);
+    applyPose();
     placeCamera();
+    if (shadowsDirty) { renderer.shadowMap.needsUpdate = true; shadowsDirty = false; }
     renderer.render(scene, camera);
-
     if (stillMoving() || dragging || intro) raf = requestAnimationFrame(frame);
     else running = false;
   }
 
   function kick() {
-    if (disposed || running || !visible || document.hidden) return;
+    if (disposed || contextLost || running || !visible || document.hidden) return;
     running = true;
     lastT = performance.now();
     raf = requestAnimationFrame(frame);
   }
 
+  function stopLoop() {
+    running = false;
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+  }
+
+  function releaseCap(id) {
+    try { canvas.releasePointerCapture(id); } catch { /* already released */ }
+  }
+
+  function endDrag() {
+    dragging = false;
+    pointerId = null;
+    trail.length = 0;
+  }
+
   function onPointerDown(e) {
-    if (e.button !== undefined && e.button !== 0) return;
+    if ((e.button !== undefined && e.button !== 0) || pointerId !== null) return;
     canvas.setPointerCapture(e.pointerId);
     pointerId = e.pointerId;
     dragging = true;
     dragged = false;
     downX = e.clientX;
     downY = e.clientY;
-    lastX = e.clientX;
-    lastY = e.clientY;
-    yawVel = 0;
-    pitchVel = 0;
+    yawVel = pitchVel = 0;
+    trail.length = 0;
+    trail.push({ t: performance.now(), x: e.clientX, y: e.clientY });
     kick();
   }
 
   function onPointerMove(e) {
     if (dragging && e.pointerId === pointerId) {
-      const dx = e.clientX - lastX;
-      const dy = e.clientY - lastY;
+      const now = performance.now();
+      const prev = trail[trail.length - 1];
+      const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+      trail.push({ t: now, x: e.clientX, y: e.clientY });
+      while (trail.length > 2 && now - trail[0].t > TRAIL_MS) trail.shift();
       if (!dragged && Math.hypot(e.clientX - downX, e.clientY - downY) > 7) dragged = true;
       if (dragged) {
-        yaw.value -= dx * 0.0075;
-        pitch.value = clamp(pitch.value + dy * 0.0055, 0.34, 1.08);
-        yawVel = -dx * 0.12;
-        pitchVel = dy * 0.09;
-        lastX = e.clientX;
-        lastY = e.clientY;
+        yaw -= dx * 0.0075;
+        pitch = clamp(pitch + dy * 0.0055, 0.34, 1.08);
         kick();
       }
       return;
     }
-    if (!hoverQuery.matches) return;
+    if (pointerId !== null || !hoverQuery.matches) return;
     const id = pick(e.clientX, e.clientY);
-    if (id !== hoverId) {
-      hoverId = id;
-      bricks.forEach((brick) => {
-        brick.userData.hover.target =
-          brick.userData.id === id && brick.userData.id !== selectedId ? 0.08 : 0;
-      });
-      canvas.style.cursor = id ? 'pointer' : 'grab';
-      kick();
-    }
+    if (id === hoverId) return;
+    hoverId = id;
+    bricks.forEach((brick) => {
+      brick.userData.hover.target = brick.userData.id === id && brick.userData.id !== selectedId ? 0.08 : 0;
+    });
+    canvas.style.cursor = id ? 'pointer' : 'grab';
+    kick();
+  }
+
+  function releaseInertia() {
+    if (reduced || trail.length < 2) { yawVel = pitchVel = 0; return; }
+    const a = trail[0], b = trail[trail.length - 1];
+    const span = (b.t - a.t) / 1000;
+    if (span < 0.008) { yawVel = pitchVel = 0; return; }
+    yawVel = (-(b.x - a.x) / span) * 0.0075;
+    pitchVel = ((b.y - a.y) / span) * 0.0055;
   }
 
   function onPointerUp(e) {
     if (e.pointerId !== pointerId) return;
+    const wasDrag = dragged;
     dragging = false;
-    pointerId = null;
-    try {
-      canvas.releasePointerCapture(e.pointerId);
-    } catch {
-      /* already released */
-    }
-    if (!dragged) {
+    releaseCap(e.pointerId);
+    if (wasDrag) releaseInertia();
+    else {
+      yawVel = pitchVel = 0;
       const id = pick(e.clientX, e.clientY);
-      if (!id) select(null);
-      else if (id === selectedId) select(null);
+      if (!id || id === selectedId) select(null);
       else select(id);
     }
+    endDrag();
+    kick();
+  }
+
+  function onPointerCancel(e) {
+    if (e.pointerId !== pointerId) return;
+    releaseCap(e.pointerId);
+    yawVel = pitchVel = 0;
+    endDrag();
     kick();
   }
 
   function onPointerLeave() {
     if (dragging) return;
     hoverId = null;
-    bricks.forEach((brick) => {
-      brick.userData.hover.target = 0;
-    });
+    bricks.forEach((brick) => { brick.userData.hover.target = 0; });
     canvas.style.cursor = 'grab';
     kick();
   }
 
   function onKey(e) {
-    const i = selectedId ? chapterIndex(selectedId) : -1;
+    const i = selectedId ? ids.indexOf(selectedId) : -1;
     if (e.key === 'Escape') {
-      if (selectedId) {
-        e.preventDefault();
-        select(null);
-      }
+      if (selectedId) { e.preventDefault(); select(null); }
       return;
     }
-    const active = document.activeElement;
-    const onCanvas = active === canvas;
-    const onChapter = active?.matches?.('[data-chapter]');
-    if (!onCanvas && !onChapter) return;
+    if (!document.activeElement?.matches?.('[data-chapter]')) return;
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
       e.preventDefault();
-      select(chapters[(i + 1 + chapters.length) % chapters.length].id);
-      return;
-    }
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+      select(ids[(i + 1 + ids.length) % ids.length]);
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
       e.preventDefault();
-      select(chapters[(i - 1 + chapters.length) % chapters.length].id);
-      return;
-    }
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      if (selectedId) select(null);
-      else select(chapters[0].id);
+      select(ids[(i - 1 + ids.length) % ids.length]);
     }
   }
 
   function onChapterClick(e) {
     const id = e.currentTarget.dataset.chapter;
-    if (id === selectedId) select(null);
-    else select(id);
+    select(id === selectedId ? null : id);
   }
 
-  function onVisibility() {
-    if (document.hidden) {
-      running = false;
-      if (raf) cancelAnimationFrame(raf);
-      raf = 0;
-    } else kick();
+  function onVisibility() { if (document.hidden) stopLoop(); else kick(); }
+
+  function onMotionChange() {
+    reduced = motionQuery.matches;
+    if (reduced) {
+      intro = false;
+      yawVel = pitchVel = 0;
+      bricks.forEach((brick) => { brick.userData.appear.target = 1; });
+    }
+    kick();
   }
+
+  function onContextLost(e) {
+    e.preventDefault();
+    contextLost = true;
+    stopLoop();
+  }
+
+  function onContextRestored() {
+    contextLost = false;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = PCFShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    shadowsDirty = true;
+    resize();
+    kick();
+  }
+
+  function onPageHide(e) { if (!e.persisted) dispose(); }
+  function onPageShow() { if (!disposed) kick(); }
+
+  const binds = [
+    [canvas, 'pointerdown', onPointerDown], [canvas, 'pointermove', onPointerMove],
+    [canvas, 'pointerup', onPointerUp], [canvas, 'pointercancel', onPointerCancel],
+    [canvas, 'pointerleave', onPointerLeave], [canvas, 'webglcontextlost', onContextLost],
+    [canvas, 'webglcontextrestored', onContextRestored], [window, 'keydown', onKey],
+    [window, 'resize', resize], [window, 'pagehide', onPageHide], [window, 'pageshow', onPageShow],
+    [document, 'visibilitychange', onVisibility], [motionQuery, 'change', onMotionChange],
+  ];
 
   function dispose() {
     if (disposed) return;
     disposed = true;
-    running = false;
-    if (raf) cancelAnimationFrame(raf);
+    stopLoop();
     io.disconnect();
-    canvas.removeEventListener('pointerdown', onPointerDown);
-    canvas.removeEventListener('pointermove', onPointerMove);
-    canvas.removeEventListener('pointerup', onPointerUp);
-    canvas.removeEventListener('pointercancel', onPointerUp);
-    canvas.removeEventListener('pointerleave', onPointerLeave);
-    window.removeEventListener('keydown', onKey);
-    window.removeEventListener('resize', resize);
-    document.removeEventListener('visibilitychange', onVisibility);
-    bricks.forEach((brick) => {
-      brick.userData.geos.forEach((g) => g.dispose());
-      brick.userData.material.dispose();
-    });
+    binds.forEach(([t, ev, fn]) => t.removeEventListener(ev, fn));
+    buttons.forEach((btn) => btn.removeEventListener('click', onChapterClick));
+    bricks.forEach((brick) => { brick.userData.bodyGeo.dispose(); brick.userData.material.dispose(); });
+    studGeo.dispose();
+    tubeGeo.dispose();
     blob.mesh.geometry.dispose();
     blob.mat.dispose();
     blob.tex.dispose();
     renderer.dispose();
   }
 
-  canvas.addEventListener('pointerdown', onPointerDown);
-  canvas.addEventListener('pointermove', onPointerMove);
-  canvas.addEventListener('pointerup', onPointerUp);
-  canvas.addEventListener('pointercancel', onPointerUp);
-  canvas.addEventListener('pointerleave', onPointerLeave);
-  window.addEventListener('keydown', onKey);
+  binds.forEach(([t, ev, fn]) => t.addEventListener(ev, fn));
   buttons.forEach((btn) => btn.addEventListener('click', onChapterClick));
-  window.addEventListener('resize', resize);
-  document.addEventListener('visibilitychange', onVisibility);
-  window.addEventListener('pagehide', dispose);
-  window.addEventListener('pageshow', (e) => {
-    if (e.persisted) window.location.reload();
-  });
 
-  const io = new IntersectionObserver(
-    (entries) => {
-      visible = entries.some((entry) => entry.isIntersecting);
-      if (visible) kick();
-      else {
-        running = false;
-        if (raf) cancelAnimationFrame(raf);
-        raf = 0;
-      }
-    },
-    { threshold: 0.05 },
-  );
+  const io = new IntersectionObserver((entries) => {
+    visible = entries.some((entry) => entry.isIntersecting);
+    if (visible) kick();
+    else stopLoop();
+  }, { threshold: 0.05 });
   io.observe(canvas);
 
   setNote(null);
