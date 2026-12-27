@@ -62,8 +62,7 @@ import { site } from '../../site';
     -webkit-user-select: none;
     user-select: none;
   }
-  canvas:focus { outline: none; }
-  canvas:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
+  canvas:focus-visible, .jump:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 
   @media (hover: none) and (pointer: coarse) {
     .intro { margin-top: -2rem; }
@@ -88,10 +87,12 @@ import { site } from '../../site';
       transition: color 0.15s, border-color 0.15s, transform 0.15s;
     }
     .jump:active { color: var(--ink); border-color: var(--ink); transform: scale(0.94); }
-    .jump:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
   }
   @media (hover: none) and (pointer: coarse) and (max-height: 620px) {
-    .stage { --thumbs: 88px; }
+    .intro { margin-top: -2.5rem; font-size: 0.9375rem; line-height: 1.5; }
+    .intro h1 { margin-bottom: 0.4rem; font-size: 1.5rem; }
+    .how { font-size: inherit; }
+    .stage { --thumbs: 88px; margin-top: 0; }
     .jump { bottom: 0.25rem; }
   }
   /* On its side, the thumbs go beside the court instead. */

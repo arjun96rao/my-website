@@ -12,6 +12,7 @@ const DEPTH = { x: 0.44, y: 0.4 };
 const ASIDE = 0.18 / Math.hypot(DEPTH.x, DEPTH.y);
 const NET_BOTTOM = 1.32;
 const NODES = 13;
+const nodeY = (i: number) => lerp(NET, NET_BOTTOM, i / (NODES - 1));
 
 /** `back` and `shade` are the skin and sleeve on the side turned away from us. */
 interface Kit { limb: string; back: string; shirt: string; shade: string; shorts: string; hair: string; pad: string }
@@ -49,7 +50,8 @@ export class Scene {
   private ballZ = 0.5;
   private w = 0;
   private h = 0;
-  private scale = 1;
+  /** Pixels to a metre. */
+  scale = 1;
   private left = 0;
   private ground = 0;
   /** Where the camera is centred, and how far it may pan when zoomed in. */
@@ -82,7 +84,6 @@ export class Scene {
   }
 
   worldX(px: number) { return (px - this.left) / this.scale - DEPTH.x * LOOKS[0].z; }
-  get metre() { return this.scale; }
 
   // ---- Once per simulation step ------------------------------------------------
 
@@ -177,8 +178,7 @@ export class Scene {
       if (this.calm) return 0;
       // Only the part of the net the ball is actually touching gets pushed.
       this.net.forEach((n, i) => {
-        const v = lerp(NET, NET_BOTTOM, i / (NODES - 1));
-        if (Math.hypot(e.x - n.x, e.y - v) < R + 0.04) n.v += e.push * 1.5;
+        if (Math.hypot(e.x - n.x, e.y - nodeY(i)) < R + 0.04) n.v += e.push * 1.5;
       });
     }
     return 0;
@@ -288,27 +288,15 @@ export class Scene {
       ctx.lineWidth = Math.max(1.5, scale * 0.05);
       ctx.stroke();
     };
-    const row = (v: number) => {
-      const line: Point[] = [];
-      for (let k = 0; k <= 8; k++) line.push(this.at(sway(v, k / 8), v, k / 8));
-      this.path(line);
-    };
+    const row = (v: number) => this.path(Array.from({ length: 9 }, (_, k) => this.at(sway(v, k / 8), v, k / 8)));
     post(1, '#b9b0a6');
     ctx.strokeStyle = 'rgba(42, 37, 35, 0.3)';
     ctx.lineWidth = Math.max(0.6, scale * 0.009);
-    const rows = 7;
-    for (let i = 1; i < rows; i++) { row(lerp(NET, NET_BOTTOM, i / rows)); ctx.stroke(); }
+    for (let i = 1; i <= 7; i++) { row(lerp(NET, NET_BOTTOM, i / 7)); ctx.stroke(); }
     for (let k = 1; k < 5; k++) {
-      const line: Point[] = [];
-      for (let i = 0; i < NODES; i++) {
-        const v = lerp(NET, NET_BOTTOM, i / (NODES - 1));
-        line.push(this.at(sway(v, k / 5), v, k / 5));
-      }
-      this.path(line);
+      this.path(this.net.map((_, i) => this.at(sway(nodeY(i), k / 5), nodeY(i), k / 5)));
       ctx.stroke();
     }
-    row(NET_BOTTOM);
-    ctx.stroke();
     ctx.lineCap = 'butt';
     row(NET - 0.03);
     ctx.strokeStyle = INK;
@@ -500,24 +488,21 @@ export class Scene {
         ctx.stroke();
       }
     }
+    const oval = (x: number, y: number, rx: number, ry: number, turn: number, color: string) => {
+      ctx.beginPath();
+      ctx.ellipse(x, y, rx, ry, turn, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+    };
     ctx.save();
     ctx.translate(h.x, h.y);
     // Turning the head slides the face across it, so it never flips or pinches.
     const g = f.gaze;
     ctx.rotate(f.tilt * 0.75 * g);
-    ctx.beginPath();
-    ctx.ellipse(g * r * 0.9, r * 0.22, r * 0.24 * Math.abs(g), r * 0.16, 0, 0, Math.PI * 2);
-    ctx.fillStyle = kit.limb;
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(0, 0, r, r * 1.08, 0, 0, Math.PI * 2);
-    ctx.fillStyle = kit.hair;
-    ctx.fill();
+    oval(g * r * 0.9, r * 0.22, r * 0.24 * Math.abs(g), r * 0.16, 0, kit.limb);
+    oval(0, 0, r, r * 1.08, 0, kit.hair);
     ctx.clip();
-    ctx.beginPath();
-    ctx.ellipse(g * r * 0.72, r * 0.5, r * 0.86, r * 1.02, -0.25 * g, 0, Math.PI * 2);
-    ctx.fillStyle = kit.limb;
-    ctx.fill();
+    oval(g * r * 0.72, r * 0.5, r * 0.86, r * 1.02, -0.25 * g, kit.limb);
     ctx.restore();
 
     arm('near');

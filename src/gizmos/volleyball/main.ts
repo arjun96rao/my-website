@@ -95,7 +95,7 @@ export function mount(stage: HTMLElement, canvas: HTMLCanvasElement, jump: HTMLB
     const dx = e.clientX - drag.x;
     drag.moved = Math.max(drag.moved, Math.abs(dx));
     if (drag.moved < 4) return;
-    const to = drag.from + (dx * DRAG_GAIN) / scene.metre;
+    const to = drag.from + (dx * DRAG_GAIN) / scene.scale;
     sim.aimAt(to);
     // Past the edge of the court, start counting from the edge.
     const spare = to - sim.goalX;

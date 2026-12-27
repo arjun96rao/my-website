@@ -114,11 +114,8 @@ export class Rig {
     const pose = this.pose(sim);
     const k = pose.body;
     const a = pose.arms;
-    s.hip.to(pose.hip, k);
-    s.lean.to(pose.lean, k);
-    s.curl.to(pose.curl, k);
+    for (const part of ['hip', 'lean', 'curl', 'shift'] as const) s[part].to(pose[part], k);
     s.tilt.to(pose.tilt, 12);
-    s.shift.to(pose.shift, k);
     s.nx.to(pose.near.x, a);
     s.ny.to(pose.near.y, a);
     s.fx.to(pose.far.x, a);
@@ -135,14 +132,13 @@ export class Rig {
 
   private lookAround(sim: Sim) {
     const { p, s } = this;
+    const o = sim.partner(p);
     let want: number = p.dir;
     const mid = p.x + p.vx * 0.1;
     if (p.move === 'dive' || p.move === 'down') want = p.diveDir;
     else if (p.move === 'ground' && !p.next) {
-      if (p.mood === 'won') {
-        const o = sim.players.find((q) => q.side === p.side && q !== p)!;
-        want = Math.sign(o.x - p.x) || p.dir;
-      } else if (Math.abs(p.vx) > 2.7 && p.vx * p.dir < 0) want = -p.dir;
+      if (p.mood === 'won') want = Math.sign(o.x - p.x) || p.dir;
+      else if (Math.abs(p.vx) > 2.7 && p.vx * p.dir < 0) want = -p.dir;
       else if (sim.phase === 'live' && sim.ball.x * p.dir < 0 && (sim.ball.x - mid) * p.dir < -0.9) want = -p.dir;
     }
     // Hold a turn long enough to mean it.
@@ -152,7 +148,6 @@ export class Rig {
 
     let at = sim.ball.x;
     // Setters steal a glance at whoever they are about to set.
-    const o = sim.players.find((q) => q.side === p.side && q !== p)!;
     if (p.mood === 'setter' && p.next && p.next.eta > 0.26) at = o.x;
     if (p.mood === 'yours' && sim.ball.x * p.dir > 0) at = o.x;
     if (p.mood === 'won') at = o.x;
@@ -345,7 +340,7 @@ export class Rig {
 
   private celebrate(sim: Sim, q: Pose): Pose {
     const { p } = this;
-    const o = sim.players.find((x) => x.side === p.side && x !== p)!;
+    const o = sim.partner(p);
     const gap = Math.abs(o.x - p.x);
     q.lean = 0.04; q.curl = -0.08; q.hip = 0.92 + 0.03 * Math.abs(Math.sin(this.clock * 9)); q.stance = 0.12; q.shift = 0;
     if (gap < 1.15 && o.y < 0.1) {
@@ -482,12 +477,11 @@ export class Rig {
   private swingTail(head: Point, gaze: number) {
     const t = this.tail;
     for (const n of t) {
-      const vx = (n.x - n.px) * 0.965;
-      const vy = (n.y - n.py) * 0.965;
-      n.px = n.x;
-      n.py = n.y;
-      n.x += vx;
-      n.y += vy - 11 * DT * DT;
+      const { x, y } = n;
+      n.x += (x - n.px) * 0.965;
+      n.y += (y - n.py) * 0.965 - 11 * DT * DT;
+      n.px = x;
+      n.py = y;
     }
     t[0].x = head.x - 0.1 * gaze;
     t[0].y = head.y + 0.06;

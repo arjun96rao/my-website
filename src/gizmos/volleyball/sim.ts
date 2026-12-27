@@ -27,7 +27,7 @@ const CLEAN = 0.86;
 const DEEP = 3.65;
 export const SERVE_X = COURT + 0.38;
 /** The height a serve is struck at: a standing server's full reach. */
-const STRIKE = 2.16;
+const STRIKE = 2.1;
 /** Every serve to the visitor's side drops here: high, slow, and a short step from where they start. */
 const SERVE_TO = 1.95;
 /** How much room the partner leaves around the visitor. */
@@ -666,7 +666,7 @@ export class Sim {
     return Math.sqrt(-2 * Math.log(1 - this.rnd())) * Math.cos(2 * Math.PI * this.rnd());
   }
 
-  private partner(p: Player) {
+  partner(p: Player) {
     return this.players.find((o) => o.side === p.side && o !== p)!;
   }
 
@@ -699,13 +699,11 @@ export class Sim {
     const n = this.used(p.side);
     if (land.x * p.side < 0 || n >= 3) {
       p.mood = 'ready';
-      p.mine = false;
       p.goal = this.base(p);
       return;
     }
     if (n === 0 && Math.abs(land.x) > COURT + 0.3) {
       p.mood = 'leave';
-      p.mine = false;
       return;
     }
     const partner = this.partner(p);
