@@ -58,6 +58,21 @@ p { margin: 0 0 1.1rem; }
 .social a:hover, .back:hover { color: var(--ink); }
 
 .story { margin-top: 4rem; }
+
+.explore { margin-top: 5rem; }
+.explore h2 { margin-bottom: 0.85rem; color: var(--quiet); font-size: 0.875rem; font-weight: 400; }
+.explore a {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  color: var(--quiet);
+  transition: color 0.15s, border-color 0.15s;
+}
+.explore a:hover, .explore a:focus-visible { color: var(--ink); border-color: var(--ink); }
+
 article h2 { margin-top: 2.75rem; }
 
 details { margin-top: 1.5rem; color: var(--quiet); font-size: 0.9375rem; }
