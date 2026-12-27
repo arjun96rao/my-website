@@ -1,3 +1,6 @@
+// Shared by the lighting and the shadow camera.
+export const LIGHT_DIR: [number, number, number] = [0.3, 0.9, 0.3];
+
 export const DEPTH_VERT = `
 attribute vec3 aPos;
 uniform mat4 uLightMvp;
@@ -122,7 +125,7 @@ void main() {
   vec3 albedo = pow(uBaseColor, vec3(2.2)) * (1.0 + 0.07 * uHighlight + 0.04 * uSelected);
   float rough = mix(0.24, 0.20, uSelected + uHighlight * 0.5);
 
-  vec3 Lkey = normalize(vec3(0.30, 0.90, 0.30));
+  vec3 Lkey = normalize(vec3(${LIGHT_DIR.map((n) => n.toFixed(2)).join(', ')}));
   vec3 Lfill = normalize(vec3(-0.72, 0.42, 0.55));
   vec3 Lrim = normalize(vec3(-0.22, 0.54, -0.81));
 

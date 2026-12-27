@@ -40,20 +40,23 @@ const smoothstep = (a: number, b: number, x: number): number => {
   return t * t * (3 - 2 * t);
 };
 
-export function mountBrickExplorer(root: HTMLElement): () => void {
+export function mountBrickExplorer(root: HTMLElement): void {
   const stage = root.querySelector<HTMLElement>('[data-stage]');
   const canvas = root.querySelector<HTMLCanvasElement>('[data-canvas]');
-  const liveStatus = root.querySelector<HTMLElement>('[data-live-status]');
+  const liveStatus = root.querySelector<HTMLElement>('[data-live-status]')!;
   const items = Array.from(root.querySelectorAll<HTMLLIElement>('[data-chapter-index]'));
   const triggers = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-chapter-trigger]'));
-  if (!stage || !canvas || items.length !== BRICK_CHAPTERS.length) return () => {};
+  if (!stage || !canvas || items.length !== BRICK_CHAPTERS.length) return;
 
   let renderer: BrickRenderer;
-  try { renderer = new BrickRenderer(canvas); } catch { return () => {}; }
-  if (!renderer.isReady()) return () => {};
+  try { renderer = new BrickRenderer(canvas); } catch { return; }
+  if (!renderer.isReady()) return;
 
-  stage.hidden = false;
-  root.setAttribute('data-enhanced', 'webgl');
+  const showSculpture = (on: boolean) => {
+    stage.hidden = !on;
+    root.toggleAttribute('data-enhanced', on);
+  };
+  showSculpture(true);
   root.setAttribute('data-has-selection', 'false');
 
   const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -86,11 +89,9 @@ export function mountBrickExplorer(root: HTMLElement): () => void {
       item.setAttribute('data-selected', on);
       triggers[i].setAttribute('aria-pressed', on);
     });
-    if (liveStatus) {
-      liveStatus.textContent = selectedIndex >= 0
-        ? `${BRICK_CHAPTERS[selectedIndex].title}, ${BRICK_CHAPTERS[selectedIndex].years}. ${BRICK_CHAPTERS[selectedIndex].note}`
-        : 'No brick selected.';
-    }
+    liveStatus.textContent = selectedIndex >= 0
+      ? `${BRICK_CHAPTERS[selectedIndex].title}, ${BRICK_CHAPTERS[selectedIndex].years}. ${BRICK_CHAPTERS[selectedIndex].note}`
+      : 'No brick selected.';
   }
 
   function updateTargets(): void {
@@ -103,9 +104,7 @@ export function mountBrickExplorer(root: HTMLElement): () => void {
   }
 
   function selectBrick(index: number): void {
-    const next = index === selectedIndex ? -1 : index;
-    if (next === selectedIndex) return;
-    selectedIndex = next;
+    selectedIndex = index === selectedIndex ? -1 : index;
     syncDom(); updateTargets(); wake();
   }
 
@@ -209,8 +208,6 @@ export function mountBrickExplorer(root: HTMLElement): () => void {
   }, { threshold: 0.01 });
   io.observe(stage);
 
-  const ac = new AbortController();
-  const sig = { signal: ac.signal };
   const pruneTrail = (now: number) => { while (trail.length > 2 && now - trail[0][0] > TRAIL_MS) trail.shift(); };
 
   canvas.addEventListener('pointerdown', (e) => {
@@ -224,7 +221,7 @@ export function mountBrickExplorer(root: HTMLElement): () => void {
     trail.length = 0; trail.push([performance.now(), e.clientX, e.clientY]);
     try { canvas.setPointerCapture(e.pointerId); } catch {}
     wake();
-  }, sig);
+  });
 
   canvas.addEventListener('pointermove', (e) => {
     if (activePointerId === e.pointerId) {
@@ -247,7 +244,7 @@ export function mountBrickExplorer(root: HTMLElement): () => void {
       const hit = renderer.pick(e.clientX, e.clientY);
       if (hit !== hoveredIndex) { hoveredIndex = hit; updateTargets(); updateCursor(); wake(); }
     }
-  }, sig);
+  });
 
   function finishPointer(e: PointerEvent, allowTap: boolean): void {
     activePointers.delete(e.pointerId);
@@ -278,11 +275,11 @@ export function mountBrickExplorer(root: HTMLElement): () => void {
     updateCursor(); wake();
   }
 
-  canvas.addEventListener('pointerup', (e) => finishPointer(e, true), sig);
-  canvas.addEventListener('pointercancel', (e) => finishPointer(e, false), sig);
+  canvas.addEventListener('pointerup', (e) => finishPointer(e, true));
+  canvas.addEventListener('pointercancel', (e) => finishPointer(e, false));
   canvas.addEventListener('pointerleave', () => {
     if (activePointerId === null && hoveredIndex !== -1) { hoveredIndex = -1; updateTargets(); updateCursor(); wake(); }
-  }, sig);
+  });
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && selectedIndex >= 0) { e.preventDefault(); selectBrick(selectedIndex); return; }
@@ -293,21 +290,21 @@ export function mountBrickExplorer(root: HTMLElement): () => void {
       orbitTargetAz = (orbitTargetAz ?? orbit.azimuth) + (e.key === 'ArrowLeft' ? -0.58 : 0.58);
       velAz = velEl = 0; wake();
     }
-  }, sig);
+  });
 
   triggers.forEach((btn, idx) => {
-    btn.addEventListener('click', () => selectBrick(idx), sig);
-    btn.addEventListener('focus', () => { focusedIndex = idx; updateTargets(); wake(); }, sig);
-    btn.addEventListener('blur', () => { if (focusedIndex === idx) { focusedIndex = -1; updateTargets(); wake(); } }, sig);
+    btn.addEventListener('click', () => selectBrick(idx));
+    btn.addEventListener('focus', () => { focusedIndex = idx; updateTargets(); wake(); });
+    btn.addEventListener('blur', () => { if (focusedIndex === idx) { focusedIndex = -1; updateTargets(); wake(); } });
     btn.addEventListener('keydown', (e) => {
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         e.preventDefault();
         triggers[Math.max(0, Math.min(triggers.length - 1, idx + (e.key === 'ArrowUp' ? 1 : -1)))].focus();
       }
-    }, sig);
+    });
   });
 
-  document.addEventListener('visibilitychange', () => { isVisible = !document.hidden; if (isVisible) wake(); else stopLoop(); }, sig);
+  document.addEventListener('visibilitychange', () => { isVisible = !document.hidden; if (isVisible) wake(); else stopLoop(); });
   motionQuery.addEventListener('change', (e) => {
     reducedMotion = e.matches;
     if (reducedMotion) {
@@ -315,15 +312,13 @@ export function mountBrickExplorer(root: HTMLElement): () => void {
       for (const a of anims) a.intro.value = a.intro.target = a.intro.velocity = 0;
       velAz = velEl = 0; wake();
     }
-  }, sig);
-  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); stopLoop(); renderer.handleContextLost(); }, sig);
-  canvas.addEventListener('webglcontextrestored', () => { if (renderer.initGl()) { handleResize(); wake(); } }, sig);
-  window.addEventListener('pagehide', (e) => { stopLoop(); if (!e.persisted) renderer.dispose(); }, sig);
-  window.addEventListener('pageshow', (e) => { if ((e.persisted || !renderer.isReady()) && renderer.initGl()) { handleResize(); wake(); } }, sig);
+  });
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); stopLoop(); renderer.handleContextLost(); showSculpture(false); });
+  canvas.addEventListener('webglcontextrestored', () => { if (renderer.initGl()) { showSculpture(true); handleResize(); wake(); } });
+  window.addEventListener('pagehide', (e) => { stopLoop(); if (!e.persisted) renderer.dispose(); });
+  window.addEventListener('pageshow', (e) => { if ((e.persisted || !renderer.isReady()) && renderer.initGl()) { handleResize(); wake(); } });
 
   updateTargets(); syncDom(); updateCursor(); handleResize();
   if (reducedMotion) { stepSimulation(0.016); renderer.render(orbit, poses); }
   else wake();
-
-  return () => { stopLoop(); ro.disconnect(); io.disconnect(); ac.abort(); renderer.dispose(); };
 }

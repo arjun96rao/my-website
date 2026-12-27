@@ -5,7 +5,7 @@ import {
   mat4LookAt, mat4Multiply, mat4Ortho, mat4Perspective, transformDirection, transformPoint,
   type Mat4, type Vec3,
 } from './math';
-import { BRICK_FRAG, BRICK_VERT, DEPTH_FRAG, DEPTH_VERT, GROUND_FRAG, GROUND_VERT } from './shaders';
+import { BRICK_FRAG, BRICK_VERT, DEPTH_FRAG, DEPTH_VERT, GROUND_FRAG, GROUND_VERT, LIGHT_DIR } from './shaders';
 
 interface BrickGpu {
   vbo: WebGLBuffer;
@@ -24,9 +24,8 @@ export interface BrickPose {
 export interface CameraOrbit { azimuth: number; elevation: number; distance: number; }
 
 const SHADOW_SIZE = 1024;
-const LIGHT_DIR: Vec3 = [0.30, 0.90, 0.30];
 
-// Defer status checks so all shaders compile and link in parallel during startup.
+// Defer status checks so startup does not block on each shader.
 function startProgram(gl: WebGLRenderingContext, vertSrc: string, fragSrc: string, attribs: string[]): WebGLProgram {
   const vs = gl.createShader(gl.VERTEX_SHADER);
   const fs = gl.createShader(gl.FRAGMENT_SHADER);

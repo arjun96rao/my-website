@@ -17,6 +17,8 @@ npm run build    # static output in dist/
 | Name, tagline, and social links | `src/site.ts` |
 | Home page | `src/pages/index.astro` |
 | Story pages | `src/pages/stories/[slug].astro` |
+| Brick explorer chapters and layout | `src/data/bricks.ts` |
+| Brick explorer rendering and motion | `src/lib/bricks/` |
 | Colors and type | `src/styles/global.css` |
 
 To edit a story, edit its Markdown file. The front matter holds `slug`, `order`,

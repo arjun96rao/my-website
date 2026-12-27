@@ -54,8 +54,8 @@ import { site } from '../../site';
 
 <style>
   .sr-only,
-  .brick-explorer[data-enhanced='webgl'][data-has-selection='true'] .explorer-heading,
-  .brick-explorer[data-enhanced='webgl'] .chapter-trigger {
+  .brick-explorer[data-enhanced][data-has-selection='true'] .explorer-heading,
+  .brick-explorer[data-enhanced] .chapter-trigger {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -97,15 +97,14 @@ import { site } from '../../site';
     width: 100%;
     height: 100%;
     touch-action: none;
-    background: transparent;
   }
 
-  .brick-explorer[data-enhanced='webgl'] .note-slot {
+  .brick-explorer[data-enhanced] .note-slot {
     position: relative;
     min-height: 7.75rem;
     margin-top: 0.5rem;
   }
-  .brick-explorer[data-enhanced='webgl'] .explorer-heading {
+  .brick-explorer[data-enhanced] .explorer-heading {
     margin: 0;
     font-size: 0.875rem;
     font-weight: 400;
@@ -113,11 +112,11 @@ import { site } from '../../site';
     color: var(--quiet);
     text-wrap: normal;
   }
-  .brick-explorer[data-enhanced='webgl'] .hint-cue { display: inline; }
-  .brick-explorer[data-enhanced='webgl'] .chapter-item + .chapter-item { margin-top: 0; }
+  .brick-explorer[data-enhanced] .hint-cue { display: inline; }
+  .brick-explorer[data-enhanced] .chapter-item + .chapter-item { margin-top: 0; }
 
   /* Positioned absolutely so keyboard focus reveals a pill without shifting layout. */
-  .brick-explorer[data-enhanced='webgl'] .chapter-trigger {
+  .brick-explorer[data-enhanced] .chapter-trigger {
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
@@ -128,7 +127,7 @@ import { site } from '../../site';
     line-height: 1.3;
     cursor: pointer;
   }
-  .brick-explorer[data-enhanced='webgl'] .chapter-trigger:focus-visible {
+  .brick-explorer[data-enhanced] .chapter-trigger:focus-visible {
     top: -2.4rem;
     left: 50%;
     transform: translateX(-50%);
@@ -149,27 +148,27 @@ import { site } from '../../site';
   .trigger-dot { width: 0.55rem; height: 0.55rem; border-radius: 2px; background: var(--brick-swatch); flex-shrink: 0; }
   .trigger-years { color: var(--quiet); }
 
-  .brick-explorer[data-enhanced='webgl'] .chapter-body { display: none; }
-  .brick-explorer[data-enhanced='webgl'] .chapter-item[data-selected='true'] .chapter-body {
+  .brick-explorer[data-enhanced] .chapter-body { display: none; }
+  .brick-explorer[data-enhanced] .chapter-item[data-selected='true'] .chapter-body {
     display: block;
     animation: note-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
-  .brick-explorer[data-enhanced='webgl'] .chapter-body p { margin-bottom: 0.65rem; }
-  .brick-explorer[data-enhanced='webgl'] .chapter-body p:last-child { margin-bottom: 0; }
+  .brick-explorer[data-enhanced] .chapter-body p { margin-bottom: 0.65rem; }
+  .brick-explorer[data-enhanced] .chapter-body p:last-child { margin-bottom: 0; }
 
   @keyframes note-enter {
     from { opacity: 0; transform: translateY(6px); }
     to { opacity: 1; transform: translateY(0); }
   }
   @media (prefers-reduced-motion: reduce) {
-    .brick-explorer[data-enhanced='webgl'] .chapter-item[data-selected='true'] .chapter-body { animation: none; }
+    .brick-explorer[data-enhanced] .chapter-item[data-selected='true'] .chapter-body { animation: none; }
   }
 
   @media (max-width: 520px) {
     :global(main:has(.brick-explorer)) { padding-block: 0.25rem 2.75rem; }
     .brick-stage { height: clamp(270px, 46svh, 390px); width: min(100%, 336px); }
-    .brick-explorer[data-enhanced='webgl'] .note-slot { min-height: 8.25rem; }
-    .brick-explorer[data-enhanced='webgl'] .chapter-body h2 { font-size: 1.125rem; margin-bottom: 0.35rem; }
-    .brick-explorer[data-enhanced='webgl'] .chapter-body p { font-size: 0.96875rem; line-height: 1.55; margin-bottom: 0.5rem; }
+    .brick-explorer[data-enhanced] .note-slot { min-height: 8.25rem; }
+    .brick-explorer[data-enhanced] .chapter-body h2 { font-size: 1.125rem; margin-bottom: 0.35rem; }
+    .brick-explorer[data-enhanced] .chapter-body p { font-size: 0.96875rem; line-height: 1.55; margin-bottom: 0.5rem; }
   }
 </style>
