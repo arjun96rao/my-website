@@ -50,10 +50,10 @@ const SET: Joints = {
   hipY: 34,
   lean: -0.06,
   head: -0.22,
-  lShoulder: -2.55,
-  lElbow: 0.95,
-  rShoulder: -2.65,
-  rElbow: 1.0,
+  lShoulder: 2.75,
+  lElbow: 0.6,
+  rShoulder: 2.95,
+  rElbow: 0.6,
   lHip: 0.14,
   lKnee: 0.28,
   rHip: -0.12,
@@ -65,10 +65,10 @@ const JUMP: Joints = {
   hipY: 38,
   lean: 0.04,
   head: -0.16,
-  lShoulder: -2.25,
-  lElbow: 0.28,
-  rShoulder: -1.85,
-  rElbow: 0.32,
+  lShoulder: 2.4,
+  lElbow: 0.45,
+  rShoulder: 3.4,
+  rElbow: 1.9,
   lHip: 0.42,
   lKnee: 0.85,
   rHip: -0.18,
@@ -82,13 +82,20 @@ const SPIKE: Joints = {
   head: 0.12,
   lShoulder: 0.55,
   lElbow: 0.45,
-  rShoulder: -2.95,
-  rElbow: 0.08,
+  rShoulder: 2.9,
+  rElbow: 0.1,
   lHip: 0.62,
   lKnee: 0.28,
   rHip: -0.55,
   rKnee: 0.18,
   crouch: 0,
+};
+
+const SPIKE_FOLLOW: Joints = {
+  ...SPIKE,
+  rShoulder: 1.0,
+  rElbow: 0.18,
+  lean: 0.38,
 };
 
 const DIVE: Joints = {
@@ -171,14 +178,18 @@ function mix(a: Joints, b: Joints, t: number): Joints {
 
 export function jointsFor(p: Player): Joints {
   const from = poseOf(p.posePrev, p.stride);
-  const to = poseOf(p.pose, p.stride);
+  let to = poseOf(p.pose, p.stride);
+  if (p.pose === 'spike' && p.spikeT > 0) {
+    const u = Math.min(1, p.spikeT / 0.09);
+    to = mix(SPIKE, SPIKE_FOLLOW, u);
+  }
   const j = mix(from, to, p.poseBlend);
   j.head += p.glance * 0.18;
   if (p.arms > 0.05 && p.pose !== 'spike' && p.pose !== 'dive') {
-    j.lShoulder = lerp(j.lShoulder, -2.55, p.arms);
-    j.rShoulder = lerp(j.rShoulder, -2.65, p.arms);
-    j.lElbow = lerp(j.lElbow, 0.8, p.arms);
-    j.rElbow = lerp(j.rElbow, 0.85, p.arms);
+    j.lShoulder = lerp(j.lShoulder, 2.75, p.arms);
+    j.rShoulder = lerp(j.rShoulder, 2.95, p.arms);
+    j.lElbow = lerp(j.lElbow, 0.6, p.arms);
+    j.rElbow = lerp(j.rElbow, 0.6, p.arms);
     j.head = lerp(j.head, -0.16, p.arms);
   }
   return j;
@@ -245,4 +256,23 @@ export function solveLimbs(j: Joints, facing: number): {
     rKnee: rl.k,
     rFoot: rl.f,
   };
+}
+
+export function reachWristTo(
+  limbs: ReturnType<typeof solveLimbs>,
+  targetX: number,
+  targetY: number,
+  weight: number,
+): ReturnType<typeof solveLimbs> {
+  if (weight <= 0.02) return limbs;
+  const w = Math.min(1, weight);
+  const pull = (hand: Limb, elbow: Limb) => {
+    hand.x = lerp(hand.x, targetX, w);
+    hand.y = lerp(hand.y, targetY, w);
+    elbow.x = lerp(elbow.x, (elbow.x + targetX) * 0.5, w * 0.45);
+    elbow.y = lerp(elbow.y, (elbow.y + targetY) * 0.5, w * 0.45);
+  };
+  pull(limbs.rHand, limbs.rElbow);
+  pull(limbs.lHand, limbs.lElbow);
+  return limbs;
 }

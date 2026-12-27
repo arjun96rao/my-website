@@ -3,13 +3,15 @@ import {
   COLORS,
   COURT_L,
   COURT_R,
+  FIGURE_SCALE,
   NET_H,
   NET_X,
+  VIEW_L,
+  VIEW_R,
+  VIEW_TOP,
   VISITOR,
-  WORLD_H,
-  WORLD_W,
 } from './constants';
-import { jointsFor, solveLimbs } from './poses';
+import { jointsFor, reachWristTo, solveLimbs } from './poses';
 import type { Player, Snapshot } from './sim';
 import { clamp, lerp } from './math';
 
@@ -20,24 +22,35 @@ export type View = {
   reducedMotion: boolean;
 };
 
-function worldToScreen(x: number, y: number, view: View): { x: number; y: number } {
-  const padX = 10;
-  const padTop = 16;
-  const padBot = 22;
-  const sx = (view.cssW - padX * 2) / WORLD_W;
-  const sy = (view.cssH - padTop - padBot) / WORLD_H;
+const VIEW_W = VIEW_R - VIEW_L;
+
+function pads(view: View): { padX: number; padTop: number; padBot: number } {
+  return { padX: 8, padTop: 8, padBot: 14 };
+}
+
+export function worldToScreen(x: number, y: number, view: View): { x: number; y: number } {
+  const { padX, padTop, padBot } = pads(view);
+  const sx = (view.cssW - padX * 2) / VIEW_W;
+  const sy = (view.cssH - padTop - padBot) / VIEW_TOP;
   const s = Math.min(sx, sy);
-  const ox = (view.cssW - WORLD_W * s) / 2;
+  const ox = (view.cssW - VIEW_W * s) / 2;
   const oy = view.cssH - padBot;
-  return { x: ox + x * s, y: oy - y * s };
+  return { x: ox + (x - VIEW_L) * s, y: oy - y * s };
+}
+
+export function screenToWorldX(view: View, clientX: number, canvasLeft: number): number {
+  const { padX, padTop, padBot } = pads(view);
+  const sx = (view.cssW - padX * 2) / VIEW_W;
+  const sy = (view.cssH - padTop - padBot) / VIEW_TOP;
+  const s = Math.min(sx, sy);
+  const ox = (view.cssW - VIEW_W * s) / 2;
+  return VIEW_L + (clientX - canvasLeft - ox) / s;
 }
 
 function scaleOf(view: View): number {
-  const padX = 10;
-  const padTop = 16;
-  const padBot = 22;
-  const sx = (view.cssW - padX * 2) / WORLD_W;
-  const sy = (view.cssH - padTop - padBot) / WORLD_H;
+  const { padX, padTop, padBot } = pads(view);
+  const sx = (view.cssW - padX * 2) / VIEW_W;
+  const sy = (view.cssH - padTop - padBot) / VIEW_TOP;
   return Math.min(sx, sy);
 }
 
@@ -54,10 +67,15 @@ function strokeLimb(
   ctx.stroke();
 }
 
-function drawPlayer(ctx: CanvasRenderingContext2D, p: Player, view: View, s: number): void {
+function drawPlayer(ctx: CanvasRenderingContext2D, p: Player, ball: Snapshot['ball'], view: View, s: number): void {
   const origin = worldToScreen(p.x, p.y, view);
   const j = jointsFor(p);
-  const limbs = solveLimbs(j, p.facing);
+  let limbs = solveLimbs(j, p.facing);
+  if (p.contactW > 0.05) {
+    const localX = ((ball.x - p.x) / FIGURE_SCALE) * p.facing;
+    const localY = (ball.y - p.y) / FIGURE_SCALE;
+    limbs = reachWristTo(limbs, localX, localY, p.contactW);
+  }
   const visitor = p.id === VISITOR;
   const fill = visitor ? COLORS.clay : p.side === 0 ? COLORS.mate : COLORS.opp;
   const ink = visitor ? COLORS.clayDeep : p.side === 0 ? COLORS.ink : COLORS.oppDeep;
@@ -67,13 +85,13 @@ function drawPlayer(ctx: CanvasRenderingContext2D, p: Player, view: View, s: num
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
+  const air = clamp(p.y / 90, 0, 1);
   ctx.fillStyle = 'rgba(17,17,17,0.10)';
   ctx.beginPath();
-  ctx.ellipse(0, 2.2, 18 * s, 3.6 * s, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 2.2, lerp(18, 11, air) * s, lerp(3.6, 2.2, air) * s, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  const body = view.cssW < 430 ? 1.82 : 1.38;
-  ctx.scale(s * body, -s * body);
+  ctx.scale(s * FIGURE_SCALE, -s * FIGURE_SCALE);
   ctx.strokeStyle = ink;
   ctx.fillStyle = fill;
 
@@ -125,13 +143,24 @@ function drawBall(ctx: CanvasRenderingContext2D, snap: Snapshot, view: View, s: 
   const p = worldToScreen(ball.x, ball.y, view);
   const floor = worldToScreen(ball.x, 0, view);
   const height = clamp(ball.y / 180, 0, 1);
-  const shadowR = lerp(11, 5.5, height) * s;
+  const shadowR = lerp(13, 6, height) * s;
   ctx.fillStyle = COLORS.shadow;
   ctx.globalAlpha = lerp(0.28, 0.1, height);
   ctx.beginPath();
   ctx.ellipse(floor.x, floor.y + 1, shadowR, shadowR * 0.32, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.globalAlpha = 1;
+
+  if (ball.y > VIEW_TOP - 4) {
+    const mark = worldToScreen(ball.x, VIEW_TOP - 6, view);
+    ctx.fillStyle = COLORS.clay;
+    ctx.beginPath();
+    ctx.moveTo(mark.x, mark.y - 5);
+    ctx.lineTo(mark.x + 4, mark.y + 2);
+    ctx.lineTo(mark.x - 4, mark.y + 2);
+    ctx.closePath();
+    ctx.fill();
+  }
 
   if (snap.trailOn && snap.trail.length > 1 && !view.reducedMotion) {
     ctx.strokeStyle = COLORS.clay;
@@ -149,33 +178,50 @@ function drawBall(ctx: CanvasRenderingContext2D, snap: Snapshot, view: View, s: 
     ctx.globalAlpha = 1;
   }
 
-  const squash = ball.squash;
-  const rx = BALL_R * s * (1 + squash * 0.28);
-  const ry = BALL_R * s * (1 - squash * 0.22);
+  const squash = clamp(ball.squash, 0, 1);
+  const rx = BALL_R * s * lerp(1, 1.14, squash);
+  const ry = BALL_R * s * lerp(1, 0.88, squash);
+  const r = BALL_R * s;
   ctx.save();
   ctx.translate(p.x, p.y);
   ctx.rotate(ball.rot);
-  ctx.scale(rx / (BALL_R * s), ry / (BALL_R * s));
+  ctx.scale(rx / r, ry / r);
+
   ctx.fillStyle = COLORS.ball;
   ctx.beginPath();
-  ctx.arc(0, 0, BALL_R * s, 0, Math.PI * 2);
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = COLORS.clayDeep;
-  ctx.lineWidth = Math.max(1, 1.1 * s);
+
+  ctx.save();
   ctx.beginPath();
-  ctx.arc(0, 0, BALL_R * s, 0, Math.PI * 2);
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.fillStyle = COLORS.clay;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(r * 0.15, -r * 0.55, r * 0.92, -r * 0.28);
+  ctx.quadraticCurveTo(r * 0.55, r * 0.1, 0, 0);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.strokeStyle = COLORS.ballInk;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,0.7)';
-  ctx.lineWidth = Math.max(0.8, 0.9 * s);
+
+  ctx.lineWidth = 1.15;
   ctx.beginPath();
-  ctx.arc(0, 0, BALL_R * s * 0.72, -0.8, 0.9);
+  ctx.moveTo(0, -r);
+  ctx.quadraticCurveTo(r * 0.42, -r * 0.2, r * 0.18, r);
   ctx.stroke();
   ctx.beginPath();
-  ctx.arc(0, 0, BALL_R * s * 0.72, 2.2, 3.8);
+  ctx.moveTo(-r * 0.86, -r * 0.5);
+  ctx.quadraticCurveTo(-r * 0.1, -r * 0.05, r * 0.78, r * 0.42);
   ctx.stroke();
   ctx.beginPath();
-  ctx.moveTo(-BALL_R * s * 0.15, -BALL_R * s);
-  ctx.quadraticCurveTo(BALL_R * s * 0.2, 0, -BALL_R * s * 0.1, BALL_R * s);
+  ctx.moveTo(-r * 0.7, r * 0.7);
+  ctx.quadraticCurveTo(r * 0.05, r * 0.12, r * 0.62, -r * 0.78);
   ctx.stroke();
   ctx.restore();
 }
@@ -220,10 +266,10 @@ export function drawCourt(ctx: CanvasRenderingContext2D, snap: Snapshot, view: V
   ctx.fillStyle = COLORS.paper;
   ctx.fillRect(0, 0, cssW, cssH);
 
-  const shake = view.reducedMotion ? 0 : snap.shake;
-  if (shake > 0) {
+  const kick = view.reducedMotion ? 0 : snap.kick;
+  if (kick > 0) {
     ctx.save();
-    ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake * 0.6);
+    ctx.translate(0, 2 * kick);
   }
 
   const s = scaleOf(view);
@@ -252,7 +298,7 @@ export function drawCourt(ctx: CanvasRenderingContext2D, snap: Snapshot, view: V
   drawNet(ctx, snap, view, s);
 
   const order = [...snap.players].sort((a, b) => a.y - b.y || a.x - b.x);
-  for (const p of order) drawPlayer(ctx, p, view, s);
+  for (const p of order) drawPlayer(ctx, p, snap.ball, view, s);
   drawBall(ctx, snap, view, s);
 
   if (snap.floorFlash > 0) {
@@ -262,7 +308,7 @@ export function drawCourt(ctx: CanvasRenderingContext2D, snap: Snapshot, view: V
     ctx.globalAlpha = 1;
   }
 
-  if (shake > 0) ctx.restore();
+  if (kick > 0) ctx.restore();
 }
 
 export function resizeCanvas(canvas: HTMLCanvasElement, view: View): void {

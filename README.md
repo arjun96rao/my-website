@@ -1,6 +1,6 @@
 # my-website
 
-Arjun Rao's personal website. A home page, one page per story, and a small volleyball toy.
+Arjun Rao's personal website. A home page, one page per story, and a small volleyball rally you play with a teammate.
 
 ```bash
 npm install

@@ -1,13 +1,13 @@
 import {
   AIR_DRAG,
   AWAY,
+  BALL_EASE,
   BALL_GRAVITY,
   BALL_R,
   COURT_L,
   COURT_R,
   DT,
   GRAVITY,
-  HIT_RADIUS,
   HOME,
   JUMP_V,
   MATE,
@@ -18,12 +18,16 @@ import {
   NET_X,
   OPP_BACK,
   OPP_FRONT,
-  PLAYER_H,
-  RALLY_TIMEOUT,
+  POINT_BOUNCE,
+  POSE_HOLD,
+  POSE_IN,
+  POSE_OUT,
+  PREP_WINDOW,
   REACH_DIVE,
   REACH_JUMP,
   REACH_STAND,
-  RESET_TIME,
+  SERVE_HOLD,
+  TEAMMATE_GAP,
   VISITOR,
   WORLD_W,
 } from './constants';
@@ -50,6 +54,7 @@ export type Player = {
   vx: number;
   vy: number;
   facing: number;
+  faceT: number;
   onGround: boolean;
   pose: PoseName;
   posePrev: PoseName;
@@ -64,6 +69,9 @@ export type Player = {
   lastHitAt: number;
   intentX: number;
   signal: number;
+  spikeT: number;
+  contactW: number;
+  holdT: number;
 };
 
 export type Ball = {
@@ -93,7 +101,6 @@ export type Match = {
   players: Player[];
   lastTouch: PlayerId | -1;
   lastSide: Side | -1;
-  touches: number;
   homeTouches: number;
   awayTouches: number;
   serving: Side;
@@ -106,17 +113,18 @@ export type Match = {
   lastHit: HitEvent | null;
   lastSpikeQuality: number;
   hitStop: number;
-  shake: number;
+  kick: number;
   trail: { x: number; y: number }[];
   trailOn: boolean;
   netRipple: number;
   netRippleX: number;
   floorFlash: number;
   reducedMotion: boolean;
-  visitorEngaged: boolean;
   homeTouchPeak: number;
   netCool: number;
-  events: string[];
+  easeFromX: number;
+  easeFromY: number;
+  stillT: number;
 };
 
 export type Snapshot = {
@@ -125,7 +133,6 @@ export type Snapshot = {
   ball: Ball;
   players: Player[];
   lastTouch: PlayerId | -1;
-  touches: number;
   serving: Side;
   pointWinner: Side | -1;
   rallies: number;
@@ -133,7 +140,7 @@ export type Snapshot = {
   awayPoints: number;
   lastHit: HitEvent | null;
   hitStop: number;
-  shake: number;
+  kick: number;
   trail: { x: number; y: number }[];
   trailOn: boolean;
   netRipple: number;
@@ -142,6 +149,7 @@ export type Snapshot = {
 };
 
 const IDLE: InputState = { axis: 0, pointerX: null, jump: false, jumpPressed: false };
+const TRAIL_MAX = 10;
 
 function makePlayer(id: PlayerId, x: number): Player {
   const side: Side = id < 2 ? HOME : AWAY;
@@ -153,6 +161,7 @@ function makePlayer(id: PlayerId, x: number): Player {
     vx: 0,
     vy: 0,
     facing: side === HOME ? 1 : -1,
+    faceT: 0,
     onGround: true,
     pose: 'ready',
     posePrev: 'ready',
@@ -167,16 +176,117 @@ function makePlayer(id: PlayerId, x: number): Player {
     lastHitAt: -10,
     intentX: x,
     signal: 0,
+    spikeT: 0,
+    contactW: 0,
+    holdT: 0,
   };
 }
 
 function spawnPlayers(): Player[] {
   return [
-    makePlayer(VISITOR, 168),
-    makePlayer(MATE, 268),
+    makePlayer(VISITOR, 230),
+    makePlayer(MATE, 300),
     makePlayer(OPP_FRONT, 372),
     makePlayer(OPP_BACK, 478),
   ];
+}
+
+function copyPlayer(dst: Player, src: Player): void {
+  dst.id = src.id;
+  dst.side = src.side;
+  dst.x = src.x;
+  dst.y = src.y;
+  dst.vx = src.vx;
+  dst.vy = src.vy;
+  dst.facing = src.facing;
+  dst.faceT = src.faceT;
+  dst.onGround = src.onGround;
+  dst.pose = src.pose;
+  dst.posePrev = src.posePrev;
+  dst.poseBlend = src.poseBlend;
+  dst.stride = src.stride;
+  dst.diveT = src.diveT;
+  dst.recoverT = src.recoverT;
+  dst.jumpT = src.jumpT;
+  dst.landT = src.landT;
+  dst.glance = src.glance;
+  dst.arms = src.arms;
+  dst.lastHitAt = src.lastHitAt;
+  dst.intentX = src.intentX;
+  dst.signal = src.signal;
+  dst.spikeT = src.spikeT;
+  dst.contactW = src.contactW;
+  dst.holdT = src.holdT;
+}
+
+function copyBall(dst: Ball, src: Ball): void {
+  dst.x = src.x;
+  dst.y = src.y;
+  dst.vx = src.vx;
+  dst.vy = src.vy;
+  dst.spin = src.spin;
+  dst.rot = src.rot;
+  dst.squash = src.squash;
+  dst.held = src.held;
+}
+
+export function createSnapshot(): Snapshot {
+  return {
+    time: 0,
+    phase: 'reset',
+    ball: { x: 0, y: 0, vx: 0, vy: 0, spin: 0, rot: 0, squash: 0, held: true },
+    players: spawnPlayers(),
+    lastTouch: -1,
+    serving: AWAY,
+    pointWinner: -1,
+    rallies: 0,
+    homePoints: 0,
+    awayPoints: 0,
+    lastHit: null,
+    hitStop: 0,
+    kick: 0,
+    trail: Array.from({ length: TRAIL_MAX }, () => ({ x: 0, y: 0 })),
+    trailOn: false,
+    netRipple: 0,
+    netRippleX: NET_H,
+    floorFlash: 0,
+  };
+}
+
+export function writeSnapshot(match: Match, out: Snapshot): Snapshot {
+  out.time = match.time;
+  out.phase = match.phase;
+  copyBall(out.ball, match.ball);
+  for (let i = 0; i < 4; i++) copyPlayer(out.players[i], match.players[i]);
+  out.lastTouch = match.lastTouch;
+  out.serving = match.serving;
+  out.pointWinner = match.pointWinner;
+  out.rallies = match.rallies;
+  out.homePoints = match.homePoints;
+  out.awayPoints = match.awayPoints;
+  if (match.lastHit) {
+    if (!out.lastHit) out.lastHit = { player: 0, kind: 'bump', quality: 0, cleanSpike: false };
+    out.lastHit.player = match.lastHit.player;
+    out.lastHit.kind = match.lastHit.kind;
+    out.lastHit.quality = match.lastHit.quality;
+    out.lastHit.cleanSpike = match.lastHit.cleanSpike;
+  } else {
+    out.lastHit = null;
+  }
+  out.hitStop = match.hitStop;
+  out.kick = match.kick;
+  const n = match.trail.length;
+  out.trail.length = n;
+  for (let i = 0; i < n; i++) {
+    if (!out.trail[i]) out.trail[i] = { x: 0, y: 0 };
+    out.trail[i].x = match.trail[i].x;
+    out.trail[i].y = match.trail[i].y;
+  }
+  out.trailOn = match.trailOn;
+  out.netRipple = match.netRipple;
+  out.netRippleX = match.netRippleX;
+  out.floorFlash = match.floorFlash;
+  return out;
 }
 
 export function createMatch(seed = 1, reducedMotion = false): Match {
@@ -189,7 +299,6 @@ export function createMatch(seed = 1, reducedMotion = false): Match {
     players: spawnPlayers(),
     lastTouch: -1,
     lastSide: -1,
-    touches: 0,
     homeTouches: 0,
     awayTouches: 0,
     serving: AWAY,
@@ -202,101 +311,97 @@ export function createMatch(seed = 1, reducedMotion = false): Match {
     lastHit: null,
     lastSpikeQuality: 0,
     hitStop: 0,
-    shake: 0,
+    kick: 0,
     trail: [],
     trailOn: false,
     netRipple: 0,
     netRippleX: NET_H,
     floorFlash: 0,
     reducedMotion,
-    visitorEngaged: false,
     homeTouchPeak: 0,
     netCool: 0,
-    events: [],
+    easeFromX: 500,
+    easeFromY: 70,
+    stillT: 0,
   };
   holdServe(match);
   return match;
 }
 
 export function snapshot(match: Match): Snapshot {
-  return {
-    time: match.time,
-    phase: match.phase,
-    ball: { ...match.ball },
-    players: match.players.map((p) => ({ ...p })),
-    lastTouch: match.lastTouch,
-    touches: match.touches,
-    serving: match.serving,
-    pointWinner: match.pointWinner,
-    rallies: match.rallies,
-    homePoints: match.homePoints,
-    awayPoints: match.awayPoints,
-    lastHit: match.lastHit ? { ...match.lastHit } : null,
-    hitStop: match.hitStop,
-    shake: match.shake,
-    trail: match.trail.map((p) => ({ ...p })),
-    trailOn: match.trailOn,
-    netRipple: match.netRipple,
-    netRippleX: match.netRippleX,
-    floorFlash: match.floorFlash,
-  };
+  return writeSnapshot(match, createSnapshot());
 }
 
-export function lerpSnapshot(a: Snapshot, b: Snapshot, t: number): Snapshot {
-  const mixP = (p: Player, q: Player): Player => ({
-    ...q,
-    x: lerp(p.x, q.x, t),
-    y: lerp(p.y, q.y, t),
-    vx: lerp(p.vx, q.vx, t),
-    vy: lerp(p.vy, q.vy, t),
-    stride: lerp(p.stride, q.stride, t),
-    glance: lerp(p.glance, q.glance, t),
-    arms: lerp(p.arms, q.arms, t),
-    poseBlend: lerp(p.poseBlend, q.poseBlend, t),
-    diveT: lerp(p.diveT, q.diveT, t),
-    jumpT: lerp(p.jumpT, q.jumpT, t),
-    landT: lerp(p.landT, q.landT, t),
-    signal: lerp(p.signal, q.signal, t),
-  });
-  return {
-    ...b,
-    ball: {
-      ...b.ball,
-      x: lerp(a.ball.x, b.ball.x, t),
-      y: lerp(a.ball.y, b.ball.y, t),
-      rot: lerp(a.ball.rot, b.ball.rot, t),
-      squash: lerp(a.ball.squash, b.ball.squash, t),
-    },
-    players: b.players.map((p, i) => mixP(a.players[i], p)),
-    shake: lerp(a.shake, b.shake, t),
-    netRipple: lerp(a.netRipple, b.netRipple, t),
-    floorFlash: lerp(a.floorFlash, b.floorFlash, t),
+export function lerpSnapshot(a: Snapshot, b: Snapshot, t: number, out?: Snapshot): Snapshot {
+  const dst = out ?? createSnapshot();
+  const mixP = (p: Player, q: Player, o: Player): void => {
+    copyPlayer(o, q);
+    o.x = lerp(p.x, q.x, t);
+    o.y = lerp(p.y, q.y, t);
+    o.vx = lerp(p.vx, q.vx, t);
+    o.vy = lerp(p.vy, q.vy, t);
+    o.stride = lerp(p.stride, q.stride, t);
+    o.glance = lerp(p.glance, q.glance, t);
+    o.arms = lerp(p.arms, q.arms, t);
+    o.poseBlend = lerp(p.poseBlend, q.poseBlend, t);
+    o.diveT = lerp(p.diveT, q.diveT, t);
+    o.jumpT = lerp(p.jumpT, q.jumpT, t);
+    o.landT = lerp(p.landT, q.landT, t);
+    o.signal = lerp(p.signal, q.signal, t);
+    o.spikeT = lerp(p.spikeT, q.spikeT, t);
+    o.contactW = lerp(p.contactW, q.contactW, t);
   };
+  dst.time = lerp(a.time, b.time, t);
+  dst.phase = b.phase;
+  copyBall(dst.ball, b.ball);
+  dst.ball.x = lerp(a.ball.x, b.ball.x, t);
+  dst.ball.y = lerp(a.ball.y, b.ball.y, t);
+  dst.ball.rot = lerp(a.ball.rot, b.ball.rot, t);
+  dst.ball.squash = lerp(a.ball.squash, b.ball.squash, t);
+  for (let i = 0; i < 4; i++) mixP(a.players[i], b.players[i], dst.players[i]);
+  dst.lastTouch = b.lastTouch;
+  dst.serving = b.serving;
+  dst.pointWinner = b.pointWinner;
+  dst.rallies = b.rallies;
+  dst.homePoints = b.homePoints;
+  dst.awayPoints = b.awayPoints;
+  dst.lastHit = b.lastHit;
+  dst.hitStop = b.hitStop;
+  dst.kick = lerp(a.kick, b.kick, t);
+  dst.trailOn = b.trailOn;
+  dst.trail.length = b.trail.length;
+  for (let i = 0; i < b.trail.length; i++) {
+    if (!dst.trail[i]) dst.trail[i] = { x: 0, y: 0 };
+    dst.trail[i].x = b.trail[i].x;
+    dst.trail[i].y = b.trail[i].y;
+  }
+  dst.netRipple = lerp(a.netRipple, b.netRipple, t);
+  dst.netRippleX = b.netRippleX;
+  dst.floorFlash = lerp(a.floorFlash, b.floorFlash, t);
+  return dst;
 }
 
 function holdServe(match: Match): void {
   const server = match.serving === HOME ? match.players[VISITOR] : match.players[OPP_BACK];
   match.ball.held = true;
   match.ball.x = server.x + (match.serving === HOME ? 16 : -16);
-  match.ball.y = 62;
+  match.ball.y = 64;
   match.ball.vx = 0;
   match.ball.vy = 0;
   match.ball.spin = 0;
   match.lastTouch = -1;
   match.lastSide = -1;
-  match.touches = 0;
   match.homeTouches = 0;
   match.awayTouches = 0;
   match.trailOn = false;
-  match.trail = [];
+  match.trail.length = 0;
 }
 
 function pickServeTarget(match: Match): number {
-  const toVisitor = match.rng() < 0.58;
   if (match.serving === AWAY) {
-    return toVisitor ? randRange(match.rng, 108, 148) : randRange(match.rng, 252, 294);
+    return match.rng() < 0.52 ? randRange(match.rng, 102, 124) : randRange(match.rng, 258, 292);
   }
-  return toVisitor ? randRange(match.rng, 430, 500) : randRange(match.rng, 500, 560);
+  return match.rng() < 0.5 ? randRange(match.rng, 400, 470) : randRange(match.rng, 500, 560);
 }
 
 function launchServe(match: Match): void {
@@ -304,33 +409,43 @@ function launchServe(match: Match): void {
   const server = fromHome ? match.players[VISITOR] : match.players[OPP_BACK];
   match.serveTargetX = pickServeTarget(match);
   const targetX = match.serveTargetX;
-  const targetY = 36;
-  const flight = randRange(match.rng, 0.92, 1.12);
-  const dx = targetX - server.x;
+  const startX = server.x + (fromHome ? 18 : -18);
+  const startY = 86;
+  const peak = fromHome ? 172 : 158;
+  const vy = Math.sqrt(Math.max(40, 2 * BALL_GRAVITY * (peak - startY)));
+  const tUp = vy / BALL_GRAVITY;
+  const drop = peak - 40;
+  const tDown = Math.sqrt((2 * drop) / BALL_GRAVITY);
+  const flight = tUp + tDown;
+  const dragKeep = Math.max(0.62, 1 - AIR_DRAG * flight * 0.42);
   match.ball.held = false;
-  match.ball.x = server.x + (fromHome ? 18 : -18);
-  match.ball.y = 78;
-  match.ball.vx = dx / flight;
-  match.ball.vy = (targetY - match.ball.y) / flight + 0.5 * BALL_GRAVITY * flight;
+  match.ball.x = startX;
+  match.ball.y = startY;
+  match.ball.vx = (targetX - startX) / flight / dragKeep;
+  match.ball.vy = vy;
   match.ball.spin = (fromHome ? 1 : -1) * randRange(match.rng, 6, 10);
   match.lastTouch = server.id;
   match.lastSide = match.serving;
-  match.touches = 1;
   if (fromHome) match.homeTouches = 1;
   else match.awayTouches = 1;
+  match.lastHit = { player: server.id, kind: 'serve', quality: 1, cleanSpike: false };
   server.pose = 'spike';
   server.posePrev = 'ready';
   server.poseBlend = 0;
+  server.spikeT = 0;
   match.phase = 'rally';
   match.phaseT = 0;
   match.rallyTime = 0;
   match.homeTouchPeak = match.homeTouches;
-  match.events.push('serve');
+  match.stillT = 0;
 }
 
 function reachOf(p: Player): number {
   if (p.diveT > 0) return REACH_DIVE;
-  if (!p.onGround) return REACH_JUMP + p.y * 0.15;
+  if (!p.onGround) {
+    const rise = clamp((p.y - 18) / 52, 0, 1);
+    return lerp(REACH_STAND, REACH_JUMP, rise);
+  }
   return REACH_STAND;
 }
 
@@ -350,13 +465,13 @@ function ballOnSide(ball: Ball, side: Side): boolean {
 
 function contactQuality(p: Player, ball: Ball): number {
   const dx = Math.abs(ball.x - p.x);
-  const reachX = p.diveT > 0 ? 38 : p.id === VISITOR ? 20 : 24;
+  const reachX = p.diveT > 0 ? 40 : p.id === VISITOR ? 22 : 26;
   if (dx > reachX + BALL_R) return 0;
   const top = p.y + reachOf(p);
-  const bot = p.y + (p.diveT > 0 ? 8 : 26);
+  const bot = p.y + (p.diveT > 0 ? 8 : 24);
   if (ball.y > top + BALL_R || ball.y < bot - BALL_R) return 0;
   const xq = 1 - dx / (reachX + BALL_R);
-  const ideal = p.onGround ? 52 : p.y + 78;
+  const ideal = p.onGround ? 54 : p.y + 80;
   const yq = 1 - clamp(Math.abs(ball.y - ideal) / 70, 0, 1);
   return clamp(0.35 + 0.45 * xq + 0.2 * yq, 0, 1);
 }
@@ -364,6 +479,43 @@ function contactQuality(p: Player, ball: Ball): number {
 function ballisticTo(ball: Ball, tx: number, ty: number, flight: number): { vx: number; vy: number } {
   const vx = (tx - ball.x) / flight;
   const vy = (ty - ball.y) / flight + 0.5 * BALL_GRAVITY * flight;
+  return { vx, vy };
+}
+
+function loftTo(ball: Ball, tx: number, peakY: number, hang: number): { vx: number; vy: number } {
+  const peak = Math.max(ball.y + 18, peakY);
+  const vy = Math.sqrt(Math.max(16, 2 * BALL_GRAVITY * (peak - ball.y)));
+  const tUp = vy / BALL_GRAVITY;
+  const flight = tUp + hang;
+  return { vx: (tx - ball.x) / flight, vy };
+}
+
+function heightAtNet(ball: Ball, vx: number, vy: number): number {
+  const dx = NET_X - ball.x;
+  if (Math.abs(vx) < 8) return ball.y;
+  const t = dx / vx;
+  if (t <= 0) return ball.y;
+  return ball.y + vy * t - 0.5 * BALL_GRAVITY * t * t;
+}
+
+function aimSpike(ball: Ball, toward: number, timing: number): { vx: number; vy: number } {
+  const landX = clamp(NET_X + toward * lerp(110, 230, timing), COURT_L + 16, COURT_R - 16);
+  const speed = lerp(300, 580, timing);
+  const flight = Math.max(0.28, Math.abs(landX - ball.x) / speed);
+  let vx = toward * speed;
+  let vy = (BALL_R + 2 - ball.y) / flight + 0.5 * BALL_GRAVITY * flight;
+  const yNet = heightAtNet(ball, vx, vy);
+  const clearY = NET_H + BALL_R + 12;
+  if (timing >= 0.7) vy = Math.min(vy, lerp(-70, -150, timing));
+  const yNet2 = heightAtNet(ball, vx, vy);
+  if (timing >= 0.55 && yNet2 < clearY) {
+    const tNet = Math.abs(NET_X - ball.x) / Math.max(40, Math.abs(vx));
+    vy += (clearY - yNet2) / Math.max(0.08, tNet);
+  }
+  if (timing < 0.52) {
+    vy -= lerp(80, 20, timing / 0.52);
+    vx *= 0.88;
+  }
   return { vx, vy };
 }
 
@@ -376,75 +528,70 @@ function applyHit(match: Match, p: Player, kind: HitKind, quality: number): void
   let flight = 0.7;
   let cleanSpike = false;
 
+  p.contactW = 1;
+
   if (kind === 'bump') {
-    const setterX = p.side === HOME ? (p.id === VISITOR ? 268 : 214) : mate.x;
+    const setterX = p.side === HOME ? (p.id === VISITOR ? 292 : 276) : mate.x;
     targetX = setterX;
-    targetY = 86;
-    flight = lerp(0.82, 0.66, quality);
-    const err = (1 - quality) * randRange(match.rng, -28, 28);
-    targetX += err;
+    targetX += (1 - quality) * randRange(match.rng, -28, 28);
     if (p.id === MATE) targetX += randRange(match.rng, -8, 8);
+    const bump = loftTo(ball, targetX, Math.max(150, ball.y + 28), lerp(0.62, 0.5, quality));
+    ball.vx = bump.vx;
+    ball.vy = bump.vy;
+    ball.spin = toward * 7;
+    ball.squash = 0.7;
+    p.holdT = POSE_HOLD;
+    p.recoverT = POSE_HOLD + POSE_OUT;
+    finishTouch(match, p, kind, quality, false);
+    setPose(p, p.diveT > 0 ? 'dive' : 'dig');
+    return;
   } else if (kind === 'set') {
     const attacker = mate;
-    const approach = p.side === HOME ? (attacker.id === VISITOR ? 236 : 292) : attacker.x + toward * 10;
+    const approach = p.side === HOME ? (attacker.id === VISITOR ? 268 : 300) : attacker.x + toward * 10;
     targetX = approach;
-    targetY = p.side === HOME ? 118 : 124;
-    flight = lerp(0.92, 0.74, quality);
     targetX += (1 - quality) * randRange(match.rng, -16, 16);
+    const set = loftTo(ball, targetX, p.side === HOME ? 158 : 160, lerp(0.62, 0.5, quality));
+    ball.vx = set.vx;
+    ball.vy = set.vy;
+    ball.spin = toward * 4;
+    ball.squash = 0.4;
+    p.holdT = POSE_HOLD;
+    p.recoverT = POSE_HOLD + POSE_OUT;
+    finishTouch(match, p, kind, quality, false);
+    setPose(p, 'set');
+    return;
   } else if (kind === 'spike') {
-    const jumpPeak =
-      p.id === VISITOR ? p.jumpT > 0.12 && p.jumpT < 0.34 : p.jumpT > 0.08 && p.jumpT < 0.42;
-    const heightOk = ball.y > p.y + 62;
-    const timing = jumpPeak && heightOk ? quality : quality * (p.id === VISITOR ? 0.45 : 0.7);
-    cleanSpike = timing > 0.72 && !p.onGround;
-    const speed = lerp(p.side === HOME ? 300 : 340, p.side === HOME ? 610 : 520, timing);
-    const steep = lerp(p.side === HOME ? -50 : -90, p.side === HOME ? -340 : -280, timing);
-    const aim = p.side === AWAY ? randRange(match.rng, 130, 250) : 0;
-    ball.vx = toward * speed;
-    if (p.side === AWAY) {
-      const flight = Math.max(0.28, Math.abs(ball.x - aim) / speed);
-      ball.vx = (aim - ball.x) / flight;
-    }
-    ball.vy = steep;
+    const jumpPeak = p.jumpT > 0.12 && p.jumpT < 0.38 && p.y > 42;
+    const heightOk = ball.y > p.y + 64;
+    const late = p.id === VISITOR && (p.jumpT < 0.11 || p.y < 40);
+    const timing = jumpPeak && heightOk && !late ? quality * (p.id === VISITOR || p.side === AWAY ? 1 : 0.5) : quality * (p.id === VISITOR ? 0.4 : 0.34);
+    cleanSpike = timing > 0.72 && !p.onGround && jumpPeak && heightOk && !late;
+    const aim = aimSpike(ball, toward, timing);
+    ball.vx = aim.vx;
+    ball.vy = aim.vy;
     ball.spin = toward * lerp(8, 18, timing);
     ball.squash = 1;
     p.lastHitAt = match.time;
-    p.recoverT = 0.08;
-    match.lastTouch = p.id;
-    if (match.lastSide !== p.side) {
-      match.touches = 1;
-      if (p.side === HOME) {
-        match.homeTouches = 1;
-        match.awayTouches = 0;
-      } else {
-        match.awayTouches = 1;
-        match.homeTouches = 0;
-      }
-    } else {
-      match.touches += 1;
-      if (p.side === HOME) match.homeTouches += 1;
-      else match.awayTouches += 1;
-    }
-    match.lastSide = p.side;
-    if (p.side === HOME) match.homeTouchPeak = Math.max(match.homeTouchPeak, match.homeTouches);
-    match.lastHit = { player: p.id, kind, quality: timing, cleanSpike };
+    p.recoverT = POSE_HOLD + POSE_OUT;
+    p.holdT = POSE_HOLD;
+    p.spikeT = 0.0001;
+    finishTouch(match, p, kind, timing, cleanSpike);
     match.lastSpikeQuality = timing;
     match.trailOn = cleanSpike && !match.reducedMotion;
     if (cleanSpike && !match.reducedMotion) {
       match.hitStop = 0.055;
-      match.shake = 3.2;
+      match.kick = 1;
     }
     setPose(p, 'spike');
-    match.events.push(cleanSpike ? 'clean-spike' : 'spike');
     return;
   } else if (kind === 'block') {
     const towardOpp = p.side === HOME ? 1 : -1;
     const stuff = match.rng() < 0.62;
     if (stuff) {
-      ball.vx = -towardOpp * randRange(match.rng, 80, 170);
-      ball.vy = -randRange(match.rng, 200, 320);
+      ball.vx = towardOpp * randRange(match.rng, 160, 260);
+      ball.vy = -randRange(match.rng, 180, 280);
     } else {
-      ball.vx = towardOpp * randRange(match.rng, 90, 180);
+      ball.vx = -towardOpp * randRange(match.rng, 90, 180);
       ball.vy = randRange(match.rng, 60, 160);
     }
     ball.spin = towardOpp * 8;
@@ -455,23 +602,23 @@ function applyHit(match: Match, p: Player, kind: HitKind, quality: number): void
   } else if (kind === 'tip') {
     targetX = NET_X + toward * randRange(match.rng, 70, 140);
     targetY = 24;
-    flight = 0.62;
+    flight = 1.05;
   }
 
   const v = ballisticTo(ball, targetX, targetY, flight);
   ball.vx = v.vx;
   ball.vy = v.vy;
   ball.spin = toward * (kind === 'set' ? 4 : 7);
-  ball.squash = kind === 'set' ? 0.45 : 0.75;
+  ball.squash = kind === 'set' ? 0.4 : 0.7;
+  p.holdT = POSE_HOLD;
+  p.recoverT = POSE_HOLD + POSE_OUT;
   finishTouch(match, p, kind, quality, false);
   setPose(p, kind === 'set' ? 'set' : p.diveT > 0 ? 'dive' : 'dig');
 }
 
 function finishTouch(match: Match, p: Player, kind: HitKind, quality: number, cleanSpike: boolean): void {
   p.lastHitAt = match.time;
-  p.recoverT = 0.1;
   if (match.lastSide !== p.side) {
-    match.touches = 1;
     if (p.side === HOME) {
       match.homeTouches = 1;
       match.awayTouches = 0;
@@ -479,16 +626,12 @@ function finishTouch(match: Match, p: Player, kind: HitKind, quality: number, cl
       match.awayTouches = 1;
       match.homeTouches = 0;
     }
-  } else {
-    match.touches += 1;
-    if (p.side === HOME) match.homeTouches += 1;
-    else match.awayTouches += 1;
-  }
+  } else if (p.side === HOME) match.homeTouches += 1;
+  else match.awayTouches += 1;
   match.lastTouch = p.id;
   match.lastSide = p.side;
   if (p.side === HOME) match.homeTouchPeak = Math.max(match.homeTouchPeak, match.homeTouches);
   match.lastHit = { player: p.id, kind, quality, cleanSpike };
-  match.events.push(kind);
 }
 
 function setPose(p: Player, pose: PoseName): void {
@@ -498,32 +641,46 @@ function setPose(p: Player, pose: PoseName): void {
   p.poseBlend = 0;
 }
 
-function chooseHit(match: Match, p: Player, visitorJump: boolean): HitKind | null {
+function isServe(match: Match): boolean {
+  return match.lastHit?.kind === 'serve';
+}
+
+function chooseHit(match: Match, p: Player): HitKind | null {
   const ball = match.ball;
   const sideTouches = p.side === HOME ? match.homeTouches : match.awayTouches;
   const continuing = match.lastSide === p.side;
   const nextTouch = continuing ? sideTouches + 1 : 1;
   const nearNet = Math.abs(p.x - NET_X) < 78;
   const high = ball.y > p.y + 64;
+  const opponentAttack =
+    match.lastSide !== p.side &&
+    match.lastSide !== -1 &&
+    !isServe(match) &&
+    (match.lastHit?.kind === 'spike' || match.lastHit?.kind === 'tip' || match.lastHit?.kind === 'block');
 
-  if (!p.onGround && high && nearNet && ball.vx * (p.side === HOME ? -1 : 1) > 40) {
+  if (!p.onGround && high && nearNet && opponentAttack && ball.vx * (p.side === HOME ? -1 : 1) > 40) {
     const q = match.lastSpikeQuality;
-      const chance = q > 0.72 ? 0.22 : q > 0.45 ? 0.42 : 0.62;
+    const chance = q > 0.72 ? 0.12 : q > 0.45 ? 0.28 : 0.46;
     if (match.rng() < chance) return 'block';
     return null;
   }
 
+  const spikeHigh = ball.y > 112 && ball.y > p.y + 70;
   if (p.id === VISITOR) {
-    if (!p.onGround && high && (visitorJump || p.jumpT > 0.08)) {
+    if (!p.onGround && spikeHigh && p.jumpT > 0.12) {
       if (nextTouch >= 2 || nearNet) return 'spike';
     }
-    if (p.onGround && high && nextTouch === 3) return 'tip';
-  } else if (!p.onGround && ball.y > p.y + 72 && nextTouch >= 2) {
+    if (p.onGround && ball.y > 78 && nextTouch === 3 && nearNet) return 'tip';
+  } else if (!p.onGround && spikeHigh && p.jumpT > 0.12 && nextTouch >= 2) {
     return 'spike';
   }
 
-  if (nextTouch === 2) return ball.y < 40 ? 'bump' : 'set';
-  if (nextTouch >= 3) return p.onGround ? 'tip' : 'spike';
+  if (nextTouch === 2) return ball.y < 36 ? 'bump' : 'set';
+  if (nextTouch >= 3) {
+    if (!p.onGround && spikeHigh) return 'spike';
+    if (p.onGround && nearNet && ball.y > 78) return 'tip';
+    return p.onGround ? 'bump' : null;
+  }
   return 'bump';
 }
 
@@ -532,29 +689,14 @@ function tryHits(match: Match, input: InputState): void {
   let best: { p: Player; q: number } | null = null;
   for (const p of match.players) {
     if (!canTouch(match, p)) continue;
-    if (p.id === VISITOR && !match.visitorEngaged) continue;
     if (!ballOnSide(ball, p.side) && Math.abs(ball.x - NET_X) > 18) continue;
     const q = contactQuality(p, ball);
     if (q <= 0) continue;
-    if (
-      p.side === AWAY &&
-      match.lastHit?.kind === 'spike' &&
-      match.lastHit.cleanSpike &&
-      (Math.abs(ball.x - p.x) > 13 || ball.y < 42)
-    ) {
-      continue;
-    }
-    if (p.id === VISITOR) {
-      const wantsSpike = input.jump || input.jumpPressed || !p.onGround;
-      const high = ball.y > 78;
-      if (high && !wantsSpike && match.lastSide === HOME && match.homeTouches >= 1) continue;
-    }
     if (!best || q > best.q) best = { p, q };
   }
   if (!best) return;
-  const kind = chooseHit(match, best.p, input.jump || input.jumpPressed);
+  const kind = chooseHit(match, best.p);
   if (!kind) return;
-  if (kind === 'block' && best.p.id === VISITOR && !match.visitorEngaged) return;
   applyHit(match, best.p, kind, best.q);
 }
 
@@ -574,6 +716,53 @@ function predictLanding(ball: Ball, hitY: number): { x: number; t: number } {
     if (t > 2.4) break;
   }
   return { x, t };
+}
+
+function timeToContact(p: Player, ball: Ball): number {
+  let x = ball.x;
+  let y = ball.y;
+  let vx = ball.vx;
+  let vy = ball.vy;
+  let t = 0;
+  while (t < PREP_WINDOW) {
+    vy -= BALL_GRAVITY * DT;
+    vx *= 1 - AIR_DRAG * DT;
+    x += vx * DT;
+    y += vy * DT;
+    t += DT;
+    const dx = Math.abs(x - p.x);
+    const reachX = (p.diveT > 0 ? 40 : 24) + BALL_R;
+    const top = p.y + reachOf(p) + BALL_R;
+    const bot = p.y + 16;
+    if (dx <= reachX && y <= top && y >= bot) return t;
+  }
+  return Infinity;
+}
+
+function prepPoses(match: Match, input: InputState): void {
+  if (match.phase !== 'rally' || match.ball.held) return;
+  for (const p of match.players) {
+    if (p.holdT > 0 || p.recoverT > POSE_OUT) continue;
+    if (!canTouch(match, p) && p.id !== VISITOR) continue;
+    const tHit = timeToContact(p, match.ball);
+    if (tHit > PREP_WINDOW) continue;
+    const sideTouches = p.side === HOME ? match.homeTouches : match.awayTouches;
+    const continuing = match.lastSide === p.side;
+    const nextTouch = continuing ? sideTouches + 1 : 1;
+    const high = match.ball.y > p.y + 60;
+    if (p.id === VISITOR && !p.onGround && high && (input.jump || input.jumpPressed || p.jumpT > 0.06)) {
+      setPose(p, 'spike');
+    } else if (!p.onGround && high && nextTouch >= 2) {
+      setPose(p, p.pose === 'spike' ? 'spike' : 'jump');
+    } else if (nextTouch === 2 && match.ball.y > 42) {
+      setPose(p, 'set');
+    } else if (p.diveT > 0) {
+      setPose(p, 'dive');
+    } else {
+      setPose(p, 'dig');
+    }
+    p.contactW = Math.max(p.contactW, 1 - tHit / PREP_WINDOW);
+  }
 }
 
 function moveToward(p: Player, tx: number, dt: number, speed = MOVE_SPEED): void {
@@ -610,6 +799,7 @@ function updateVisitor(match: Match, input: InputState, dt: number): void {
     return;
   }
   if (p.recoverT > 0) p.recoverT -= dt;
+  if (p.holdT > 0) p.holdT -= dt;
 
   let tx = p.x;
   if (input.pointerX !== null) tx = input.pointerX;
@@ -625,7 +815,7 @@ function updateVisitor(match: Match, input: InputState, dt: number): void {
   if (input.jumpPressed) jump(p);
 
   const ball = match.ball;
-  const low = ball.y < 28 && ball.vy < 0 && Math.abs(ball.x - p.x) < 44 && Math.abs(ball.x - p.x) > 22;
+  const low = ball.y < 30 && ball.vy < 0 && Math.abs(ball.x - p.x) < 46 && Math.abs(ball.x - p.x) > 22;
   if (low && p.onGround && canTouch(match, p) && ballOnSide(ball, HOME) && (input.axis !== 0 || input.pointerX !== null)) {
     p.diveT = 0.38;
     p.facing = ball.x >= p.x ? 1 : -1;
@@ -633,11 +823,18 @@ function updateVisitor(match: Match, input: InputState, dt: number): void {
   }
 }
 
+function separateFromVisitor(tx: number, visitorX: number): number {
+  if (Math.abs(tx - visitorX) >= TEAMMATE_GAP) return tx;
+  const dir = tx >= visitorX ? 1 : -1;
+  return visitorX + dir * TEAMMATE_GAP;
+}
+
 function teammateBrain(match: Match, dt: number): void {
   const mate = match.players[MATE];
   const visitor = match.players[VISITOR];
   const ball = match.ball;
   if (mate.recoverT > 0) mate.recoverT -= dt;
+  if (mate.holdT > 0) mate.holdT -= dt;
   if (mate.diveT > 0) {
     mate.diveT -= dt;
     mate.x += mate.facing * 64 * dt;
@@ -645,12 +842,13 @@ function teammateBrain(match: Match, dt: number): void {
     return;
   }
 
-  const pred = predictLanding(ball, 46);
+  const pred = predictLanding(ball, 50);
   const homeBall = ball.x < NET_X + 8 || ball.vx < 0;
   const visitorGap = Math.abs(visitor.x - pred.x);
   const mateGap = Math.abs(mate.x - pred.x);
-  const visitorLeftSpace = visitor.x > 230;
-  const coverX = visitorLeftSpace ? 150 : 272;
+  const mid = (COURT_L + NET_X) * 0.5;
+  const visitorFront = visitor.x > mid;
+  const coverX = visitorFront ? 138 : 258;
   mate.intentX = coverX;
   mate.signal = 0;
   mate.arms = damp(mate.arms, 0, 6, dt);
@@ -658,20 +856,25 @@ function teammateBrain(match: Match, dt: number): void {
   let tx = coverX;
   const rally = match.phase === 'rally';
   const mateCan = canTouch(match, mate);
+  const visitorAttacking =
+    match.lastSide === HOME && match.homeTouches === 2 && match.lastTouch === MATE;
 
-  if (rally && homeBall && mateCan) {
+  if (match.phase === 'serve' && match.serving === HOME) {
+    tx = 292;
+    mate.x = Math.max(mate.x, 280);
+  } else if (rally && homeBall && mateCan) {
     const first = match.lastSide !== HOME;
     const second = match.lastSide === HOME && match.homeTouches === 1;
     const third = match.lastSide === HOME && match.homeTouches === 2;
-    const visitorCloser = visitorGap + 8 < mateGap;
-    const inMateZone = pred.x > 228;
-    const visitorIdleish = Math.abs(visitor.vx) < 18 && visitorGap > 36;
+    const visitorCloser = visitorGap + 10 < mateGap;
+    const inMateZone = pred.x > 220;
+    const visitorIdleish = Math.abs(visitor.vx) < 18 && visitorGap > 40;
 
-    if (first && inMateZone && (!visitorCloser || visitorIdleish || !match.visitorEngaged)) {
+    if (first && inMateZone && (!visitorCloser || visitorIdleish)) {
       tx = pred.x;
       mate.signal = 0.4;
     } else if (first && !inMateZone) {
-      tx = clamp(visitor.x + 78, 230, 292);
+      tx = clamp(visitor.x + TEAMMATE_GAP + 8, 230, 296);
       mate.arms = damp(mate.arms, 1, 8, dt);
       mate.signal = 1;
     } else if (second && match.lastTouch === VISITOR) {
@@ -682,21 +885,29 @@ function teammateBrain(match: Match, dt: number): void {
       tx = clamp(NET_X - 52, 240, 292);
     } else if (third && match.lastTouch !== MATE) {
       tx = clamp(pred.x, 230, 300);
-      if (ball.y > 90 && Math.abs(ball.x - mate.x) < 40) jump(mate);
     } else if (third && match.lastTouch === MATE) {
       tx = coverX;
     } else {
       tx = coverX;
     }
-  } else if (match.phase === 'serve' || match.phase === 'reset') {
-    tx = 268;
+  } else if (rally && !homeBall) {
+    tx = coverX;
+  } else if (match.phase === 'serve' || match.phase === 'reset' || match.phase === 'point') {
+    tx = match.serving === HOME ? 292 : 262;
   }
 
+  tx = separateFromVisitor(tx, visitor.x);
+  tx = clamp(tx, COURT_L + 12, NET_X - 18);
   mate.intentX = tx;
   moveToward(mate, tx, dt, 230);
   clampPlayer(mate);
 
-  if (rally && homeBall && mateCan && ball.y < 26 && ball.vy < 0) {
+  if (rally && homeBall && mateCan && !visitorAttacking && ball.y > 118 && Math.abs(ball.x - mate.x) < 36) {
+    const finishing = match.lastSide === HOME && match.homeTouches === 2 && match.lastTouch !== MATE;
+    if (finishing) jump(mate);
+  }
+
+  if (rally && homeBall && mateCan && ball.y < 28 && ball.vy < 0) {
     const gap = Math.abs(ball.x - mate.x);
     if (gap > 20 && gap < 46) {
       mate.diveT = 0.36;
@@ -708,13 +919,14 @@ function teammateBrain(match: Match, dt: number): void {
 
 function opponentBrain(match: Match, dt: number): void {
   const ball = match.ball;
-  const pred = predictLanding(ball, 46);
+  const pred = predictLanding(ball, 50);
   const awayBall = ball.x > NET_X - 8 || ball.vx > 0;
-  const skill = 0.86;
+  const skill = 0.93;
 
   for (const id of [OPP_FRONT, OPP_BACK] as PlayerId[]) {
     const p = match.players[id];
     if (p.recoverT > 0) p.recoverT -= dt;
+    if (p.holdT > 0) p.holdT -= dt;
     if (p.diveT > 0) {
       p.diveT -= dt;
       p.x += p.facing * 60 * dt;
@@ -733,8 +945,12 @@ function opponentBrain(match: Match, dt: number): void {
       const third = match.lastSide === AWAY && match.awayTouches === 2;
       const frontTakes = pred.x < 430;
       const mine = id === OPP_FRONT ? frontTakes : !frontTakes;
+      const fast = hypot(ball.vx, ball.vy) > 340;
 
-      if (first && mine) tx = pred.x + err;
+      if (first && mine) {
+        if (fast && match.rng() > 0.42) tx = homeSpot + (match.rng() - 0.5) * 40;
+        else tx = pred.x + err + (fast ? (match.rng() - 0.5) * 48 : 0);
+      }
       else if (first && !mine) {
         tx = id === OPP_FRONT ? 368 : 455;
         p.arms = damp(p.arms, 1, 7, dt);
@@ -743,10 +959,14 @@ function opponentBrain(match: Match, dt: number): void {
         p.arms = damp(p.arms, id === OPP_FRONT ? 1 : 0.2, 8, dt);
       } else if (third && match.lastTouch !== id) {
         tx = clamp(pred.x, 340, 500);
-        if (ball.y > 118 && ball.vy < 40 && Math.abs(ball.x - p.x) < 32 && match.rng() < 0.88) jump(p);
+        if (ball.y > 124 && ball.vy < 50 && Math.abs(ball.x - p.x) < 34 && match.rng() < 0.94) jump(p);
       }
 
-      if (ball.y > 96 && ball.x < NET_X + 56 && ball.vx > 60 && id === OPP_FRONT && match.lastSide === HOME) {
+      const opponentAttack =
+        match.lastSide === HOME &&
+        !isServe(match) &&
+        (match.lastHit?.kind === 'spike' || match.lastHit?.kind === 'tip');
+      if (opponentAttack && ball.y > 96 && ball.x < NET_X + 56 && ball.vx > 60 && id === OPP_FRONT) {
         tx = NET_X + 26;
         if (ball.y > 104 && p.onGround && match.rng() < 0.72) jump(p);
       }
@@ -754,11 +974,11 @@ function opponentBrain(match: Match, dt: number): void {
       tx = 500;
     }
 
-    const speed = 200 + skill * 30;
+    const speed = 188 + skill * 24;
     moveToward(p, tx, dt, speed);
     clampPlayer(p);
 
-    if (match.phase === 'rally' && awayBall && can && ball.y < 26 && ball.vy < 0) {
+    if (match.phase === 'rally' && awayBall && can && ball.y < 28 && ball.vy < 0) {
       const gap = Math.abs(ball.x - p.x);
       if (gap > 20 && gap < 44 && match.rng() < 0.7) {
         p.diveT = 0.34;
@@ -767,6 +987,15 @@ function opponentBrain(match: Match, dt: number): void {
       }
     }
   }
+}
+
+function updateFacing(p: Player, dt: number): void {
+  if (!p.onGround || p.diveT > 0) return;
+  if (p.vx > 26) p.faceT = Math.min(0.2, p.faceT + dt);
+  else if (p.vx < -26) p.faceT = Math.max(-0.2, p.faceT - dt);
+  else p.faceT *= 0.86;
+  if (p.faceT > 0.08) p.facing = 1;
+  if (p.faceT < -0.08) p.facing = -1;
 }
 
 function integratePlayer(p: Player, dt: number): void {
@@ -786,34 +1015,46 @@ function integratePlayer(p: Player, dt: number): void {
     if (p.landT > 0) p.landT -= dt;
   }
 
-  if (p.poseBlend < 1) p.poseBlend = Math.min(1, p.poseBlend + dt / 0.12);
+  if (p.spikeT > 0) p.spikeT += dt;
+  p.contactW = Math.max(0, p.contactW - dt * 4);
+
+  const blendDur = p.holdT > 0 ? POSE_IN : p.recoverT > 0 ? POSE_OUT : 0.12;
+  if (p.poseBlend < 1) p.poseBlend = Math.min(1, p.poseBlend + dt / blendDur);
 
   const speed = Math.abs(p.vx);
   if (p.diveT > 0) setPose(p, 'dive');
-  else if (!p.onGround && p.pose !== 'spike') setPose(p, p.pose === 'spike' ? 'spike' : 'jump');
+  else if (!p.onGround && p.pose !== 'spike') setPose(p, 'jump');
   else if (p.landT > 0) setPose(p, 'land');
   else if (p.pose === 'dig' || p.pose === 'set' || p.pose === 'spike') {
-    if (matchTimePoseHold(p)) {
-      /* hold contact pose briefly via recoverT */
+    if (p.recoverT > 0.02 || p.holdT > 0) {
+      /* hold contact pose */
     } else if (speed > 28) setPose(p, 'stride');
     else setPose(p, 'ready');
   } else if (speed > 28) setPose(p, 'stride');
   else setPose(p, 'ready');
 
   if (p.pose === 'stride') p.stride += dt * (6 + speed * 0.02);
-  p.facing = p.side === HOME ? (p.vx < -20 ? -1 : 1) : p.vx > 20 ? 1 : -1;
+  updateFacing(p, dt);
 }
 
-function matchTimePoseHold(p: Player): boolean {
-  return p.recoverT > 0.02;
+function bounceFloor(match: Match): void {
+  const ball = match.ball;
+  if (ball.y - BALL_R > 0) return;
+  ball.y = BALL_R;
+  if (ball.vy < 0) {
+    ball.vy = -ball.vy * 0.42;
+    ball.vx *= 0.72;
+    ball.squash = 0.85;
+    if (Math.abs(ball.vy) < 38) ball.vy = 0;
+  }
 }
 
-function integrateBall(match: Match, dt: number): void {
+function integrateBall(match: Match, dt: number, live: boolean): void {
   const ball = match.ball;
   if (ball.held) {
     const server = match.serving === HOME ? match.players[VISITOR] : match.players[OPP_BACK];
     ball.x = server.x + (match.serving === HOME ? 16 : -16);
-    ball.y = 62 + Math.sin(match.time * 3) * 1.5;
+    ball.y = 64 + Math.sin(match.time * 3) * 1.5;
     return;
   }
 
@@ -822,21 +1063,30 @@ function integrateBall(match: Match, dt: number): void {
   ball.x += ball.vx * dt;
   ball.y += ball.vy * dt;
   ball.rot += ball.spin * dt;
-  ball.squash = damp(ball.squash, 0, 14, dt);
+  ball.squash = damp(ball.squash, 0, 22, dt);
+
+  if (!live) {
+    bounceFloor(match);
+    if (ball.x < 8) {
+      ball.x = 8;
+      ball.vx = Math.abs(ball.vx) * 0.3;
+    }
+    if (ball.x > WORLD_W - 8) {
+      ball.x = WORLD_W - 8;
+      ball.vx = -Math.abs(ball.vx) * 0.3;
+    }
+    return;
+  }
 
   match.netCool = Math.max(0, match.netCool - dt);
   const netL = NET_X - NET_W * 0.5;
   const netR = NET_X + NET_W * 0.5;
   if (match.netCool <= 0 && ball.y < NET_H + BALL_R && ball.x + BALL_R > netL && ball.x - BALL_R < netR) {
-    if (ball.y >= NET_H - 4) {
+    const onTape = ball.y >= NET_H - 2 && ball.vy <= 40;
+    if (onTape) {
       ball.y = NET_H + BALL_R + 0.4;
-      if (Math.abs(ball.vx) < 55 && ball.vy < 80) {
-        ball.vx = (ball.x <= NET_X ? -1 : 1) * 70;
-        ball.vy = -40;
-      } else {
-        ball.vy = Math.abs(ball.vy) * 0.28 + 40;
-        ball.vx *= 0.72;
-      }
+      if (ball.vy < 0) ball.vy = Math.abs(ball.vy) * 0.32 + 36;
+      ball.vx = ball.vx * 0.55 + (ball.x <= NET_X ? -1 : 1) * 55;
     } else if (ball.x < NET_X) {
       ball.x = netL - BALL_R - 0.4;
       ball.vx = -Math.abs(ball.vx) * 0.38 - 20;
@@ -850,12 +1100,16 @@ function integrateBall(match: Match, dt: number): void {
     match.netCool = 0.08;
     match.netRipple = match.reducedMotion ? 0 : 1;
     match.netRippleX = clamp(ball.y, 8, NET_H);
-    match.events.push('net');
   }
 
-  if (Math.abs(ball.x - NET_X) < 18 && hypot(ball.vx, ball.vy) < 36 && ball.y > 16) {
-    ball.vy = Math.min(ball.vy, -90);
-    ball.vx += ball.x < NET_X ? -50 : 50;
+  const speed = hypot(ball.vx, ball.vy);
+  if (speed < 18 && ball.y > BALL_R + 1) {
+    match.stillT += dt;
+    if (match.stillT > 0.55) {
+      ball.vy = Math.min(ball.vy, -90);
+    }
+  } else {
+    match.stillT = 0;
   }
 
   if (ball.x < 8) {
@@ -869,7 +1123,7 @@ function integrateBall(match: Match, dt: number): void {
 
   if (match.trailOn) {
     match.trail.push({ x: ball.x, y: ball.y });
-    if (match.trail.length > 10) match.trail.shift();
+    if (match.trail.length > TRAIL_MAX) match.trail.shift();
   }
 
   match.netRipple = Math.max(0, match.netRipple - dt * 2.4);
@@ -877,7 +1131,7 @@ function integrateBall(match: Match, dt: number): void {
 
 function awardPoint(match: Match, winner: Side): void {
   match.phase = 'point';
-  match.phaseT = 0;
+  match.phaseT = POINT_BOUNCE;
   match.pointWinner = winner;
   match.rallies += 1;
   if (winner === HOME) match.homePoints += 1;
@@ -885,7 +1139,7 @@ function awardPoint(match: Match, winner: Side): void {
   match.serving = winner;
   match.floorFlash = 1;
   match.trailOn = false;
-  match.events.push(winner === HOME ? 'home-point' : 'away-point');
+  match.ball.held = false;
 }
 
 function checkFloor(match: Match): void {
@@ -893,8 +1147,9 @@ function checkFloor(match: Match): void {
   if (ball.held) return;
   if (ball.y - BALL_R > 0) return;
   ball.y = BALL_R;
-  ball.vy = 0;
-  ball.vx *= 0.2;
+  if (ball.vy < 0) ball.vy = -ball.vy * 0.38;
+  ball.vx *= 0.55;
+  ball.squash = 0.9;
   const winner: Side = ball.x < NET_X ? AWAY : HOME;
   awardPoint(match, winner);
 }
@@ -909,24 +1164,27 @@ function updatePosesCosmetic(match: Match, dt: number): void {
   }
 }
 
-function resetPositions(match: Match): void {
-  const spots = match.serving === HOME ? [168, 268, 372, 478] : [168, 268, 372, 500];
+function resetPositions(match: Match, dt: number): void {
+  const spots = match.serving === HOME ? [168, 292, 372, 478] : [230, 300, 372, 500];
   match.players.forEach((p, i) => {
-    p.x = damp(p.x, spots[i], 6, DT);
+    p.x = damp(p.x, spots[i], 6, dt);
     p.vx = 0;
-    p.y = 0;
-    p.vy = 0;
-    p.onGround = true;
+    if (p.onGround) {
+      p.y = 0;
+      p.vy = 0;
+    }
     p.diveT = 0;
-    p.recoverT = 0;
   });
-  holdServe(match);
+}
+
+function serverHoldPoint(match: Match): { x: number; y: number } {
+  const server = match.serving === HOME ? match.players[VISITOR] : match.players[OPP_BACK];
+  return { x: server.x + (match.serving === HOME ? 16 : -16), y: 64 };
 }
 
 export function step(match: Match, input: InputState = IDLE, dt = DT): void {
-  match.events = [];
   match.time += dt;
-  match.shake = Math.max(0, match.shake - dt * 10);
+  match.kick = Math.max(0, match.kick - dt / 0.09);
   match.floorFlash = Math.max(0, match.floorFlash - dt * 1.8);
 
   if (match.hitStop > 0 && !match.reducedMotion) {
@@ -934,13 +1192,39 @@ export function step(match: Match, input: InputState = IDLE, dt = DT): void {
     return;
   }
 
-  if (match.phase === 'reset' || match.phase === 'point') {
+  if (match.phase === 'point') {
     match.phaseT -= dt;
-    resetPositions(match);
+    updateVisitor(match, { ...input, jumpPressed: false, jump: false }, dt);
+    teammateBrain(match, dt);
+    opponentBrain(match, dt);
+    integrateBall(match, dt, false);
     updatePosesCosmetic(match, dt);
     if (match.phaseT <= 0) {
+      match.phase = 'reset';
+      match.phaseT = BALL_EASE;
+      match.easeFromX = match.ball.x;
+      match.easeFromY = match.ball.y;
+      match.ball.vx = 0;
+      match.ball.vy = 0;
+    }
+    return;
+  }
+
+  if (match.phase === 'reset') {
+    match.phaseT -= dt;
+    resetPositions(match, dt);
+    updatePosesCosmetic(match, dt);
+    const dest = serverHoldPoint(match);
+    const u = 1 - clamp(match.phaseT / BALL_EASE, 0, 1);
+    const k = u * u * (3 - 2 * u);
+    match.ball.held = false;
+    match.ball.x = lerp(match.easeFromX, dest.x, k);
+    match.ball.y = lerp(match.easeFromY, dest.y, k);
+    match.ball.vx = 0;
+    match.ball.vy = 0;
+    if (match.phaseT <= 0) {
       match.phase = 'serve';
-      match.phaseT = 0.42;
+      match.phaseT = SERVE_HOLD;
       holdServe(match);
     }
     return;
@@ -948,7 +1232,6 @@ export function step(match: Match, input: InputState = IDLE, dt = DT): void {
 
   if (match.phase === 'serve') {
     match.phaseT -= dt;
-    if (input.pointerX !== null || input.axis !== 0) match.visitorEngaged = true;
     updateVisitor(match, { ...input, jumpPressed: false, jump: false }, dt);
     teammateBrain(match, dt);
     opponentBrain(match, dt);
@@ -959,32 +1242,16 @@ export function step(match: Match, input: InputState = IDLE, dt = DT): void {
   }
 
   match.rallyTime += dt;
-  if (input.pointerX !== null || input.axis !== 0 || input.jump || input.jumpPressed) {
-    match.visitorEngaged = true;
-  }
   updateVisitor(match, input, dt);
   teammateBrain(match, dt);
   opponentBrain(match, dt);
-  integrateBall(match, dt);
+  integrateBall(match, dt, true);
+  prepPoses(match, input);
   tryHits(match, input);
   updatePosesCosmetic(match, dt);
   checkFloor(match);
-
-  if (match.phase === 'rally' && match.rallyTime > RALLY_TIMEOUT) {
-    const winner: Side = match.ball.x < NET_X ? AWAY : HOME;
-    awardPoint(match, winner);
-  }
-
-  if (match.phase === 'point') {
-    match.phase = 'reset';
-    match.phaseT = RESET_TIME;
-  }
 }
 
 export function idleInput(): InputState {
   return { axis: 0, pointerX: null, jump: false, jumpPressed: false };
-}
-
-export function rallyOver(match: Match): boolean {
-  return match.phase === 'point' || match.phase === 'reset';
 }

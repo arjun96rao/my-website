@@ -41,18 +41,18 @@ const icons = {
   ))}
 
   <section class="explore">
-    <h2>More of the experience</h2>
+    <h2>Explore other parts of my experience</h2>
     <a
       class="explore-link"
       href="/explore/volleyball/"
       aria-label="Play a small volleyball rally"
       title="Volleyball"
     >
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <circle cx="12" cy="12" r="8.25" stroke="currentColor" stroke-width="1.4"></circle>
-        <path d="M12 3.8c1.7 2.6 1.7 13.8 0 16.4" stroke="currentColor" stroke-width="1.3"></path>
-        <path d="M4.4 9.1c4.6 1.7 10.6 1.7 15.2 0" stroke="currentColor" stroke-width="1.3"></path>
-        <path d="M4.4 14.9c4.6-1.7 10.6-1.7 15.2 0" stroke="currentColor" stroke-width="1.3"></path>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.5"></circle>
+        <path d="M12 12 C12 7 15 4.5 18.5 5.6" stroke="currentColor" stroke-width="1.5"></path>
+        <path d="M12 12 C12 7 15 4.5 18.5 5.6" stroke="currentColor" stroke-width="1.5" transform="rotate(120 12 12)"></path>
+        <path d="M12 12 C12 7 15 4.5 18.5 5.6" stroke="currentColor" stroke-width="1.5" transform="rotate(240 12 12)"></path>
       </svg>
     </a>
   </section>
@@ -73,8 +73,13 @@ const icons = {
     text-decoration: none;
     transition: color 180ms ease, border-color 180ms ease;
   }
-  .explore-link:hover, .explore-link:focus-visible {
+  .explore-link:hover {
     color: var(--ink);
     border-color: var(--ink);
+  }
+  .explore-link:focus-visible {
+    color: var(--ink);
+    outline: 2px solid var(--ink);
+    outline-offset: 3px;
   }
 </style>

@@ -10,7 +10,8 @@ import { site } from '../../site';
   <article class="volley">
     <h1>Volleyball</h1>
     <p>I played competitive school and intraschool volleyball. You win rallies together.</p>
-    <p class="how">Move with the pointer, a drag, or A and D. Jump and spike with a click, Jump, or Space.</p>
+    <p class="how how-fine">You are in clay. Move with the pointer or A and D. Click or press Space to jump and spike.</p>
+    <p class="how how-coarse">You are in clay. Drag to move, tap Jump to spike.</p>
 
     <div class="stage" id="volley-stage">
       <canvas
@@ -19,9 +20,9 @@ import { site } from '../../site';
         role="img"
         aria-label="Side view volleyball court. Move your player and jump to spike. Your teammate covers the space you leave."
       ></canvas>
+      <div class="steer" data-steer aria-hidden="true"></div>
       <button type="button" class="jump" data-jump aria-label="Jump and spike">Jump</button>
     </div>
-    <p class="dots" data-dots aria-hidden="true"></p>
   </article>
 </Layout>
 
@@ -34,6 +35,8 @@ import { site } from '../../site';
 <style>
   .volley {
     max-width: 100%;
+    width: calc(100% + 1.5rem);
+    margin-inline: -0.75rem;
   }
   .volley h1 {
     margin-bottom: 0.7rem;
@@ -42,36 +45,56 @@ import { site } from '../../site';
     color: var(--quiet);
     font-size: 0.9375rem;
   }
+  .how-fine { display: block; }
+  .how-coarse { display: none; }
+  @media (pointer: coarse) {
+    .how-fine { display: none; }
+    .how-coarse { display: block; }
+  }
   .stage {
     position: relative;
-    margin: 1.4rem 0 0.7rem;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-rows: auto auto;
+    gap: 0.5rem 0.65rem;
+    margin: 8px 0 0.7rem;
     width: 100%;
     max-width: 100%;
-    overflow: hidden;
     background: var(--paper);
-    border-top: 1px solid var(--rule);
-    border-bottom: 1px solid var(--rule);
   }
   canvas {
     display: block;
+    grid-column: 1 / -1;
     width: 100%;
-    height: min(68vw, 26rem);
-    min-height: 16.5rem;
+    aspect-ratio: 2.45 / 1;
+    height: auto;
+    max-height: min(48svh, 22rem);
     touch-action: none;
     outline: none;
     cursor: crosshair;
+    border-top: 1px solid var(--rule);
+    border-bottom: 1px solid var(--rule);
+    background: var(--paper);
   }
   canvas:focus-visible {
     outline: 2px solid var(--ink);
     outline-offset: 3px;
   }
+  .steer {
+    display: none;
+    grid-column: 1;
+    min-height: 3.25rem;
+    touch-action: none;
+  }
   .jump {
     display: none;
-    position: absolute;
-    right: 0.65rem;
-    bottom: 0.65rem;
+    grid-column: 2;
+    justify-self: end;
+    align-self: center;
     width: 3.1rem;
     height: 3.1rem;
+    min-width: 44px;
+    min-height: 44px;
     border-radius: 50%;
     border: 1px solid var(--rule);
     background: #ffffff;
@@ -82,6 +105,7 @@ import { site } from '../../site';
     cursor: pointer;
     appearance: none;
     -webkit-appearance: none;
+    touch-action: none;
   }
   .jump:hover,
   .jump:focus-visible {
@@ -94,24 +118,29 @@ import { site } from '../../site';
   }
   @media (pointer: coarse) {
     .jump { display: grid; place-items: center; }
+    .steer { display: block; }
     canvas { cursor: default; }
   }
-  .dots {
-    display: flex;
-    gap: 0.35rem;
-    min-height: 0.45rem;
-    margin: 0;
-  }
-  .dots :global(.dot) {
-    width: 0.38rem;
-    height: 0.38rem;
-    border-radius: 50%;
-    background: var(--rule);
-  }
-  .dots :global(.dot.on) {
-    background: #c4784a;
-  }
-  @media (max-width: 26rem) {
-    canvas { height: 20.5rem; }
+  @media (orientation: landscape) and (max-height: 30rem) {
+    :global(.bar) { padding-block: 0.45rem; }
+    :global(main) { padding-block: 0.4rem 0.6rem; }
+    .volley h1 { margin-bottom: 0.15rem; font-size: 1.2rem; }
+    .volley p { margin-bottom: 0.15rem; font-size: 0.8125rem; }
+    .stage { margin-top: 4px; gap: 0.35rem; }
+    canvas {
+      grid-column: 1;
+      max-height: calc(100svh - 8.4rem);
+      aspect-ratio: 2.45 / 1;
+      width: 100%;
+    }
+    .steer {
+      grid-column: 1;
+      min-height: 2.75rem;
+    }
+    .jump {
+      grid-column: 2;
+      grid-row: 1;
+      align-self: center;
+    }
   }
 </style>

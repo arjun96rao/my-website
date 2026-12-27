@@ -1,24 +1,36 @@
-import { DT, WORLD_H, WORLD_W } from './constants';
-import { createMatch, idleInput, lerpSnapshot, snapshot, step, type InputState, type Match, type Snapshot } from './sim';
-import { drawCourt, resizeCanvas, type View } from './render';
+import { DT } from './constants';
+import {
+  createMatch,
+  createSnapshot,
+  lerpSnapshot,
+  writeSnapshot,
+  step,
+  type InputState,
+  type Match,
+  type Snapshot,
+} from './sim';
+import { drawCourt, resizeCanvas, screenToWorldX, type View } from './render';
 
-export { createMatch, step, snapshot, idleInput } from './sim';
-export type { InputState, Match, Snapshot } from './sim';
-
-function screenToWorldX(canvas: HTMLCanvasElement, clientX: number): number {
-  const rect = canvas.getBoundingClientRect();
-  const padX = 10;
-  const sx = (rect.width - padX * 2) / WORLD_W;
-  const sy = (rect.height - 16 - 22) / WORLD_H;
-  const s = Math.min(sx, sy);
-  const ox = (rect.width - WORLD_W * s) / 2;
-  return (clientX - rect.left - ox) / s;
+function isGameKey(k: string): boolean {
+  return (
+    k === 'ArrowLeft' ||
+    k === 'ArrowRight' ||
+    k === 'ArrowUp' ||
+    k === 'a' ||
+    k === 'A' ||
+    k === 'd' ||
+    k === 'D' ||
+    k === 'w' ||
+    k === 'W' ||
+    k === ' ' ||
+    k === 'Spacebar'
+  );
 }
 
 export function mountVolleyball(root: HTMLElement): () => void {
   const canvas = root.querySelector('canvas');
   const jumpBtn = root.querySelector<HTMLButtonElement>('[data-jump]');
-  const dots = root.querySelector<HTMLElement>('[data-dots]');
+  const steer = root.querySelector<HTMLElement>('[data-steer]');
   if (!canvas) return () => {};
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -26,14 +38,16 @@ export function mountVolleyball(root: HTMLElement): () => void {
   const view: View = { cssW: 640, cssH: 300, dpr: 1, reducedMotion };
   const keys = new Set<string>();
   let pointerX: number | null = null;
-  let dragging = false;
+  let dragId: number | null = null;
   let jumpQueued = false;
   let jumpHeld = false;
-  let active = false;
   let visible = true;
   let pageVisible = document.visibilityState === 'visible';
-  let prev: Snapshot = snapshot(match);
-  let curr: Snapshot = snapshot(match);
+  const prev: Snapshot = createSnapshot();
+  const curr: Snapshot = createSnapshot();
+  const drawn: Snapshot = createSnapshot();
+  writeSnapshot(match, prev);
+  writeSnapshot(match, curr);
   let acc = 0;
   let last = performance.now();
   let raf = 0;
@@ -42,27 +56,13 @@ export function mountVolleyball(root: HTMLElement): () => void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return () => {};
 
-  const markActive = () => {
-    active = true;
-  };
+  const pointerWorld = (clientX: number) => screenToWorldX(view, clientX, canvas.getBoundingClientRect().left);
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if (!active && document.activeElement !== canvas) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (document.activeElement !== canvas) return;
     const k = e.key;
-    const gameKey =
-      k === 'ArrowLeft' ||
-      k === 'ArrowRight' ||
-      k === 'ArrowUp' ||
-      k === 'a' ||
-      k === 'A' ||
-      k === 'd' ||
-      k === 'D' ||
-      k === 'w' ||
-      k === 'W' ||
-      k === ' ' ||
-      k === 'Spacebar';
-    if (!gameKey) return;
-    if (k === 'Tab') return;
+    if (!isGameKey(k)) return;
     e.preventDefault();
     keys.add(k.length === 1 ? k.toLowerCase() : k);
     if (k === ' ' || k === 'Spacebar' || k === 'ArrowUp' || k === 'w' || k === 'W') {
@@ -77,32 +77,33 @@ export function mountVolleyball(root: HTMLElement): () => void {
     if (k === ' ' || k === 'Spacebar' || k === 'ArrowUp' || k === 'w' || k === 'W') jumpHeld = false;
   };
 
-  const pointerWorld = (e: PointerEvent) => screenToWorldX(canvas, e.clientX);
-
-  const onPointerDown = (e: PointerEvent) => {
+  const beginDrag = (e: PointerEvent, target: HTMLElement) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    markActive();
+    if (dragId !== null) return;
     canvas.focus({ preventScroll: true });
-    canvas.setPointerCapture(e.pointerId);
-    dragging = true;
-    pointerX = pointerWorld(e);
-    if (e.pointerType === 'mouse') jumpQueued = true;
+    target.setPointerCapture(e.pointerId);
+    dragId = e.pointerId;
+    pointerX = pointerWorld(e.clientX);
+    if (e.pointerType === 'mouse' && target === canvas) jumpQueued = true;
   };
 
+  const onCanvasDown = (e: PointerEvent) => beginDrag(e, canvas);
+  const onSteerDown = (e: PointerEvent) => beginDrag(e, steer ?? canvas);
+
   const onPointerMove = (e: PointerEvent) => {
-    if (!dragging && e.pointerType !== 'mouse') return;
-    if (e.pointerType === 'mouse' && !dragging && document.activeElement !== canvas && !active) {
-      pointerX = pointerWorld(e);
+    if (dragId !== null) {
+      if (e.pointerId !== dragId) return;
+      pointerX = pointerWorld(e.clientX);
       return;
     }
-    pointerX = pointerWorld(e);
-    if (e.pointerType === 'mouse') active = true;
+    if (e.pointerType === 'mouse') pointerX = pointerWorld(e.clientX);
   };
 
   const onPointerUp = (e: PointerEvent) => {
-    dragging = false;
+    if (dragId === null || e.pointerId !== dragId) return;
+    dragId = null;
     try {
-      canvas.releasePointerCapture(e.pointerId);
+      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
     } catch {
       /* already released */
     }
@@ -110,7 +111,6 @@ export function mountVolleyball(root: HTMLElement): () => void {
 
   const onJumpBtn = (e: Event) => {
     e.preventDefault();
-    markActive();
     jumpQueued = true;
   };
 
@@ -128,38 +128,37 @@ export function mountVolleyball(root: HTMLElement): () => void {
     };
   };
 
-  const drawDots = () => {
-    if (!dots) return;
-    const n = Math.min(8, match.homePoints);
-    dots.replaceChildren();
-    for (let i = 0; i < 8; i++) {
-      const d = document.createElement('span');
-      d.className = i < n ? 'dot on' : 'dot';
-      dots.appendChild(d);
-    }
+  const stopLoop = () => {
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
   };
 
   const frame = (now: number) => {
     if (!running) return;
+    if (!visible || !pageVisible) {
+      raf = 0;
+      return;
+    }
     raf = requestAnimationFrame(frame);
-    const paused = !visible || !pageVisible;
     const dtReal = Math.min(0.05, (now - last) / 1000);
     last = now;
-    if (paused) return;
-
     acc += dtReal;
-    let stepped = false;
     while (acc >= DT) {
-      prev = curr;
+      writeSnapshot(match, prev);
       step(match, readInput(), DT);
-      curr = snapshot(match);
+      writeSnapshot(match, curr);
       acc -= DT;
-      stepped = true;
     }
     const alpha = acc / DT;
-    const snap = lerpSnapshot(prev, curr, alpha);
-    drawCourt(ctx, snap, view);
-    if (stepped) drawDots();
+    lerpSnapshot(prev, curr, alpha, drawn);
+    drawCourt(ctx, drawn, view);
+  };
+
+  const startLoop = () => {
+    if (!running || raf || !visible || !pageVisible) return;
+    last = performance.now();
+    acc = 0;
+    raf = requestAnimationFrame(frame);
   };
 
   const onResize = () => resizeCanvas(canvas, view);
@@ -170,6 +169,8 @@ export function mountVolleyball(root: HTMLElement): () => void {
   const io = new IntersectionObserver(
     (entries) => {
       visible = entries.some((e) => e.isIntersecting);
+      if (visible && pageVisible) startLoop();
+      else stopLoop();
     },
     { threshold: 0.05 },
   );
@@ -177,41 +178,49 @@ export function mountVolleyball(root: HTMLElement): () => void {
 
   const onVis = () => {
     pageVisible = document.visibilityState === 'visible';
-    last = performance.now();
+    if (visible && pageVisible) startLoop();
+    else stopLoop();
   };
 
-  canvas.addEventListener('pointerdown', onPointerDown);
+  const focusStage = () => canvas.focus({ preventScroll: true });
+
+  canvas.addEventListener('pointerdown', onCanvasDown);
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', onPointerUp);
   canvas.addEventListener('pointercancel', onPointerUp);
-  canvas.addEventListener('focus', markActive);
-  canvas.addEventListener('blur', () => {
-    active = false;
-    keys.clear();
-    jumpHeld = false;
-  });
-  window.addEventListener('keydown', onKeyDown);
-  window.addEventListener('keyup', onKeyUp);
+  canvas.addEventListener('keydown', onKeyDown);
+  canvas.addEventListener('keyup', onKeyUp);
+  canvas.addEventListener('click', focusStage);
+  steer?.addEventListener('pointerdown', onSteerDown);
+  steer?.addEventListener('pointermove', onPointerMove);
+  steer?.addEventListener('pointerup', onPointerUp);
+  steer?.addEventListener('pointercancel', onPointerUp);
   window.addEventListener('resize', onResize);
   document.addEventListener('visibilitychange', onVis);
   jumpBtn?.addEventListener('pointerdown', onJumpBtn);
+  root.addEventListener('pointerdown', focusStage);
 
-  drawDots();
-  raf = requestAnimationFrame(frame);
+  startLoop();
 
   return () => {
     running = false;
-    cancelAnimationFrame(raf);
+    stopLoop();
     ro.disconnect();
     io.disconnect();
-    canvas.removeEventListener('pointerdown', onPointerDown);
+    canvas.removeEventListener('pointerdown', onCanvasDown);
     canvas.removeEventListener('pointermove', onPointerMove);
     canvas.removeEventListener('pointerup', onPointerUp);
     canvas.removeEventListener('pointercancel', onPointerUp);
-    window.removeEventListener('keydown', onKeyDown);
-    window.removeEventListener('keyup', onKeyUp);
+    canvas.removeEventListener('keydown', onKeyDown);
+    canvas.removeEventListener('keyup', onKeyUp);
+    canvas.removeEventListener('click', focusStage);
+    steer?.removeEventListener('pointerdown', onSteerDown);
+    steer?.removeEventListener('pointermove', onPointerMove);
+    steer?.removeEventListener('pointerup', onPointerUp);
+    steer?.removeEventListener('pointercancel', onPointerUp);
     window.removeEventListener('resize', onResize);
     document.removeEventListener('visibilitychange', onVis);
     jumpBtn?.removeEventListener('pointerdown', onJumpBtn);
+    root.removeEventListener('pointerdown', focusStage);
   };
 }

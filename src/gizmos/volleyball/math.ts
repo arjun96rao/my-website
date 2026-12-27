@@ -6,11 +6,6 @@ export function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
-export function invLerp(a: number, b: number, v: number): number {
-  if (a === b) return 0;
-  return clamp((v - a) / (b - a), 0, 1);
-}
-
 export function smoothstep(t: number): number {
   const x = clamp(t, 0, 1);
   return x * x * (3 - 2 * x);
