@@ -1,17 +1,11 @@
 import {
-  ACESFilmicToneMapping,
-  AmbientLight,
-  BufferGeometry,
-  CircleGeometry,
   Color,
   DirectionalLight,
-  Float32BufferAttribute,
   HemisphereLight,
-  Line,
-  LineBasicMaterial,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  NoToneMapping,
   PCFSoftShadowMap,
   PerspectiveCamera,
   Raycaster,
@@ -21,10 +15,12 @@ import {
   Vector2,
   Vector3,
   WebGLRenderer,
+  CircleGeometry,
 } from 'three';
 import {
   BALL_RADIUS,
   BOARD_BOTTOM,
+  BOARD_HALF_T,
   BOARD_HALF_W,
   BOARD_TOP,
   BOARD_Z,
@@ -34,16 +30,25 @@ import {
   HOOP_X,
   HOOP_Y,
   HOOP_Z,
+  OPEN_FAR,
+  OPEN_NEAR,
   RELEASE_HEIGHT,
   RIM_RADIUS,
   RIM_TUBE,
   SPOTS,
 } from './constants';
 import { createCourt, rippleNet } from './court';
-import { createPlayer, playAnim, playerResources, setPlayerPose, type PlayerKit } from './player';
-import { makeBallTexture } from './textures';
+import {
+  createPlayer,
+  createPlayerResources,
+  disposePlayerResources,
+  playAnim,
+  setPlayerPose,
+  type PlayerKit,
+} from './player';
+import { makeBallShadowTexture, makeBallTexture } from './textures';
 
-type Mode = 'hold' | 'pass' | 'shot' | 'loose';
+type Mode = 'hold' | 'gather' | 'pass' | 'shot' | 'loose';
 
 type BallState = {
   x: number;
@@ -52,10 +57,25 @@ type BallState = {
   vx: number;
   vy: number;
   vz: number;
-  spin: number;
+};
+
+type PointerSample = { x: number; y: number; t: number };
+
+type PendingShot = {
+  vx: number;
+  vy: number;
+  vz: number;
+  dirX: number;
+  dirZ: number;
 };
 
 const POINTER = new Vector2();
+const SPIN_AXIS = new Vector3();
+const SCREEN = new Vector3();
+const PHYSICS_STEP = 1 / 240;
+const TAP_SLOP = 20;
+const GATHER_TIME = 0.15;
+const CATCH_SETTLE = 0.2;
 
 function clamp(v: number, a: number, b: number) {
   return Math.max(a, Math.min(b, v));
@@ -73,6 +93,10 @@ function dist2(ax: number, az: number, bx: number, bz: number) {
   return Math.hypot(ax - bx, az - bz);
 }
 
+function opennessFromGap(gap: number) {
+  return clamp((gap - OPEN_NEAR) / (OPEN_FAR - OPEN_NEAR), 0, 1);
+}
+
 export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement | null) {
   const renderer = new WebGLRenderer({
     canvas,
@@ -82,17 +106,18 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
   });
   renderer.setClearColor(0xffffff, 1);
   renderer.outputColorSpace = SRGBColorSpace;
-  renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMapping = NoToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFSoftShadowMap;
+
+  const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
   const scene = new Scene();
   scene.background = new Color(0xffffff);
 
   const camera = new PerspectiveCamera(42, 1, 0.1, 80);
-  const hemi = new HemisphereLight(0xfff6ea, 0xd9c7a4, 0.92);
-  const sun = new DirectionalLight(0xfff1d6, 1.35);
+  const hemi = new HemisphereLight(0xf2f6ff, 0xe8dcc8, 0.9);
+  const sun = new DirectionalLight(0xfff1d6, 2.2);
   sun.position.set(6.5, 12, 8);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
@@ -103,65 +128,69 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
   sun.shadow.camera.top = 12;
   sun.shadow.camera.bottom = -12;
   sun.shadow.bias = -0.0008;
-  const fill = new AmbientLight(0xffffff, 0.22);
-  scene.add(hemi, sun, fill);
+  scene.add(hemi, sun);
 
-  const court = createCourt();
+  const court = createCourt(anisotropy);
   scene.add(court.group);
 
-  const ballMap = makeBallTexture();
+  const ballMap = makeBallTexture(anisotropy);
+  const ballShadowMap = makeBallShadowTexture();
   const ballGeo = new SphereGeometry(BALL_RADIUS, 24, 18);
   const ballMat = new MeshStandardMaterial({ map: ballMap, roughness: 0.48, metalness: 0.04 });
   const ballMesh = new Mesh(ballGeo, ballMat);
-  ballMesh.castShadow = true;
-  ballMesh.scale.setScalar(1.18);
+  ballMesh.castShadow = false;
   scene.add(ballMesh);
 
-  const ballShadowGeo = new CircleGeometry(0.16, 18);
+  const ballShadowGeo = new CircleGeometry(0.2, 20);
   const ballShadowMat = new MeshBasicMaterial({
-    color: 0x000000,
+    map: ballShadowMap,
     transparent: true,
-    opacity: 0.2,
+    opacity: 1,
     depthWrite: false,
   });
   const ballShadow = new Mesh(ballShadowGeo, ballShadowMat);
   ballShadow.rotation.x = -Math.PI / 2;
   scene.add(ballShadow);
 
-  const aimGeo = new BufferGeometry();
-  const aimPositions = new Float32Array(16 * 3);
-  aimGeo.setAttribute('position', new Float32BufferAttribute(aimPositions, 3));
-  const aimMat = new LineBasicMaterial({ color: 0x6a6a6a, transparent: true, opacity: 0 });
-  const aimLine = new Line(aimGeo, aimMat);
-  scene.add(aimLine);
-
-  const offense: PlayerKit[] = SPOTS.map((spot, i) => createPlayer('offense', spot.x, spot.z, i * 0.01));
-  const defense: PlayerKit[] = SPOTS.map((spot, i) => {
+  const playerRes = createPlayerResources();
+  const offense: PlayerKit[] = SPOTS.map((spot) => createPlayer('offense', spot.x, spot.z, playerRes));
+  const defense: PlayerKit[] = SPOTS.map((spot) => {
     const hx = spot.x * 0.82;
     const hz = Math.max(1.7, spot.z - 1.15);
-    return createPlayer('defense', hx, hz, i * 0.015);
+    return createPlayer('defense', hx, hz, playerRes);
   });
+  const ringMats = [...offense, ...defense].map((p) => p.ring.material as MeshBasicMaterial);
   for (const p of [...offense, ...defense]) scene.add(p.group);
 
   const raycaster = new Raycaster();
-  const ball: BallState = { x: 0.18, y: 0.95, z: 8.15, vx: 0, vy: 0, vz: 0, spin: 0 };
+  const startSpot = SPOTS[0];
+  const ball: BallState = { x: startSpot.x + 0.18, y: 0.95, z: startSpot.z - 0.2, vx: 0, vy: 0, vz: 0 };
 
   let handler = 0;
   let mode: Mode = 'hold';
   let passTarget = -1;
+  let queuedPass = -1;
   let passT = 0;
   let passDur = 0.38;
   let passFrom = new Vector3();
   let passTo = new Vector3();
   let passBounce = false;
+  let catchSettle = 0;
   let makes = 0;
   let hintUsed = false;
+  let hintTimer = 0;
   let netRipple = 0;
   let scoredThisShot = false;
-  let contest = 0;
   let shotAge = 0;
+  let gatherT = 0;
+  let pendingShot: PendingShot | null = null;
   let looseTimer = 0;
-  let paused = false;
+  let floorBounced = false;
+  let rimStall = 0;
+  let wasAboveRim = false;
+  let prevY = ball.y;
+  let shotDirX = 0;
+  let shotDirZ = -1;
   let disposed = false;
   let raf = 0;
   let last = performance.now();
@@ -182,6 +211,7 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
     startY: 0,
     startT: 0,
     dragged: false,
+    samples: [] as PointerSample[],
   };
 
   const defenderState = defense.map(() => ({
@@ -199,9 +229,7 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
   function markUsed() {
     if (hintUsed) return;
     hintUsed = true;
-    window.setTimeout(() => {
-      if (whisper && makes === 0) whisper.classList.add('is-faded');
-    }, 1600);
+    hintTimer = 1.6;
   }
 
   function resize() {
@@ -211,6 +239,7 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
     renderer.setPixelRatio(dpr);
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
+    camera.fov = camera.aspect < 0.85 ? 62 : 42;
     camera.updateProjectionMatrix();
   }
 
@@ -223,8 +252,7 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
   function updateOpenness() {
     for (let i = 0; i < offense.length; i += 1) {
       const p = offense[i];
-      const gap = nearestDefender(p.x, p.z);
-      p.openness = clamp((gap - 0.85) / 1.7, 0, 1);
+      p.openness = opennessFromGap(nearestDefender(p.x, p.z));
     }
   }
 
@@ -239,25 +267,38 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
     const side = 0.22;
     ball.x = damp(ball.x, p.x + Math.sin(p.yaw) * 0.28 + Math.cos(p.yaw) * side, 18, dt);
     ball.z = damp(ball.z, p.z + Math.cos(p.yaw) * 0.28 - Math.sin(p.yaw) * side, 18, dt);
-    ball.y = 0.22 + bounce * 0.78;
+    ball.y = BALL_RADIUS + bounce * 0.82;
     ball.vx = 0;
     ball.vy = 0;
     ball.vz = 0;
-    ball.spin += dt * 10;
+    shotDirX = Math.sin(p.yaw);
+    shotDirZ = Math.cos(p.yaw);
+    if (catchSettle > 0) {
+      catchSettle = Math.max(0, catchSettle - dt);
+      ball.y = 1.22;
+      return;
+    }
     if (p.anim !== 'catch' && p.anim !== 'shoot' && p.anim !== 'pass') p.anim = 'dribble';
   }
 
   function startPass(index: number) {
-    if (mode !== 'hold' || index === handler) return;
+    if (index === handler || index < 0) return;
+    if (mode === 'pass') {
+      queuedPass = index;
+      return;
+    }
+    if (mode !== 'hold') return;
+    catchSettle = 0;
     const from = offense[handler];
     const to = offense[index];
     playAnim(from, 'pass');
     passTarget = index;
+    queuedPass = -1;
     passT = 0;
     const dist = dist2(from.x, from.z, to.x, to.z);
-    passDur = clamp(0.28 + dist * 0.028, 0.32, 0.52);
+    passDur = clamp(0.26 + dist * 0.024, 0.3, 0.48);
     passBounce = dist > 6.4;
-    passFrom.set(ball.x, Math.max(ball.y, 1.25), ball.z);
+    passFrom.set(ball.x, Math.max(ball.y, 1.22), ball.z);
     passTo.set(to.x, 1.28, to.z);
     mode = 'pass';
     markUsed();
@@ -272,26 +313,36 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
     mode = 'hold';
     passTarget = -1;
     ball.x = receiver.x;
-    ball.y = 1.2;
+    ball.y = 1.22;
     ball.z = receiver.z;
+    const next = queuedPass;
+    queuedPass = -1;
+    if (next >= 0 && next !== handler) startPass(next);
+    else catchSettle = CATCH_SETTLE;
   }
 
-  function launchShot(swipeX: number, swipeY: number, swipeMs: number) {
-    if (mode !== 'hold') return;
-    const shooter = offense[handler];
-    playAnim(shooter, 'shoot');
+  function flickSpeed() {
+    const samples = pointer.samples;
+    if (samples.length < 2) return 0;
+    const latest = samples[samples.length - 1];
+    let earliest = samples[0];
+    for (let i = samples.length - 1; i >= 0; i -= 1) {
+      if (latest.t - samples[i].t <= 80) earliest = samples[i];
+      else break;
+    }
+    const dt = Math.max(0.016, (latest.t - earliest.t) / 1000);
+    return -(latest.y - earliest.y) / dt;
+  }
 
+  function computeShotVelocity(swipeX: number, swipeY: number) {
+    const shooter = offense[handler];
     const dist = dist2(shooter.x, shooter.z, HOOP_X, HOOP_Z);
     const gap = nearestDefender(shooter.x, shooter.z);
-    contest = clamp(1 - (gap - 0.55) / 1.15, 0, 1);
-    if (contest > 0.28) {
-      const closer = defense.reduce((best, d) =>
-        dist2(d.x, d.z, shooter.x, shooter.z) < dist2(best.x, best.z, shooter.x, shooter.z) ? d : best,
-      );
-      playAnim(closer, 'contest');
-    }
-
-    const power = clamp((-swipeY / Math.max(swipeMs, 16)) * 0.085, 0.55, 1.38);
+    const contest = 1 - opennessFromGap(gap);
+    const canvasH = Math.max(canvas.clientHeight, 1);
+    const distPower = -swipeY / (canvasH * 0.32);
+    const flickPower = flickSpeed() / 950;
+    const power = clamp(distPower * 0.58 + flickPower * 0.42, 0.55, 1.38);
     const aim = clamp(swipeX / 180, -0.42, 0.42);
     const idealT = 0.78 + dist * 0.035;
     const sx = shooter.x;
@@ -304,8 +355,8 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
     const speed = Math.hypot(vx, vz) || 1;
     const dirX = vx / speed;
     const dirZ = vz / speed;
-    const rightX = dirZ;
-    const rightZ = -dirX;
+    const rightX = -dirZ;
+    const rightZ = dirX;
     const powerErr = (power - 1) * (0.55 + contest * 0.7);
     const aimErr = aim * (1.15 + contest * 0.9) + (Math.random() - 0.5) * contest * 0.55;
     vx = vx * (1 + powerErr) + rightX * aimErr * 3.4;
@@ -318,26 +369,56 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
       vy *= 0.92;
     }
 
-    ball.x = sx + dirX * 0.2;
-    ball.y = sy;
-    ball.z = sz + dirZ * 0.2;
-    ball.vx = vx;
-    ball.vy = vy;
-    ball.vz = vz;
-    ball.spin = 14;
-    mode = 'shot';
+    return { vx, vy, vz, dirX, dirZ, contest, sx, sy, sz };
+  }
+
+  function launchShot(swipeX: number, swipeY: number) {
+    if (mode !== 'hold' || catchSettle > 0) return;
+    const shooter = offense[handler];
+    playAnim(shooter, 'shoot');
+    const shot = computeShotVelocity(swipeX, swipeY);
+    if (shot.contest > 0.28) {
+      const closer = defense.reduce((best, d) =>
+        dist2(d.x, d.z, shooter.x, shooter.z) < dist2(best.x, best.z, shooter.x, shooter.z) ? d : best,
+      );
+      playAnim(closer, 'contest');
+    }
+    pendingShot = { vx: shot.vx, vy: shot.vy, vz: shot.vz, dirX: shot.dirX, dirZ: shot.dirZ };
+    gatherT = 0;
+    mode = 'gather';
+    looseTimer = 0;
     scoredThisShot = false;
     shotAge = 0;
-    aimMat.opacity = 0;
+    floorBounced = false;
+    rimStall = 0;
+    wasAboveRim = false;
     markUsed();
   }
 
+  function releaseShot() {
+    if (!pendingShot) return;
+    const shooter = offense[handler];
+    ball.x = shooter.x + pendingShot.dirX * 0.2;
+    ball.y = RELEASE_HEIGHT;
+    ball.z = shooter.z + pendingShot.dirZ * 0.2;
+    ball.vx = pendingShot.vx;
+    ball.vy = pendingShot.vy;
+    ball.vz = pendingShot.vz;
+    shotDirX = pendingShot.dirX;
+    shotDirZ = pendingShot.dirZ;
+    prevY = ball.y;
+    pendingShot = null;
+    mode = 'shot';
+  }
+
   function collideWorld(dt: number) {
+    prevY = ball.y;
     ball.vy -= GRAVITY * dt;
     ball.x += ball.vx * dt;
     ball.y += ball.vy * dt;
     ball.z += ball.vz * dt;
-    ball.spin += dt * 12;
+
+    if (ball.y > HOOP_Y + 0.06) wasAboveRim = true;
 
     if (ball.y < BALL_RADIUS) {
       ball.y = BALL_RADIUS;
@@ -345,6 +426,7 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
       ball.vx *= 0.82;
       ball.vz *= 0.82;
       if (Math.abs(ball.vy) < 0.55) ball.vy = 0;
+      floorBounced = true;
     }
 
     if (Math.abs(ball.x) > COURT_HALF_W + 0.6) {
@@ -360,16 +442,27 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
       ball.vz *= -0.4;
     }
 
+    const boardMinX = -BOARD_HALF_W - BALL_RADIUS;
+    const boardMaxX = BOARD_HALF_W + BALL_RADIUS;
+    const boardMinY = BOARD_BOTTOM - BALL_RADIUS;
+    const boardMaxY = BOARD_TOP + BALL_RADIUS;
+    const boardFront = BOARD_Z + BOARD_HALF_T + BALL_RADIUS;
+    const boardBack = BOARD_Z - BOARD_HALF_T - BALL_RADIUS;
     if (
-      ball.z - BALL_RADIUS < BOARD_Z + 0.03 &&
-      ball.z + BALL_RADIUS > BOARD_Z - 0.03 &&
-      Math.abs(ball.x) < BOARD_HALF_W &&
-      ball.y > BOARD_BOTTOM &&
-      ball.y < BOARD_TOP &&
-      ball.vz < 0
+      ball.x > boardMinX &&
+      ball.x < boardMaxX &&
+      ball.y > boardMinY &&
+      ball.y < boardMaxY &&
+      ball.z > boardBack &&
+      ball.z < boardFront
     ) {
-      ball.z = BOARD_Z + 0.03 + BALL_RADIUS;
-      ball.vz = Math.abs(ball.vz) * 0.62;
+      if (ball.z >= BOARD_Z) {
+        ball.z = boardFront;
+        ball.vz = Math.abs(ball.vz) * 0.62;
+      } else {
+        ball.z = boardBack;
+        ball.vz = -Math.abs(ball.vz) * 0.62;
+      }
       ball.vx *= 0.86;
       ball.vy *= 0.9;
     }
@@ -399,13 +492,27 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
       }
     }
 
-    if (!scoredThisShot && ball.vy < 0 && ball.y <= HOOP_Y + 0.02 && ball.y >= HOOP_Y - 0.22) {
-      if (horiz < RIM_RADIUS - BALL_RADIUS * 0.28) {
-        scoredThisShot = true;
-        makes += 1;
-        netRipple = 1;
-        setWhisper(makes === 1 ? 'Swish.' : `${makes} makes.`, false);
-      }
+    if (
+      !scoredThisShot &&
+      wasAboveRim &&
+      ball.vy < 0 &&
+      prevY > HOOP_Y &&
+      ball.y <= HOOP_Y &&
+      horiz < RIM_RADIUS - BALL_RADIUS * 0.35
+    ) {
+      scoredThisShot = true;
+      makes += 1;
+      netRipple = 1;
+      setWhisper(`${makes} makes`, false);
+    }
+  }
+
+  function stepPhysics(dt: number) {
+    let remaining = dt;
+    while (remaining > 1e-6) {
+      const step = Math.min(PHYSICS_STEP, remaining);
+      collideWorld(step);
+      remaining -= step;
     }
   }
 
@@ -423,15 +530,17 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
     playAnim(offense[handler], 'catch');
     mode = 'hold';
     looseTimer = 0;
+    catchSettle = CATCH_SETTLE;
   }
 
   function updateDefense(dt: number) {
-    const focus = offense[handler];
+    const focusIndex = mode === 'pass' && passTarget >= 0 ? passTarget : handler;
+    const focus = offense[focusIndex];
     for (let i = 0; i < defense.length; i += 1) {
       const d = defense[i];
       const mark = offense[i];
       const state = defenderState[i];
-      const onBall = i === handler && mode === 'hold';
+      const onBall = i === focusIndex && (mode === 'hold' || mode === 'pass' || mode === 'gather');
       const hoopPullX = HOOP_X - mark.x;
       const hoopPullZ = HOOP_Z - mark.z;
       const pullLen = Math.hypot(hoopPullX, hoopPullZ) || 1;
@@ -442,7 +551,7 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
         tz = mark.z + (hoopPullZ / pullLen) * 0.92;
         if (d.anim !== 'contest') d.anim = 'closeout';
       } else {
-        const help = mode === 'hold' ? 0.28 : 0.18;
+        const help = mode === 'hold' || mode === 'gather' ? 0.28 : 0.18;
         const helpX = lerp(mark.x, focus.x, help);
         const helpZ = lerp(mark.z, focus.z, help);
         tx = helpX + ((HOOP_X - helpX) / (Math.hypot(HOOP_X - helpX, HOOP_Z - helpZ) || 1)) * 1.05;
@@ -458,13 +567,13 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
 
       if (state.delay <= 0) {
         const speed = onBall ? 3.15 : 2.45;
-        const dx = state.targetX - d.x;
-        const dz = state.targetZ - d.z;
-        const len = Math.hypot(dx, dz);
+        const ddx = state.targetX - d.x;
+        const ddz = state.targetZ - d.z;
+        const len = Math.hypot(ddx, ddz);
         if (len > 0.04) {
           const step = Math.min(len, speed * dt);
-          d.x += (dx / len) * step;
-          d.z += (dz / len) * step;
+          d.x += (ddx / len) * step;
+          d.z += (ddz / len) * step;
         }
       }
       d.x = clamp(d.x, -COURT_HALF_W + 0.4, COURT_HALF_W - 0.4);
@@ -474,55 +583,31 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
   }
 
   function updateCamera(dt: number) {
-    const p = offense[handler];
+    const p = offense[mode === 'pass' && passTarget >= 0 ? passTarget : handler];
     const portrait = camera.aspect < 0.85;
-    camera.fov = portrait ? 50 : 40;
-    camera.updateProjectionMatrix();
-    const toHoopX = HOOP_X - p.x;
-    const toHoopZ = HOOP_Z - p.z;
-    const len = Math.hypot(toHoopX, toHoopZ) || 1;
-    const back = portrait ? 11.4 : 9.2;
-    const height = portrait ? 6.35 : 5.7;
-    const tx = p.x * 0.22 - (toHoopX / len) * back;
-    const tz = Math.min(COURT_LEN + 2.8, p.z - (toHoopZ / len) * back + 1.55);
+    const az = Math.atan2(p.x - HOOP_X, p.z - HOOP_Z);
+    const camAz = az * 0.5;
+    const back = portrait ? 13.8 : 11.2;
+    const height = portrait ? 6.85 : 5.9;
+    const tx = HOOP_X + Math.sin(camAz) * back * 0.38;
+    const tz = HOOP_Z + Math.cos(camAz) * back;
     camX = damp(camX, tx, 3.1, dt);
     camY = damp(camY, height, 3.1, dt);
     camZ = damp(camZ, tz, 3.1, dt);
-    lookX = damp(lookX, lerp(p.x, HOOP_X, portrait ? 0.4 : 0.55), 3.5, dt);
-    lookY = damp(lookY, portrait ? 1.15 : 1.25, 3.5, dt);
-    lookZ = damp(lookZ, lerp(p.z, HOOP_Z, portrait ? 0.4 : 0.58), 3.5, dt);
+    lookX = damp(lookX, lerp(p.x * 0.35, HOOP_X, portrait ? 0.42 : 0.55), 3.5, dt);
+    lookY = damp(lookY, portrait ? 1.2 : 1.28, 3.5, dt);
+    lookZ = damp(lookZ, lerp(p.z, HOOP_Z, portrait ? 0.38 : 0.52), 3.5, dt);
     camera.position.set(camX, camY, camZ);
     camera.lookAt(lookX, lookY, lookZ);
   }
 
-  function updateAimPreview() {
-    if (!pointer.down || !pointer.dragged || mode !== 'hold') {
-      aimMat.opacity = damp(aimMat.opacity, 0, 10, 0.016);
-      return;
-    }
-    const shooter = offense[handler];
-    const swipeX = pointer.x - pointer.startX;
-    const swipeY = pointer.y - pointer.startY;
-    const dist = dist2(shooter.x, shooter.z, HOOP_X, HOOP_Z);
-    const power = clamp((-swipeY / 220) * 1.05, 0.55, 1.38);
-    const aim = clamp(swipeX / 180, -0.42, 0.42);
-    const idealT = 0.78 + dist * 0.035;
-    let vx = ((HOOP_X - shooter.x) / idealT) * power;
-    let vz = ((HOOP_Z - shooter.z) / idealT) * power;
-    let vy = ((HOOP_Y - RELEASE_HEIGHT + 0.5 * GRAVITY * idealT * idealT) / idealT) * (0.92 + power * 0.1);
-    const speed = Math.hypot(vx, vz) || 1;
-    vx += (vz / speed) * aim * 3.4;
-    vz += (-vx / speed) * aim * 3.4;
-    let x = shooter.x;
-    let y = RELEASE_HEIGHT;
-    let z = shooter.z;
-    const attr = aimGeo.getAttribute('position');
-    for (let i = 0; i < 16; i += 1) {
-      const t = i * 0.045;
-      attr.setXYZ(i, x + vx * t, y + vy * t - 0.5 * GRAVITY * t * t, z + vz * t);
-    }
-    attr.needsUpdate = true;
-    aimMat.opacity = 0.28;
+  function worldToClient(x: number, y: number, z: number) {
+    SCREEN.set(x, y, z).project(camera);
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: rect.left + (SCREEN.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-SCREEN.y * 0.5 + 0.5) * rect.height,
+    };
   }
 
   function pickTeammate(clientX: number, clientY: number) {
@@ -530,15 +615,44 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
     POINTER.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     POINTER.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(POINTER, camera);
-    const targets = offense.flatMap((p, i) => (i === handler ? [] : [p.hit, p.ring]));
+    const targets = offense.flatMap((p, i) => (i === handler ? [] : [p.hit]));
     const hits = raycaster.intersectObjects(targets, false);
-    if (!hits.length) return -1;
-    const hit = hits[0].object;
-    return offense.findIndex((p) => p.hit === hit || p.ring === hit);
+    if (hits.length) {
+      const hit = hits[0].object;
+      const idx = offense.findIndex((p) => p.hit === hit);
+      if (idx >= 0) return idx;
+    }
+
+    let best = -1;
+    let bestD = 44;
+    for (let i = 0; i < offense.length; i += 1) {
+      if (i === handler) continue;
+      const p = offense[i];
+      const screen = worldToClient(p.x, 1.15, p.z);
+      const d = Math.hypot(screen.x - clientX, screen.y - clientY);
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  function pushSample(x: number, y: number) {
+    const t = performance.now();
+    pointer.samples.push({ x, y, t });
+    while (pointer.samples.length > 2 && t - pointer.samples[0].t > 120) pointer.samples.shift();
+  }
+
+  function clearPointer() {
+    pointer.down = false;
+    pointer.id = -1;
+    pointer.dragged = false;
+    pointer.samples.length = 0;
   }
 
   function onPointerDown(ev: PointerEvent) {
-    if (mode !== 'hold') return;
+    if (mode !== 'hold' && mode !== 'pass') return;
     canvas.setPointerCapture(ev.pointerId);
     pointer.down = true;
     pointer.id = ev.pointerId;
@@ -548,70 +662,116 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
     pointer.startY = ev.clientY;
     pointer.startT = performance.now();
     pointer.dragged = false;
+    pointer.samples = [{ x: ev.clientX, y: ev.clientY, t: pointer.startT }];
   }
 
   function onPointerMove(ev: PointerEvent) {
     if (!pointer.down || ev.pointerId !== pointer.id) return;
     pointer.x = ev.clientX;
     pointer.y = ev.clientY;
+    pushSample(ev.clientX, ev.clientY);
     const dx = pointer.x - pointer.startX;
     const dy = pointer.y - pointer.startY;
-    if (Math.hypot(dx, dy) > 10) pointer.dragged = true;
+    if (Math.hypot(dx, dy) > TAP_SLOP) pointer.dragged = true;
   }
 
   function onPointerUp(ev: PointerEvent) {
     if (!pointer.down || ev.pointerId !== pointer.id) return;
-    pointer.down = false;
     const dx = ev.clientX - pointer.startX;
     const dy = ev.clientY - pointer.startY;
-    const elapsed = performance.now() - pointer.startT;
-    if (!pointer.dragged) {
+    pushSample(ev.clientX, ev.clientY);
+    const dragged = pointer.dragged;
+    clearPointer();
+    if (!dragged) {
       const idx = pickTeammate(ev.clientX, ev.clientY);
       if (idx >= 0) startPass(idx);
       return;
     }
-    if (dy < -36 && Math.abs(dy) > Math.abs(dx) * 0.55) {
-      launchShot(dx, dy, elapsed);
+    if (mode === 'hold' && dy < -36 && Math.abs(dy) > Math.abs(dx) * 0.55) {
+      launchShot(dx, dy);
     }
   }
 
+  function onPointerCancel(ev: PointerEvent) {
+    if (!pointer.down || ev.pointerId !== pointer.id) return;
+    clearPointer();
+  }
+
+  function stopLoop() {
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+  }
+
+  function startLoop() {
+    if (disposed || raf || document.hidden) return;
+    last = performance.now();
+    raf = requestAnimationFrame(frame);
+  }
+
   function onVisibility() {
-    paused = document.hidden;
-    if (!paused) last = performance.now();
+    if (document.hidden) stopLoop();
+    else startLoop();
   }
 
   function frame(now: number) {
     if (disposed) return;
+    if (document.hidden) {
+      raf = 0;
+      return;
+    }
     raf = requestAnimationFrame(frame);
-    if (paused) return;
-    const dt = Math.min(0.033, (now - last) / 1000);
+    const dt = Math.max(0, Math.min(0.033, (now - last) / 1000));
     last = now;
     time += dt;
+
+    if (hintTimer > 0) {
+      hintTimer -= dt;
+      if (hintTimer <= 0 && whisper && makes === 0) whisper.classList.add('is-faded');
+    }
 
     updateDefense(dt);
     updateOpenness();
 
     if (mode === 'hold') {
       holdBallOnHandler(dt);
+    } else if (mode === 'gather') {
+      const shooter = offense[handler];
+      faceHoop(shooter);
+      gatherT += dt;
+      const g = clamp(gatherT / GATHER_TIME, 0, 1);
+      ball.x = damp(ball.x, shooter.x, 16, dt);
+      ball.z = damp(ball.z, shooter.z, 16, dt);
+      ball.y = lerp(ball.y, lerp(1.15, RELEASE_HEIGHT, g), 18, dt);
+      if (gatherT >= GATHER_TIME) releaseShot();
     } else if (mode === 'pass') {
       passT += dt;
       const t = clamp(passT / passDur, 0, 1);
-      const ease = t * t * (3 - 2 * t);
-      ball.x = lerp(passFrom.x, passTo.x, ease);
-      ball.z = lerp(passFrom.z, passTo.z, ease);
+      ball.x = lerp(passFrom.x, passTo.x, t);
+      ball.z = lerp(passFrom.z, passTo.z, t);
       if (passBounce) {
-        const bounce = Math.abs(Math.sin(t * Math.PI));
-        ball.y = lerp(passFrom.y, passTo.y, ease) * (1 - bounce) + bounce * 0.22 + Math.sin(t * Math.PI) * 0.55;
+        ball.y = BALL_RADIUS + (lerp(passFrom.y, passTo.y, t) - BALL_RADIUS) * Math.abs(Math.cos(t * Math.PI));
       } else {
-        ball.y = lerp(passFrom.y, passTo.y, ease) + Math.sin(t * Math.PI) * 0.42;
+        ball.y = lerp(passFrom.y, passTo.y, t) + Math.sin(t * Math.PI) * 0.12;
       }
-      ball.spin += dt * 8;
       if (t >= 1) finishPass();
     } else if (mode === 'shot' || mode === 'loose') {
-      collideWorld(dt);
+      stepPhysics(dt);
       if (mode === 'shot') {
         shotAge += dt;
-        if (shotAge > 0.18 && (ball.y < 1.4 || shotAge > 2.4)) mode = 'loose';
+        const nearRim =
+          Math.abs(ball.y - HOOP_Y) < 0.16 &&
+          dist2(ball.x, ball.z, HOOP_X, HOOP_Z) < RIM_RADIUS + 0.08 &&
+          Math.hypot(ball.vx, ball.vy, ball.vz) < 1.1;
+        rimStall = nearRim ? rimStall + dt : 0;
+        if (rimStall > 1.5) {
+          ball.vy -= 1.4;
+          ball.vx += (Math.random() - 0.5) * 0.4;
+          rimStall = 0;
+        }
+        if (floorBounced || scoredThisShot) {
+          mode = 'loose';
+          looseTimer = 0;
+        }
       }
       if (mode === 'loose') {
         looseTimer += dt;
@@ -639,22 +799,24 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
     for (const p of offense) {
       p.x = damp(p.x, p.homeX, 2.2, dt);
       p.z = damp(p.z, p.homeZ, 2.2, dt);
-      if (p !== offense[handler]) faceHoop(p);
-      setPlayerPose(p, dt, time, p === offense[handler] && mode === 'hold');
+      if (p !== offense[handler] || mode !== 'hold') faceHoop(p);
+      setPlayerPose(p, dt, time, p === offense[handler] && (mode === 'hold' || mode === 'gather'));
     }
     for (const d of defense) setPlayerPose(d, dt, time, false);
 
     ballMesh.position.set(ball.x, ball.y, ball.z);
-    ballMesh.rotation.x += ball.spin * dt * 0.35;
-    ballMesh.rotation.z += ball.spin * dt * 0.12;
+    SPIN_AXIS.set(-shotDirZ, 0, shotDirX);
+    if (SPIN_AXIS.lengthSq() > 1e-6) {
+      SPIN_AXIS.normalize();
+      ballMesh.rotateOnWorldAxis(SPIN_AXIS, 15 * dt);
+    }
     ballShadow.position.set(ball.x, 0.014, ball.z);
     const shadowScale = clamp(1.15 - ball.y * 0.12, 0.45, 1.15);
     ballShadow.scale.setScalar(shadowScale);
-    ballShadowMat.opacity = clamp(0.22 - ball.y * 0.03, 0.06, 0.22);
+    ballShadowMat.opacity = clamp(1.05 - ball.y * 0.12, 0.28, 1);
 
-    netRipple = Math.max(0, netRipple - dt * 1.35);
-    rippleNet(court.net, court.netBase, netRipple, time);
-    updateAimPreview();
+    netRipple *= Math.exp(-dt * 3.2);
+    court.netSettled = rippleNet(court.net, court.netBase, netRipple, time, court.netSettled);
     updateCamera(dt);
     renderer.render(scene, camera);
   }
@@ -665,29 +827,29 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
   canvas.addEventListener('pointerdown', onPointerDown);
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', onPointerUp);
-  canvas.addEventListener('pointercancel', onPointerUp);
-  window.addEventListener('resize', resize);
+  canvas.addEventListener('pointercancel', onPointerCancel);
   document.addEventListener('visibilitychange', onVisibility);
   const ro = new ResizeObserver(resize);
   ro.observe(canvas);
-  raf = requestAnimationFrame(frame);
+  startLoop();
 
   return function dispose() {
     if (disposed) return;
     disposed = true;
-    cancelAnimationFrame(raf);
+    stopLoop();
+    hintTimer = 0;
     ro.disconnect();
     canvas.removeEventListener('pointerdown', onPointerDown);
     canvas.removeEventListener('pointermove', onPointerMove);
     canvas.removeEventListener('pointerup', onPointerUp);
-    canvas.removeEventListener('pointercancel', onPointerUp);
-    window.removeEventListener('resize', resize);
+    canvas.removeEventListener('pointercancel', onPointerCancel);
     document.removeEventListener('visibilitychange', onVisibility);
 
-    const playerRes = playerResources();
-    for (const g of [...court.geometries, ballGeo, ballShadowGeo, aimGeo, ...playerRes.geometries]) g.dispose();
-    for (const m of [...court.materials, ballMat, ballShadowMat, aimMat, ...playerRes.materials]) m.dispose();
-    for (const t of [...court.textures, ballMap]) t.dispose();
+    for (const g of [...court.geometries, ballGeo, ballShadowGeo]) g.dispose();
+    for (const m of [...court.materials, ballMat, ballShadowMat]) m.dispose();
+    for (const t of [...court.textures, ballMap, ballShadowMap]) t.dispose();
+    disposePlayerResources(playerRes, ringMats);
+    sun.dispose();
     renderer.dispose();
     renderer.forceContextLoss();
   };

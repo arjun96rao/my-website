@@ -8,14 +8,9 @@ import { site } from '../../site';
   showBackNav={true}
 >
   <article class="court-page">
-    <p class="meta">School ball</p>
     <h1>The open look is a team play.</h1>
     <p>
-      Competitive school and intraschool games were about spacing, rhythm, and reading the defender in front of you.
-      The good shot usually came from moving the ball until the help defense slid, then trusting the teammate on the weak side.
-    </p>
-    <p class="lede">
-      Tap a teammate to pass. Flick up to shoot. Swing the ball and the floor opens.
+      I played competitive school and intraschool basketball, and the lesson that stuck was spacing. Move the ball until the help defense slides, then trust the teammate on the weak side.
     </p>
 
     <div class="court-wrap">
@@ -28,36 +23,22 @@ import { site } from '../../site';
   </article>
 </Layout>
 
-<style is:global>
-  html,
-  body {
+<style>
+  .court-page {
     overflow-x: clip;
   }
 
-  .bar,
-  main {
-    width: min(100% - 1.5rem, 52rem);
-  }
-
-  main {
-    padding-block: 1.75rem 4.5rem;
-  }
-</style>
-
-<style>
   .court-page h1,
   .court-page p {
     max-width: min(40rem, 100%);
   }
 
-  .lede {
-    color: var(--quiet);
-  }
-
   .court-wrap {
-    width: 100%;
-    max-width: 100%;
+    --wide: min(100vw - 1.5rem, 56rem);
+    width: var(--wide);
+    max-width: var(--wide);
     margin-top: 1.4rem;
+    margin-left: calc(50% - var(--wide) / 2);
     background: var(--paper);
     overflow: hidden;
   }
@@ -66,14 +47,17 @@ import { site } from '../../site';
     display: block;
     width: 100%;
     max-width: 100%;
-    height: min(68vh, 620px);
+    height: min(68svh, 620px);
     touch-action: none;
-    cursor: grab;
+    cursor: pointer;
     outline: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
   }
 
   #court:active {
-    cursor: grabbing;
+    cursor: default;
   }
 
   #court:focus-visible {
@@ -95,7 +79,7 @@ import { site } from '../../site';
 
   @media (max-width: 430px) {
     #court {
-      height: min(58vh, 500px);
+      height: min(58svh, 500px);
     }
   }
 </style>
@@ -105,8 +89,20 @@ import { site } from '../../site';
 
   const canvas = document.getElementById('court');
   const whisper = document.getElementById('whisper');
-  if (canvas instanceof HTMLCanvasElement) {
-    const dispose = mountBasketball(canvas, whisper);
-    window.addEventListener('pagehide', dispose, { once: true });
+  let dispose: (() => void) | null = null;
+
+  function mount() {
+    if (!(canvas instanceof HTMLCanvasElement)) return;
+    dispose?.();
+    dispose = mountBasketball(canvas, whisper);
   }
+
+  mount();
+  window.addEventListener('pagehide', () => {
+    dispose?.();
+    dispose = null;
+  });
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) mount();
+  });
 </script>
