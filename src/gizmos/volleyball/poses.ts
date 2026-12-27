@@ -1,4 +1,4 @@
-import type { PlayerState, SimState, Vec2 } from './types';
+import { WORLD, type PlayerState, type SimState, type Vec2 } from './types';
 
 export const ANATOMY = {
   L_THIGH: 0.45,
@@ -10,509 +10,264 @@ export const ANATOMY = {
   L_FOREARM: 0.33,
 } as const;
 
-// Pose targets in player-local space: +x = facing direction, +y = up from player (x, y)
 export interface PoseTargets {
-  hipX: number;
-  hipY: number;
-  torsoLean: number; // radians; + leans forward toward facing
-  headTilt: number; // radians relative to vertical; + looks up
-  footFX: number;
-  footFY: number;
-  footBX: number;
-  footBY: number;
-  handFX: number;
-  handFY: number;
-  handBX: number;
-  handBY: number;
-  elbowBendF: 1 | -1;
-  elbowBendB: 1 | -1;
+  hipX: number; hipY: number; torsoLean: number; headTilt: number;
+  footFX: number; footFY: number; footBX: number; footBY: number;
+  handFX: number; handFY: number; handBX: number; handBY: number;
+  elbowBendF: 1 | -1; elbowBendB: 1 | -1;
 }
 
 export interface SolvedSkeleton {
-  hip: Vec2;
-  shoulder: Vec2;
-  head: Vec2;
-  kneeF: Vec2;
-  footF: Vec2;
-  kneeB: Vec2;
-  footB: Vec2;
-  elbowF: Vec2;
-  handF: Vec2;
-  elbowB: Vec2;
-  handB: Vec2;
-  torsoLean: number;
-  headTilt: number;
+  hip: Vec2; shoulder: Vec2; head: Vec2;
+  kneeF: Vec2; footF: Vec2; kneeB: Vec2; footB: Vec2;
+  elbowF: Vec2; handF: Vec2; elbowB: Vec2; handB: Vec2;
+  torsoLean: number; headTilt: number;
 }
 
-function clamp(v: number, lo: number, hi: number): number {
-  return v < lo ? lo : v > hi ? hi : v;
+const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
+const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+
+function timeToDescentY(y0: number, vy: number, targetY: number): number {
+  const g = WORLD.BALL_GRAVITY;
+  if (y0 <= targetY && vy <= 0) return 0;
+  const disc = vy * vy - 2 * g * (targetY - y0);
+  if (disc < 0) return Infinity;
+  const t = (vy + Math.sqrt(disc)) / g;
+  return t >= 0 ? t : Infinity;
 }
 
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
-
-// Analytical 2-bone IK solver in 2D (world or local space).
-// bendDir = +1 bends joint to the left of (root -> target), -1 to the right.
-export function solveTwoBone(
-  root: Vec2,
-  target: Vec2,
-  l1: number,
-  l2: number,
-  bendDir: 1 | -1,
-): { mid: Vec2; end: Vec2 } {
-  const dx = target.x - root.x;
-  const dy = target.y - root.y;
-  const rawDist = Math.hypot(dx, dy);
-  const maxReach = l1 + l2 - 0.004;
-  const minReach = Math.abs(l1 - l2) + 0.02;
-  const d = clamp(rawDist, minReach, maxReach);
-
-  const ux = rawDist > 1e-5 ? dx / rawDist : 0;
-  const uy = rawDist > 1e-5 ? dy / rawDist : -1;
-
-  const end: Vec2 =
-    rawDist > maxReach
-      ? { x: root.x + ux * maxReach, y: root.y + uy * maxReach }
-      : { x: target.x, y: target.y };
-
+function solveTwoBoneInto(
+  rx: number, ry: number, tx: number, ty: number, l1: number, l2: number, bend: 1 | -1,
+  wx: number, wy: number, f: 1 | -1, outMid: Vec2, outEnd: Vec2,
+): void {
+  const dx = tx - rx, dy = ty - ry, raw = Math.hypot(dx, dy);
+  const maxR = l1 + l2 - 0.004;
+  const d = clamp(raw, Math.abs(l1 - l2) + 0.02, maxR);
+  const ux = raw > 1e-5 ? dx / raw : 0, uy = raw > 1e-5 ? dy / raw : -1;
+  const ex = raw > maxR ? rx + ux * maxR : tx;
+  const ey = raw > maxR ? ry + uy * maxR : ty;
   const cosA = clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1);
   const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
-
-  // Perpendicular unit vector (-uy, ux)
-  const px = -uy * bendDir;
-  const py = ux * bendDir;
-
-  const mid: Vec2 = {
-    x: root.x + (ux * cosA + px * sinA) * l1,
-    y: root.y + (uy * cosA + py * sinA) * l1,
-  };
-
-  return { mid, end };
+  outMid.x = wx + (rx + (ux * cosA - uy * bend * sinA) * l1) * f;
+  outMid.y = wy + ry + (uy * cosA + ux * bend * sinA) * l1;
+  outEnd.x = wx + ex * f;
+  outEnd.y = wy + ey;
 }
 
 export function createInitialPose(): PoseTargets {
   return {
-    hipX: -0.04,
-    hipY: 0.79,
-    torsoLean: 0.24,
-    headTilt: 0.15,
-    footFX: 0.24,
-    footFY: 0,
-    footBX: -0.26,
-    footBY: 0,
-    handFX: 0.36,
-    handFY: 0.98,
-    handBX: 0.26,
-    handBY: 0.94,
-    elbowBendF: -1,
-    elbowBendB: -1,
+    hipX: -0.04, hipY: 0.79, torsoLean: 0.24, headTilt: 0.15,
+    footFX: 0.24, footFY: 0, footBX: -0.26, footBY: 0,
+    handFX: 0.36, handFY: 0.98, handBX: 0.26, handBY: 0.94,
+    elbowBendF: -1, elbowBendB: -1,
   };
 }
 
-export function computeTargetPose(p: PlayerState, state: SimState): PoseTargets {
+export function createSkeleton(): SolvedSkeleton {
+  const p = (): Vec2 => ({ x: 0, y: 0 });
+  return {
+    hip: p(), shoulder: p(), head: p(), kneeF: p(), footF: p(),
+    kneeB: p(), footB: p(), elbowF: p(), handF: p(), elbowB: p(), handB: p(),
+    torsoLean: 0, headTilt: 0,
+  };
+}
+
+function setPose(
+  out: PoseTargets, hipX: number, hipY: number, torsoLean: number, headTilt: number,
+  footFX: number, footFY: number, footBX: number, footBY: number,
+  handFX: number, handFY: number, handBX: number, handBY: number,
+): void {
+  out.hipX = hipX; out.hipY = hipY; out.torsoLean = torsoLean; out.headTilt = headTilt;
+  out.footFX = footFX; out.footFY = footFY; out.footBX = footBX; out.footBY = footBY;
+  out.handFX = handFX; out.handFY = handFY; out.handBX = handBX; out.handBY = handBY;
+  out.elbowBendF = -1; out.elbowBendB = -1;
+}
+
+function applyDigPose(out: PoseTargets, lx: number, ly: number, headTilt: number): void {
+  // Keep torso behind the ball so the forearm platform extends cleanly forward under the ball
+  const hipX = clamp(lx - 0.58, -0.38, -0.12);
+  const hipY = clamp(ly - 0.26, 0.54, 0.74);
+  const lean = clamp(0.36 - (ly - 0.55) * 0.2, 0.18, 0.4);
+  setPose(out, hipX, hipY, lean, headTilt, 0.24, 0, -0.32, 0, lx, ly, lx - 0.05, ly - 0.02);
+}
+
+function aimGroundedContact(p: PlayerState, state: SimState, headTilt: number, out: PoseTargets): boolean {
+  if (state.phase !== 'play' || !p.grounded || p.touchCooldown > 0 || state.lastTouchPlayerId === p.id) return false;
+  const ball = state.ball;
+  const isLeft = p.side === 'left';
+  if ((isLeft && ball.x > 0.35) || (!isLeft && ball.x < -0.35)) return false;
+
+  const sideTouches = state.activeSide === p.side ? state.sideTouches : 0;
+  if (sideTouches >= 3) return false;
+  const nextTouch = sideTouches + 1;
+
+  const partner = state.players[p.id === 'player' ? 1 : p.id === 'teammate' ? 0 : p.id === 'oppA' ? 3 : 2];
+  if (state.lastTouchPlayerId !== partner.id && Math.abs(ball.x - partner.x) + 0.25 < Math.abs(ball.x - p.x)) return false;
+
+  const f = p.facing;
+  const targetBallY = ball.y - WORLD.BALL_RADIUS;
+
+  if (nextTouch === 2 && ball.y >= 1.68 && ball.vy <= 3.0) {
+    const tSet = timeToDescentY(ball.y, ball.vy, 1.98);
+    if (tSet <= 0.14 && Math.abs(ball.x + ball.vx * tSet - p.x) < 0.72) {
+      const lx = clamp((ball.x - p.x) * f, -0.22, 0.5);
+      const ly = clamp(targetBallY, 1.52, 1.98);
+      setPose(out, 0, 0.88, clamp(lx * 0.35, -0.15, 0.2), Math.max(headTilt, 0.52), 0.18, 0, -0.2, 0, lx, ly, lx - 0.06, ly + 0.02);
+      return true;
+    }
+  }
+
+  if (ball.vy < 1.8) {
+    const tDig = timeToDescentY(ball.y, ball.vy, 1.18);
+    if (tDig <= 0.15 && Math.abs(ball.x + ball.vx * tDig - p.x) < 0.78) {
+      const lx = clamp((ball.x - p.x) * f, 0.05, 0.62);
+      const ly = clamp(targetBallY, 0.55, 1.25);
+      applyDigPose(out, lx, ly, clamp(headTilt, 0.15, 0.5));
+      return true;
+    }
+  }
+  return false;
+}
+
+export function computeTargetPose(p: PlayerState, state: SimState, out: PoseTargets): void {
   const f = p.facing;
   const breath = Math.sin(state.time * 2.8 + (p.side === 'left' ? 0 : 1.7)) * 0.015;
-
-  // Compute natural look-at-ball/partner tilt
   const lookDx = (p.aiLookTarget.x - p.x) * f;
-  const lookDy = p.aiLookTarget.y - (p.y + 1.55);
-  const headTilt = clamp(Math.atan2(lookDy, Math.max(0.45, Math.abs(lookDx) + 0.35)), -0.45, 0.72);
+  const headTilt = clamp(Math.atan2(p.aiLookTarget.y - (p.y + 1.55), Math.max(0.45, Math.abs(lookDx) + 0.35)), -0.45, 0.72);
+  const u = clamp(1 - p.actionTimer / Math.max(p.actionDuration, 0.01), 0, 1);
 
-  const dur = Math.max(p.actionDuration, 0.01);
-  const u = clamp(1 - p.actionTimer / dur, 0, 1);
-
-  // 1. DIVE (full-extension sprawling pancake dig!)
   if (p.action === 'dive') {
-    const dirLocal: 1 | -1 = p.diveDir * f >= 0 ? 1 : -1;
+    const d: 1 | -1 = p.diveDir * f >= 0 ? 1 : -1;
     if (u < 0.62) {
-      const k = Math.sin(clamp(u / 0.32, 0, 1) * Math.PI * 0.5);
-      return {
-        hipX: -0.06 * dirLocal,
-        hipY: lerp(0.68, 0.34, k),
-        torsoLean: dirLocal * lerp(0.45, 1.2, k),
-        headTilt: 0.38,
-        footFX: -dirLocal * lerp(0.24, 0.78, k),
-        footFY: lerp(0, 0.16, k),
-        footBX: -dirLocal * lerp(0.32, 0.92, k),
-        footBY: lerp(0, 0.34, k),
-        handFX: dirLocal * lerp(0.44, 1.12, k),
-        handFY: lerp(0.85, 0.54, k),
-        handBX: dirLocal * lerp(0.38, 1.04, k),
-        handBY: lerp(0.82, 0.5, k),
-        elbowBendF: -1,
-        elbowBendB: -1,
-      };
+      const k = Math.sin(clamp(u / 0.3, 0, 1) * Math.PI * 0.5);
+      let hfx = d * lerp(0.44, 1.12, k), hfy = lerp(0.82, 0.54, k);
+      if (state.phase === 'play' && state.lastTouchPlayerId !== p.id && Math.abs(state.ball.x - p.x) < 1.35) {
+        hfx = clamp((state.ball.x - p.x) * f, 0.45, 1.18);
+        hfy = clamp(state.ball.y - WORLD.BALL_RADIUS, 0.35, 0.92);
+      }
+      setPose(out, -0.06 * d, lerp(0.68, 0.34, k), d * lerp(0.45, 1.2, k), 0.38,
+        -d * lerp(0.24, 0.78, k), lerp(0, 0.16, k), -d * lerp(0.32, 0.92, k), lerp(0, 0.34, k),
+        hfx, hfy, hfx - 0.08 * d, hfy - 0.04);
+      return;
     }
-    // Push-up recovery
     const rec = clamp((u - 0.62) / 0.38, 0, 1);
-    return {
-      hipX: -0.05 * dirLocal,
-      hipY: lerp(0.32, 0.74, rec),
-      torsoLean: dirLocal * lerp(1.05, 0.32, rec),
-      headTilt: 0.2,
-      footFX: lerp(-0.35 * dirLocal, 0.22, rec),
-      footFY: 0,
-      footBX: lerp(-0.62 * dirLocal, -0.26, rec),
-      footBY: lerp(0.14, 0, rec),
-      handFX: lerp(0.55 * dirLocal, 0.36, rec),
-      handFY: lerp(0.06, 0.95, rec),
-      handBX: lerp(0.38 * dirLocal, 0.26, rec),
-      handBY: lerp(0.12, 0.92, rec),
-      elbowBendF: -1,
-      elbowBendB: -1,
-    };
+    setPose(out, -0.05 * d, lerp(0.32, 0.74, rec), d * lerp(1.05, 0.32, rec), 0.2,
+      lerp(-0.35 * d, 0.22, rec), 0, lerp(-0.62 * d, -0.26, rec), lerp(0.14, 0, rec),
+      lerp(0.55 * d, 0.36, rec), lerp(0.06, 0.95, rec), lerp(0.38 * d, 0.26, rec), lerp(0.12, 0.92, rec));
+    return;
   }
 
-  // 2. SPIKE (contact happens at u = 0! Whip explosively from high contact through follow-through!)
   if (p.action === 'spike') {
     const snap = 1 - Math.pow(1 - clamp(u / 0.62, 0, 1), 2.4);
-    // Hitting hand starts fully extended HIGH over the ball at contact (angle +0.92 rad),
-    // then drives cleanly forward and down through follow-through (-0.52 rad)
     const lean = lerp(-0.12, 0.34, snap);
-    const shX = lerp(-0.02, 0.04, snap) + Math.sin(lean) * ANATOMY.L_TORSO;
+    const hipX = lerp(-0.02, 0.04, snap);
+    const shX = hipX + Math.sin(lean) * ANATOMY.L_TORSO;
     const shY = 0.87 + Math.cos(lean) * ANATOMY.L_TORSO;
-    const handAngle = lerp(0.95, -0.52, snap);
+    const ang = lerp(0.95, -0.52, snap);
     const reach = lerp(0.64, 0.56, snap);
-    return {
-      hipX: lerp(-0.02, 0.04, snap),
-      hipY: 0.87,
-      torsoLean: lean,
-      headTilt: lerp(0.42, -0.1, snap),
-      footFX: lerp(-0.1, 0.28, snap),
-      footFY: lerp(0.12, 0.16, snap),
-      footBX: lerp(-0.28, -0.06, snap),
-      footBY: lerp(0.24, 0.1, snap),
-      handFX: shX + Math.cos(handAngle) * reach,
-      handFY: shY + Math.sin(handAngle) * reach,
-      handBX: lerp(0.32, -0.04, snap),
-      handBY: lerp(1.88, 1.14, snap),
-      elbowBendF: -1,
-      elbowBendB: -1,
-    };
+    setPose(out, hipX, 0.87, lean, lerp(0.42, -0.1, snap),
+      lerp(-0.1, 0.28, snap), lerp(0.12, 0.16, snap), lerp(-0.28, -0.06, snap), lerp(0.24, 0.1, snap),
+      shX + Math.cos(ang) * reach, shY + Math.sin(ang) * reach, lerp(0.32, -0.04, snap), lerp(1.88, 1.14, snap));
+    return;
   }
 
-  // 3. JUMP (airborne bow-and-arrow or descending prep)
   if (!p.grounded || p.action === 'jump') {
-    const rising = p.vy > 0.6;
-    if (rising) {
-      const lift = clamp(p.vy / 6.4, 0, 1);
-      return {
-        hipX: -0.05,
-        hipY: 0.89,
-        torsoLean: -0.14 * lift,
-        headTilt: 0.48,
-        footFX: -0.14 * lift,
-        footFY: 0.12 * lift,
-        footBX: -0.34 * lift,
-        footBY: 0.24 * lift,
-        handFX: -0.32,
-        handFY: 1.72,
-        handBX: 0.34,
-        handBY: 1.98,
-        elbowBendF: -1,
-        elbowBendB: -1,
-      };
+    if (p.vy > 0.6) {
+      const lift = clamp(p.vy / 7.2, 0, 1);
+      setPose(out, -0.05, 0.89, -0.14 * lift, 0.48, -0.14 * lift, 0.12 * lift, -0.34 * lift, 0.24 * lift, -0.18, 2.02, 0.22, 2.1);
+      return;
     }
-    return {
-      hipX: 0.0,
-      hipY: 0.86,
-      torsoLean: 0.14,
-      headTilt: headTilt,
-      footFX: 0.16,
-      footFY: 0.03,
-      footBX: -0.18,
-      footBY: 0.05,
-      handFX: 0.24,
-      handFY: 1.24,
-      handBX: -0.18,
-      handBY: 1.18,
-      elbowBendF: -1,
-      elbowBendB: -1,
-    };
+    setPose(out, 0, 0.86, 0.14, headTilt, 0.16, 0.03, -0.18, 0.05, 0.24, 1.24, -0.18, 1.18);
+    return;
   }
 
-  // 4. DIG (Straight locked forearm pass platform!)
   if (p.action === 'dig') {
-    const extend = Math.sin(u * Math.PI);
-    const lean = 0.44 - extend * 0.12;
-    const hipY = 0.72 + extend * 0.11;
-    const shX = -0.04 + Math.sin(lean) * ANATOMY.L_TORSO;
-    const shY = hipY + Math.cos(lean) * ANATOMY.L_TORSO;
-    // Near-full 0.64m arm extension angled forward-downward -> crisp straight bump platform!
-    const platAng = -0.55 + extend * 0.42;
-    const reach = 0.645;
-    return {
-      hipX: -0.04,
-      hipY,
-      torsoLean: lean,
-      headTilt: 0.26 + extend * 0.22,
-      footFX: 0.28,
-      footFY: 0,
-      footBX: -0.26,
-      footBY: 0,
-      handFX: shX + Math.cos(platAng) * reach,
-      handFY: shY + Math.sin(platAng) * reach,
-      handBX: shX + Math.cos(platAng - 0.04) * (reach - 0.03),
-      handBY: shY + Math.sin(platAng - 0.04) * (reach - 0.03),
-      elbowBendF: -1,
-      elbowBendB: -1,
-    };
+    const follow = Math.sin(u * Math.PI);
+    const lx = clamp((p.contactX - p.x) * f, 0.05, 0.62);
+    const ly = clamp(p.contactY + follow * 0.2, 0.55, 1.32);
+    applyDigPose(out, lx, ly, 0.26 + follow * 0.22);
+    return;
   }
 
-  // 5. SET (Overhead cupped-hands loft with natural forward/outward elbows!)
   if (p.action === 'set') {
     const push = Math.sin(clamp(u * 1.15, 0, 1) * Math.PI);
-    const lean = 0.04 - push * 0.06;
-    const hipY = 0.81 + push * 0.1;
-    const shX = Math.sin(lean) * ANATOMY.L_TORSO;
-    const shY = hipY + Math.cos(lean) * ANATOMY.L_TORSO;
-    return {
-      hipX: 0.0,
-      hipY,
-      torsoLean: lean,
-      headTilt: 0.58,
-      footFX: 0.18,
-      footFY: push * 0.025,
-      footBX: -0.2,
-      footBY: push * 0.02,
-      handFX: shX + 0.24 + push * 0.08,
-      handFY: shY + 0.36 + push * 0.24,
-      handBX: shX + 0.16 + push * 0.07,
-      handBY: shY + 0.38 + push * 0.24,
-      elbowBendF: -1,
-      elbowBendB: -1,
-    };
+    const lx = clamp((p.contactX - p.x) * f, -0.18, 0.48);
+    const ly = Math.min(2.04, clamp(p.contactY, 1.52, 1.98) + push * 0.14);
+    setPose(out, 0, 0.84 + push * 0.08, clamp(lx * 0.25 - push * 0.06, -0.14, 0.16), 0.58,
+      0.18, push * 0.025, -0.2, push * 0.02, lx, ly, lx - 0.06, ly + 0.02);
+    return;
   }
 
-  // 6. LAND (Soft athletic shock absorption)
+  if (aimGroundedContact(p, state, headTilt, out)) return;
+
   if (p.action === 'land') {
-    const cushion = Math.sin((1 - u) * Math.PI * 0.5);
-    return {
-      hipX: -0.05,
-      hipY: lerp(0.8, 0.66, cushion),
-      torsoLean: lerp(0.24, 0.38, cushion),
-      headTilt: headTilt,
-      footFX: 0.27,
-      footFY: 0,
-      footBX: -0.27,
-      footBY: 0,
-      handFX: 0.34,
-      handFY: lerp(0.98, 0.84, cushion),
-      handBX: -0.22,
-      handBY: lerp(0.94, 0.82, cushion),
-      elbowBendF: -1,
-      elbowBendB: -1,
-    };
+    const c = Math.sin((1 - u) * Math.PI * 0.5);
+    setPose(out, -0.05, lerp(0.8, 0.66, c), lerp(0.24, 0.38, c), headTilt,
+      0.27, 0, -0.27, 0, 0.34, lerp(0.98, 0.84, c), -0.22, lerp(0.94, 0.82, c));
+    return;
   }
 
-  // 7. STRIDE (Athletic running / backpedaling cycle)
+  // Raise set-ready hands only after Touch 1 when the pass is under 350 ms away
+  const awaitingSet =
+    p.intent === 'set' && state.phase === 'play' && state.activeSide === p.side && state.sideTouches === 1 && state.ball.y >= 1.75;
+  const raiseSetHands = awaitingSet && timeToDescentY(state.ball.y, state.ball.vy, 1.95) < 0.35;
+
   if (p.action === 'stride') {
-    const speedRatio = clamp(Math.abs(p.vx) / 4.8, 0.15, 1);
-    const forwardMove = p.vx * f >= 0;
-    const phase = p.stridePhase * (forwardMove ? 1 : -1);
-    const s1 = Math.sin(phase);
-    const c1 = Math.cos(phase);
-    const s2 = Math.sin(phase + Math.PI);
-    const c2 = Math.cos(phase + Math.PI);
-    const strideLen = 0.4 * speedRatio;
-    const liftH = 0.17 * speedRatio;
-
-    // If running into set position, keep hands slightly higher and ready!
-    const settingPrep = p.intent === 'set' && state.phase === 'play';
-
-    return {
-      hipX: forwardMove ? 0.03 * speedRatio : -0.04 * speedRatio,
-      hipY: 0.81 + Math.abs(c1) * 0.045 * speedRatio,
-      torsoLean: forwardMove ? 0.18 + 0.22 * speedRatio : 0.12,
-      headTilt,
-      footFX: s1 * strideLen,
-      footFY: Math.max(0, c1 * liftH),
-      footBX: s2 * strideLen,
-      footBY: Math.max(0, c2 * liftH),
-      handFX: settingPrep ? 0.26 : -s1 * 0.32 * speedRatio + 0.14,
-      handFY: settingPrep ? 1.46 : 1.06 + Math.abs(s1) * 0.14,
-      handBX: settingPrep ? 0.16 : -s2 * 0.32 * speedRatio + 0.06,
-      handBY: settingPrep ? 1.48 : 1.04 + Math.abs(s2) * 0.14,
-      elbowBendF: -1,
-      elbowBendB: -1,
-    };
+    const sr = clamp(Math.abs(p.vx) / 4.8, 0.15, 1);
+    const fwd = p.vx * f >= 0;
+    const ph = p.stridePhase * (fwd ? 1 : -1);
+    const s1 = Math.sin(ph), c1 = Math.cos(ph), s2 = Math.sin(ph + Math.PI), c2 = Math.cos(ph + Math.PI);
+    const setMode = p.intent === 'set' && state.phase === 'play';
+    const setH = raiseSetHands ? 1.62 : 1.25;
+    setPose(out, fwd ? 0.03 * sr : -0.04 * sr, 0.81 + Math.abs(c1) * 0.045 * sr, fwd ? 0.18 + 0.22 * sr : 0.12, headTilt,
+      s1 * 0.4 * sr, Math.max(0, c1 * 0.17 * sr), s2 * 0.4 * sr, Math.max(0, c2 * 0.17 * sr),
+      setMode ? 0.26 : -s1 * 0.32 * sr + 0.14, setMode ? setH : 1.06 + Math.abs(s1) * 0.14,
+      setMode ? 0.18 : -s2 * 0.32 * sr + 0.06, setMode ? setH + 0.02 : 1.04 + Math.abs(s2) * 0.14);
+    return;
   }
 
-  // 8. READY (balanced athletic stance with clear partner-intent cues!)
-  if (p.intent === 'set' && state.phase === 'play' && state.ball.y > 1.8) {
-    // Teammate / setter planted with raised cupped hands: clear "I've got the set!" signal
-    return {
-      hipX: -0.01,
-      hipY: 0.84 + breath,
-      torsoLean: 0.08,
-      headTilt: Math.max(headTilt, 0.45),
-      footFX: 0.19,
-      footFY: 0,
-      footBX: -0.2,
-      footBY: 0,
-      handFX: 0.28,
-      handFY: 1.64 + breath,
-      handBX: 0.2,
-      handBY: 1.66 + breath,
-      elbowBendF: -1,
-      elbowBendB: -1,
-    };
+  if (p.intent === 'set' && state.phase === 'play') {
+    const handY = (raiseSetHands ? 1.64 : 1.25) + breath;
+    setPose(out, -0.01, 0.84 + breath, raiseSetHands ? 0.08 : 0.16, raiseSetHands ? Math.max(headTilt, 0.45) : headTilt,
+      0.19, 0, -0.2, 0, 0.28, handY, 0.2, handY + 0.02);
+    return;
   }
 
   if (p.intent === 'receive' && state.phase === 'play') {
-    // Low athletic receive stance
-    return {
-      hipX: -0.04,
-      hipY: 0.76 + breath,
-      torsoLean: 0.32,
-      headTilt,
-      footFX: 0.25,
-      footFY: 0,
-      footBX: -0.25,
-      footBY: 0,
-      handFX: 0.5,
-      handFY: 0.92 + breath,
-      handBX: 0.44,
-      handBY: 0.9 + breath,
-      elbowBendF: -1,
-      elbowBendB: -1,
-    };
+    setPose(out, -0.04, 0.76 + breath, 0.32, headTilt, 0.25, 0, -0.25, 0, 0.5, 0.92 + breath, 0.44, 0.9 + breath);
+    return;
   }
 
-  return {
-    hipX: -0.02,
-    hipY: 0.835 + breath,
-    torsoLean: 0.2,
-    headTilt,
-    footFX: 0.2,
-    footFY: 0,
-    footBX: -0.22,
-    footBY: 0,
-    handFX: 0.36,
-    handFY: 1.02 + breath,
-    handBX: 0.26,
-    handBY: 0.99 + breath,
-    elbowBendF: -1,
-    elbowBendB: -1,
-  };
+  setPose(out, -0.02, 0.835 + breath, 0.2, headTilt, 0.2, 0, -0.22, 0, 0.36, 1.02 + breath, 0.26, 0.99 + breath);
 }
 
-export function blendPose(
-  curr: PoseTargets,
-  target: PoseTargets,
-  action: PlayerState['action'],
-  dt: number,
-): void {
-  const rate =
-    action === 'spike' || action === 'dig' || action === 'dive'
-      ? 24
-      : action === 'set' || action === 'jump'
-        ? 19
-        : 15;
+export function blendPose(curr: PoseTargets, target: PoseTargets, action: PlayerState['action'], dt: number): void {
+  const rate = action === 'spike' || action === 'dig' || action === 'dive' ? 30 : action === 'set' || action === 'jump' ? 22 : 16;
   const t = 1 - Math.exp(-rate * dt);
-
-  curr.hipX = lerp(curr.hipX, target.hipX, t);
-  curr.hipY = lerp(curr.hipY, target.hipY, t);
-  curr.torsoLean = lerp(curr.torsoLean, target.torsoLean, t);
-  curr.headTilt = lerp(curr.headTilt, target.headTilt, t);
-  curr.footFX = lerp(curr.footFX, target.footFX, t);
-  curr.footFY = lerp(curr.footFY, target.footFY, t);
-  curr.footBX = lerp(curr.footBX, target.footBX, t);
-  curr.footBY = lerp(curr.footBY, target.footBY, t);
-  curr.handFX = lerp(curr.handFX, target.handFX, t);
-  curr.handFY = lerp(curr.handFY, target.handFY, t);
-  curr.handBX = lerp(curr.handBX, target.handBX, t);
-  curr.handBY = lerp(curr.handBY, target.handBY, t);
-  curr.elbowBendF = target.elbowBendF;
-  curr.elbowBendB = target.elbowBendB;
+  curr.hipX = lerp(curr.hipX, target.hipX, t); curr.hipY = lerp(curr.hipY, target.hipY, t);
+  curr.torsoLean = lerp(curr.torsoLean, target.torsoLean, t); curr.headTilt = lerp(curr.headTilt, target.headTilt, t);
+  curr.footFX = lerp(curr.footFX, target.footFX, t); curr.footFY = lerp(curr.footFY, target.footFY, t);
+  curr.footBX = lerp(curr.footBX, target.footBX, t); curr.footBY = lerp(curr.footBY, target.footBY, t);
+  curr.handFX = lerp(curr.handFX, target.handFX, t); curr.handFY = lerp(curr.handFY, target.handFY, t);
+  curr.handBX = lerp(curr.handBX, target.handBX, t); curr.handBY = lerp(curr.handBY, target.handBY, t);
+  curr.elbowBendF = target.elbowBendF; curr.elbowBendB = target.elbowBendB;
 }
 
-export function solveSkeleton(
-  worldX: number,
-  worldY: number,
-  facing: 1 | -1,
-  pose: PoseTargets,
-): SolvedSkeleton {
-  const f = facing;
-  const toWorld = (lx: number, ly: number): Vec2 => ({
-    x: worldX + lx * f,
-    y: worldY + ly,
-  });
+export function solveSkeleton(wx: number, wy: number, f: 1 | -1, pose: PoseTargets, out: SolvedSkeleton): void {
+  out.hip.x = wx + pose.hipX * f;
+  out.hip.y = wy + pose.hipY;
+  const shLX = pose.hipX + Math.sin(pose.torsoLean) * ANATOMY.L_TORSO;
+  const shLY = pose.hipY + Math.cos(pose.torsoLean) * ANATOMY.L_TORSO;
+  out.shoulder.x = wx + shLX * f;
+  out.shoulder.y = wy + shLY;
+  const headAng = pose.torsoLean * 0.55 - pose.headTilt * 0.32;
+  out.head.x = wx + (shLX + Math.sin(headAng) * ANATOMY.L_NECK) * f;
+  out.head.y = wy + shLY + Math.cos(headAng) * ANATOMY.L_NECK;
 
-  const hip = toWorld(pose.hipX, pose.hipY);
-  const shLocalX = pose.hipX + Math.sin(pose.torsoLean) * ANATOMY.L_TORSO;
-  const shLocalY = pose.hipY + Math.cos(pose.torsoLean) * ANATOMY.L_TORSO;
-  const shoulder = toWorld(shLocalX, shLocalY);
-
-  const headAngle = pose.torsoLean * 0.55 - pose.headTilt * 0.32;
-  const head = toWorld(
-    shLocalX + Math.sin(headAngle) * ANATOMY.L_NECK,
-    shLocalY + Math.cos(headAngle) * ANATOMY.L_NECK,
-  );
-
-  // Knees bend forward (+facing direction).
-  // In local coords (+x forward, +y up), vector hip -> foot points roughly down (0, -1).
-  // Left-perp of (0, -1) is (+1, 0) = forward! So bendDir = +1 in local space!
-  const solveLocal = (
-    rootL: Vec2,
-    targetL: Vec2,
-    l1: number,
-    l2: number,
-    bendLocal: 1 | -1,
-  ): { mid: Vec2; end: Vec2 } => {
-    const res = solveTwoBone(rootL, targetL, l1, l2, bendLocal);
-    return {
-      mid: toWorld(res.mid.x, res.mid.y),
-      end: toWorld(res.end.x, res.end.y),
-    };
-  };
-
-  const hipL: Vec2 = { x: pose.hipX, y: pose.hipY };
-  const shL: Vec2 = { x: shLocalX, y: shLocalY };
-
-  const legF = solveLocal(
-    hipL,
-    { x: pose.footFX, y: pose.footFY },
-    ANATOMY.L_THIGH,
-    ANATOMY.L_SHIN,
-    1,
-  );
-  const legB = solveLocal(
-    hipL,
-    { x: pose.footBX, y: pose.footBY },
-    ANATOMY.L_THIGH,
-    ANATOMY.L_SHIN,
-    1,
-  );
-  const armF = solveLocal(
-    shL,
-    { x: pose.handFX, y: pose.handFY },
-    ANATOMY.L_UPPER_ARM,
-    ANATOMY.L_FOREARM,
-    pose.elbowBendF,
-  );
-  const armB = solveLocal(
-    shL,
-    { x: pose.handBX, y: pose.handBY },
-    ANATOMY.L_UPPER_ARM,
-    ANATOMY.L_FOREARM,
-    pose.elbowBendB,
-  );
-
-  return {
-    hip,
-    shoulder,
-    head,
-    kneeF: legF.mid,
-    footF: legF.end,
-    kneeB: legB.mid,
-    footB: legB.end,
-    elbowF: armF.mid,
-    handF: armF.end,
-    elbowB: armB.mid,
-    handB: armB.end,
-    torsoLean: pose.torsoLean,
-    headTilt: pose.headTilt,
-  };
+  solveTwoBoneInto(pose.hipX, pose.hipY, pose.footFX, pose.footFY, ANATOMY.L_THIGH, ANATOMY.L_SHIN, 1, wx, wy, f, out.kneeF, out.footF);
+  solveTwoBoneInto(pose.hipX, pose.hipY, pose.footBX, pose.footBY, ANATOMY.L_THIGH, ANATOMY.L_SHIN, 1, wx, wy, f, out.kneeB, out.footB);
+  solveTwoBoneInto(shLX, shLY, pose.handFX, pose.handFY, ANATOMY.L_UPPER_ARM, ANATOMY.L_FOREARM, pose.elbowBendF, wx, wy, f, out.elbowF, out.handF);
+  solveTwoBoneInto(shLX, shLY, pose.handBX, pose.handBY, ANATOMY.L_UPPER_ARM, ANATOMY.L_FOREARM, pose.elbowBendB, wx, wy, f, out.elbowB, out.handB);
+  out.torsoLean = pose.torsoLean;
+  out.headTilt = pose.headTilt;
 }
