@@ -22,7 +22,7 @@ import { site } from '../../site';
 
   <div class="intro">
     <h1>Brick by brick</h1>
-    <p class="meta"><span class="plain">Oldest chapter first.</span><span class="hint">Oldest chapter at the bottom. Turn it, or tap a brick.</span></p>
+    <p class="meta hint">Turn it, or tap a brick.</p>
   </div>
 
   <div class="bricks" id="bricks">
@@ -31,7 +31,7 @@ import { site } from '../../site';
     <ol>
       {chapters.map((c) => (
         <li class="chapter">
-          <button type="button" aria-expanded="false" aria-controls={c.id} aria-label={`${c.name}, ${c.when}`} hidden></button>
+          <button type="button" aria-expanded="false" aria-controls={c.id} aria-label={`${c.name}, ${c.when}`}></button>
           <div class="note" id={c.id}>
             <h2>{c.name}</h2>
             <p class="meta">{c.when}</p>
@@ -49,12 +49,7 @@ import { site } from '../../site';
 
   const page = document.documentElement.classList;
   if (page.contains('bricks-3d')) {
-    const root = document.getElementById('bricks')!;
-    const buttons = root.querySelectorAll('button');
-    buttons.forEach((b) => (b.hidden = false));
-    start(root, (error) => {
-      // Fall back to the plain list.
-      buttons.forEach((b) => (b.hidden = true));
+    start(document.getElementById('bricks')!, (error) => {
       page.remove('bricks-3d');
       console.warn(error);
     });
@@ -63,7 +58,7 @@ import { site } from '../../site';
 
 <style>
   /* Plain list: what everyone gets without WebGL or JavaScript. */
-  canvas, .leader, .hint { display: none; }
+  canvas, .leader, .hint, button { display: none; }
   ol { list-style: none; margin: 2.5rem 0 0; padding: 0; }
   .chapter + .chapter { margin-top: 2rem; }
   .note h2 { font-size: 1.0625rem; margin: 0; }
@@ -74,30 +69,27 @@ import { site } from '../../site';
   .intro p { margin: 0; }
 
   /* The sculpture. */
-  :global(.bricks-3d) .hint { display: inline; }
-  :global(.bricks-3d) .plain { display: none; }
+  :global(.bricks-3d) .hint, :global(.bricks-3d) button { display: block; }
   :global(.bricks-3d main) { width: 100%; padding-block: 1.5rem 2rem; }
-  :global(.bricks-3d) .intro { width: min(100% - 2.5rem, 40rem); margin-inline: auto; }
-  :global(.bricks-3d) .bricks {
-    position: relative;
-    max-width: 70rem;
-    margin-inline: auto;
-  }
+  :global(.bricks-3d) .intro { position: relative; z-index: 1; width: min(100% - 2.5rem, 40rem); margin-inline: auto; }
+  :global(.bricks-3d) .bricks { position: relative; max-width: 70rem; margin: -0.75rem auto 11.5rem; }
   :global(.bricks-3d) canvas {
     display: block;
     width: 100%;
     height: clamp(15rem, 100svh - 27.5rem, 30rem);
+    opacity: 0;
+    transition: opacity 0.2s;
     touch-action: none;
     cursor: grab;
     user-select: none;
     -webkit-user-select: none;
     -webkit-tap-highlight-color: transparent;
   }
+  :global(.bricks-3d) canvas:global(.drawn) { opacity: 1; }
   :global(.bricks-3d) canvas:global(.over) { cursor: pointer; }
   :global(.bricks-3d) canvas:global(.dragging) { cursor: grabbing; }
 
-  :global(.bricks-3d) ol { margin: 0; }
-  :global(.bricks-3d) .chapter { margin: 0; }
+  :global(.bricks-3d) ol, :global(.bricks-3d) .chapter { margin: 0; }
   button {
     position: absolute;
     top: 0;
@@ -106,9 +98,8 @@ import { site } from '../../site';
     border: 0;
     background: none;
     pointer-events: none;
-    outline-offset: 5px;
   }
-  button:focus-visible { outline: 2px solid var(--ink); border-radius: 2px; }
+  button:focus-visible { outline: 1.5px solid var(--ink); outline-offset: 3px; border-radius: 6px; }
 
   :global(.bricks-3d) .note {
     position: absolute;
@@ -124,11 +115,10 @@ import { site } from '../../site';
     opacity: 1;
     transition: opacity 0.3s 0.12s;
   }
-  :global(.bricks-3d) .bricks { margin-bottom: 11.5rem; }
 
   @media (min-width: 56rem) {
     :global(.bricks-3d) canvas { height: clamp(24rem, 100svh - 15.5rem, 46rem); }
-    :global(.bricks-3d) .bricks { margin-bottom: 0; }
+    :global(.bricks-3d) .bricks { margin-block: 0; }
     :global(.bricks-3d) .note {
       top: -0.8rem;
       left: min(50% + 17.5rem, 100% - 18.25rem);
@@ -153,6 +143,6 @@ import { site } from '../../site';
   }
 
   @media (prefers-reduced-motion: reduce) {
-    :global(.bricks-3d) .note, :global(.bricks-3d) .leader { transition: none !important; }
+    :global(.bricks-3d) :is(canvas, .note, .leader) { transition: none !important; }
   }
 </style>

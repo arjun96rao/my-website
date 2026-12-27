@@ -1,5 +1,3 @@
-// Interaction and motion for /explore/bricks/. Everything that moves is a spring or a decaying
-// spin, stepped by elapsed time, and the loop stops as soon as it all comes to rest.
 import { chapters } from '../copy/chapters';
 import { boxOf, createRenderer, type Renderer } from './renderer';
 
@@ -10,16 +8,20 @@ const REST_AZIMUTH = 0.62;
 const REST_TILT = 0.4;
 const FOV = 0.3;
 const BROAD = 108; // widest the sculpture gets as it turns, in mm
+const PASSES = 8; // frames blended into the resting picture
 
 type V3 = [number, number, number];
-interface Spring {
-  x: number;
-  v: number;
-  to: number;
-}
+type Spring = { x: number; v: number; to: number };
 
 const spring = (x: number): Spring => ({ x, v: 0, to: x });
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
+
+// Bricks are solid: they push what sits on them and click when they land.
+function land(s: Spring, floor: number, v: number) {
+  if (s.x >= floor) return;
+  s.x = floor;
+  if (s.v < v) s.v = v + (v - s.v) * 0.22;
+}
 
 function step(s: Spring, k: number, damping: number, dt: number) {
   s.v += ((s.to - s.x) * k - s.v * 2 * damping * Math.sqrt(k)) * dt;
@@ -40,7 +42,7 @@ export function start(root: HTMLElement, fail: (error: unknown) => void) {
   let renderer: Renderer | null = createRenderer(canvas, bricks);
   if (!renderer) return fail('WebGL2 is unavailable');
 
-  // rests[i]: bricks directly under i. rides[i]: everything that must rise when i does.
+  // below[i]: bricks somewhere under i. rides[i]: everything that must rise when i does.
   const overlaps = (a: number, b: number) =>
     bricks[a].x < bricks[b].x + bricks[b].w &&
     bricks[b].x < bricks[a].x + bricks[a].w &&
@@ -64,6 +66,7 @@ export function start(root: HTMLElement, fail: (error: unknown) => void) {
   const lift = bricks.map(() => spring(0));
   const wait = bricks.map(() => 0);
   const alpha = new Float32Array(count).fill(1);
+  const heights = new Float32Array(count);
   const slide = spring(0); // sculpture steps aside for the note
   const rise = spring(0); // camera follows the taller stack
   let azimuth = REST_AZIMUTH;
@@ -73,18 +76,17 @@ export function start(root: HTMLElement, fail: (error: unknown) => void) {
 
   let width = 0;
   let height = 0;
-  let scale = 1;
-  let room = 0;
-  let slow = 0;
-  let coarse = 1; // resolution while moving, lowered only if the device cannot keep up
+  let room = 0; // width left of the open note
+  let noteHeight = 0;
 
   let frame = 0;
   let last = 0;
+  let slow = 0; // consecutive slow frames while moving
+  let coarse = 1; // resolution while moving, lowered once if the device cannot keep up
+  let pass = 0; // 0 while anything moves, then counts up to PASSES
   let visible = true;
-  let viewProj = new Float32Array(16);
+  const viewProj = new Float32Array(16);
   let eye: V3 = [0, 0, 0];
-
-  // ---- state ----
 
   function retarget() {
     const nudged = hovered >= 0 ? hovered : focused;
@@ -119,10 +121,15 @@ export function start(root: HTMLElement, fail: (error: unknown) => void) {
       buttons[j].setAttribute('aria-expanded', String(i === j));
     });
     root.classList.toggle('chosen', i >= 0);
+    measure();
     retarget();
   }
 
-  // ---- motion ----
+  function measure() {
+    if (selected < 0 || !wide.matches) return;
+    room = notes[selected].offsetLeft - 24;
+    noteHeight = notes[selected].offsetHeight;
+  }
 
   function advance(dt: number) {
     const steps = Math.max(1, Math.ceil(dt / (1 / 240)));
@@ -134,21 +141,14 @@ export function start(root: HTMLElement, fail: (error: unknown) => void) {
           wait[i] -= h;
           continue;
         }
-        alpha[i] = Math.min(1, alpha[i] + h / 0.16);
+        alpha[i] = Math.min(1, alpha[i] + h / 0.08);
         // Upper bricks are on softer springs, so the stack opens and closes as a wave.
         step(s, 190 - bricks[i].y * 4.5, 0.62, h);
-        // Bricks are solid: they push what sits on them and click when they land.
-        for (const j of [-1, ...below[i]]) {
-          const floor = j < 0 ? 0 : lift[j].x;
-          const floorV = j < 0 ? 0 : lift[j].v;
-          if (s.x < floor) {
-            s.x = floor;
-            if (s.v < floorV) s.v = floorV + (floorV - s.v) * 0.22;
-          }
-        }
+        land(s, 0, 0);
+        for (const j of below[i]) land(s, lift[j].x, lift[j].v);
       }
       step(slide, 90, 0.86, h);
-      step(rise, 90, 0.9, h);
+      if (wait[count - 1] <= 0) step(rise, 90, 0.9, h);
       if (!dragging) {
         step(tilt, 120, 1, h);
         azimuth += spin * h;
@@ -163,8 +163,6 @@ export function start(root: HTMLElement, fail: (error: unknown) => void) {
     return lift.every((s) => still(s, 0.01)) && [slide, rise, tilt].every((s) => still(s, 0.001));
   }
 
-  // ---- camera ----
-
   function project(x: number, y: number, z: number) {
     const m = viewProj;
     const w = m[3] * x + m[7] * y + m[11] * z + m[15];
@@ -177,8 +175,6 @@ export function start(root: HTMLElement, fail: (error: unknown) => void) {
   function aim() {
     const aspect = width / height;
     // With a note open, the sculpture keeps to the space left of it.
-    const beside = selected >= 0 && wide.matches ? notes[selected].offsetLeft - 24 : room;
-    room = beside || width;
     const free = width + (room - width) * slide.x;
     const tall = 103 + rise.x * 25;
     const f = 1 / Math.tan(FOV / 2);
@@ -242,7 +238,9 @@ export function start(root: HTMLElement, fail: (error: unknown) => void) {
       let [near, far] = [0, Infinity];
       for (let k = 0; k < 3; k++) {
         const o = eye[k] - (k === 1 ? lift[i].x : 0);
-        const [a, b] = [(min[k] - o) / d[k], (max[k] + (k === 1 ? 1.2 : 0) - o) / d[k]];
+        // Thin plates get a taller target.
+        const pad = k === 1 ? Math.max(0, 3.5 - (max[1] - min[1]) / 2) : 0;
+        const [a, b] = [(min[k] - pad - o) / d[k], (max[k] + (k === 1 ? 1.2 : 0) + pad - o) / d[k]];
         near = Math.max(near, Math.min(a, b));
         far = Math.min(far, Math.max(a, b));
       }
@@ -251,31 +249,20 @@ export function start(root: HTMLElement, fail: (error: unknown) => void) {
     return hit;
   }
 
-  // ---- drawing ----
-
-  function resolution(target: number) {
-    if (Math.abs(target - scale) < 0.01 && canvas.width === Math.round(width * scale)) return;
-    scale = target;
-    canvas.width = Math.round(width * scale);
-    canvas.height = Math.round(height * scale);
-  }
-
   function render(moving: boolean) {
-    if (!renderer?.ready() || !width) return;
-    // Oversample standard displays a little; never go past 2x.
-    resolution(Math.min(2, (devicePixelRatio || 1) * 1.5) * (moving ? coarse : 1));
+    if (!width) return;
+    const scale = Math.min(2, devicePixelRatio) * (moving ? coarse : 1);
+    const [w, h] = [Math.round(width * scale), Math.round(height * scale)];
+    if (canvas.width !== w || canvas.height !== h) {
+      [canvas.width, canvas.height] = [w, h];
+      pass = 0;
+    }
+    if (!renderer?.ready()) return;
     aim();
-    renderer.draw({
-      moving,
-      width: canvas.width,
-      height: canvas.height,
-      viewProj,
-      eye,
-      azimuth,
-      lift: Float32Array.from(lift, (s) => s.x),
-      alpha,
-    });
-    annotate(moving);
+    lift.forEach((s, i) => (heights[i] = s.x));
+    renderer.draw({ pass, viewProj, eye, azimuth, lift: heights, alpha });
+    canvas.classList.add('drawn');
+    if (!pass) annotate(moving);
   }
 
   function annotate(moving: boolean) {
@@ -288,12 +275,11 @@ export function start(root: HTMLElement, fail: (error: unknown) => void) {
     });
     if (selected < 0 || !wide.matches) return;
     const r = outline(selected);
-    const note = notes[selected];
-    const y = clamp(r.y, 24, height - note.offsetHeight + 10);
-    note.style.transform = `translateY(${y.toFixed(1)}px)`;
+    const y = clamp(r.y, 24, height - noteHeight + 10);
+    notes[selected].style.transform = `translateY(${y.toFixed(1)}px)`;
     // A hairline from the brick to its note, like a callout on a drawing.
     const from = r.x + 8;
-    const [dx, dy] = [Math.max(0, note.offsetLeft - 14 - from), y - r.y];
+    const [dx, dy] = [Math.max(0, room + 10 - from), y - r.y];
     leader.style.transform = `translate(${from.toFixed(1)}px, ${r.y.toFixed(1)}px) rotate(${Math.atan2(dy, dx).toFixed(4)}rad)`;
     leader.style.width = `${Math.hypot(dx, dy).toFixed(1)}px`;
   }
@@ -301,27 +287,33 @@ export function start(root: HTMLElement, fail: (error: unknown) => void) {
   function tick(now: number) {
     frame = 0;
     try {
-      if (!renderer?.ready()) return wake();
+      if (!renderer?.ready()) return request();
     } catch (error) {
       sleep();
       renderer = null;
       return fail(error);
     }
-    const raw = last ? (now - last) / 1000 : 1 / 60;
+    const dt = last ? (now - last) / 1000 : 1 / 60;
     last = now;
-    advance(Math.min(raw, 1 / 20));
+    if (!pass) {
+      advance(Math.min(dt, 1 / 20));
+      slow = dt > 0.04 ? slow + 1 : 0;
+      if (slow > 3) coarse = 0.7;
+    }
     const done = resting();
-    if (done) settle();
-    // A few slow frames in a row: trade pixels for smoothness until things are still again.
-    slow = raw > 0.03 && raw < 0.5 ? slow + 1 : 0;
-    if (slow > 6 && coarse > 0.5) [coarse, slow] = [coarse - 0.2, 0];
+    if (done && !pass) settle();
     render(!done);
-    if (done) last = 0;
-    else wake();
+    if (done && ++pass === PASSES) last = 0;
+    else request();
+  }
+
+  function request() {
+    if (!frame && visible && !document.hidden && renderer) frame = requestAnimationFrame(tick);
   }
 
   function wake() {
-    if (!frame && visible && !document.hidden && renderer) frame = requestAnimationFrame(tick);
+    pass = 0;
+    request();
   }
 
   function sleep() {
@@ -330,7 +322,8 @@ export function start(root: HTMLElement, fail: (error: unknown) => void) {
     last = 0;
   }
 
-  // ---- input ----
+  const life = new AbortController();
+  const signal = life.signal;
 
   let pointer = -1;
   let downX = 0;
@@ -344,7 +337,7 @@ export function start(root: HTMLElement, fail: (error: unknown) => void) {
     [downX, downY] = [e.clientX, e.clientY];
     trail = [{ x: e.clientX, t: e.timeStamp }];
     spin = 0;
-  });
+  }, { signal });
 
   canvas.addEventListener('pointermove', (e) => {
     if (e.pointerId !== pointer) {
@@ -371,7 +364,7 @@ export function start(root: HTMLElement, fail: (error: unknown) => void) {
     trail.push({ x: e.clientX, t: e.timeStamp });
     trail = trail.filter((p) => e.timeStamp - p.t < 90);
     wake();
-  });
+  }, { signal });
 
   function lifted(e: PointerEvent) {
     if (e.pointerId !== pointer) return;
@@ -392,9 +385,9 @@ export function start(root: HTMLElement, fail: (error: unknown) => void) {
       select(hit === selected ? -1 : hit);
     }
   }
-  canvas.addEventListener('pointerup', lifted);
-  canvas.addEventListener('pointercancel', lifted);
-  canvas.addEventListener('pointerleave', () => hover(-1));
+  canvas.addEventListener('pointerup', lifted, { signal });
+  canvas.addEventListener('pointercancel', lifted, { signal });
+  canvas.addEventListener('pointerleave', () => hover(-1), { signal });
 
   function hover(i: number) {
     if (i === hovered) return;
@@ -404,15 +397,15 @@ export function start(root: HTMLElement, fail: (error: unknown) => void) {
   }
 
   buttons.forEach((button, i) => {
-    button.addEventListener('click', () => select(selected === i ? -1 : i));
+    button.addEventListener('click', () => select(selected === i ? -1 : i), { signal });
     button.addEventListener('focus', () => {
       focused = button.matches(':focus-visible') ? i : -1;
       retarget();
-    });
+    }, { signal });
     button.addEventListener('blur', () => {
       focused = -1;
       retarget();
-    });
+    }, { signal });
     button.addEventListener('keydown', (e) => {
       const climb = { ArrowUp: 1, ArrowDown: -1 }[e.key];
       const turn = { ArrowLeft: 1, ArrowRight: -1 }[e.key];
@@ -422,61 +415,66 @@ export function start(root: HTMLElement, fail: (error: unknown) => void) {
       else if (calm.matches) azimuth += turn! * 0.4;
       else spin = clamp(spin + turn! * 1.6, -6, 6);
       wake();
-    });
+    }, { signal });
   });
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || selected < 0) return;
     if (notes[selected].contains(document.activeElement)) buttons[selected].focus();
     select(-1);
-  });
+  }, { signal });
 
-  // ---- lifecycle ----
-
-  new ResizeObserver(() => {
+  const resized = new ResizeObserver(() => {
     if (canvas.clientWidth === width && canvas.clientHeight === height) return;
     width = canvas.clientWidth;
     height = canvas.clientHeight;
-    slide.to = selected >= 0 && wide.matches ? 1 : 0;
-    // Draw in the same frame as the resize so the page never shows a stretched picture.
-    if (width) render(false);
+    measure();
     wake();
-  }).observe(canvas);
+    // Draw in the same frame as the resize so the page never shows a stretched picture.
+    render(false);
+  });
+  resized.observe(canvas);
 
-  new IntersectionObserver(([entry]) => {
+  const seen = new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
     if (visible) wake();
     else sleep();
-  }).observe(canvas);
+  });
+  seen.observe(canvas);
 
-  document.addEventListener('visibilitychange', () => (document.hidden ? sleep() : wake()));
-  calm.addEventListener('change', retarget);
+  document.addEventListener('visibilitychange', () => (document.hidden ? sleep() : wake()), { signal });
+  calm.addEventListener('change', retarget, { signal });
   wide.addEventListener('change', () => {
     for (const el of [...notes, leader]) el.removeAttribute('style');
+    measure();
     retarget();
-  });
+  }, { signal });
 
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
     sleep();
     renderer = null;
-  });
+    canvas.classList.remove('drawn');
+  }, { signal });
   canvas.addEventListener('webglcontextrestored', () => {
     renderer = createRenderer(canvas, bricks);
     wake();
-  });
+  }, { signal });
   addEventListener('pagehide', (e) => {
     sleep();
-    if (!e.persisted) renderer?.release();
-  });
-  addEventListener('pageshow', (e) => {
-    if (e.persisted) wake();
-  });
+    if (e.persisted) return;
+    life.abort();
+    resized.disconnect();
+    seen.disconnect();
+    renderer?.release();
+  }, { signal });
+  addEventListener('pageshow', wake, { signal });
 
   // The chapters stack up in the order they happened, while the sculpture turns to face you.
   if (!calm.matches) {
-    lift.forEach((s, i) => (s.x = Math.min(30, 88 - boxes[i].max[1]))); // start inside the frame
-    wait.forEach((_, i) => (wait[i] = 0.1 + i * 0.11));
+    lift.forEach((s) => (s.x = OPEN + CLEAR));
+    rise.x = 1; // framed for the tall stack until the last brick is in
+    wait.forEach((_, i) => (wait[i] = i * 0.06));
     alpha.fill(0);
     spin = 2.1;
     azimuth = REST_AZIMUTH - spin / 3.2;

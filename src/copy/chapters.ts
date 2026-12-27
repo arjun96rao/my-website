@@ -32,7 +32,7 @@ export const chapters: Chapter[] = [
     id: 'manipal',
     name: 'Computer science, Manipal',
     when: '2014-2018',
-    note: 'My B.Tech drew me to networks and cryptography. My capstone was a sensor glove for working in 3D space in VR.',
+    note: 'I studied computer science at Manipal Institute of Technology, drawn to networks and cryptography. My capstone was a sensor glove for working in 3D space in VR.',
     brick: { x: -3, z: -2, y: 3, w: 4, d: 7, h: 3, color: '#eeebe4' },
   },
   {
@@ -47,7 +47,7 @@ export const chapters: Chapter[] = [
     id: 'design-thinking',
     name: 'Design thinking',
     when: '2021',
-    note: 'A nine-month diploma that ended in a redesigned walking assistant for older people and people recovering from injuries.',
+    note: 'I spent nine months on a design thinking diploma. It ended in a redesigned walking assistant for older people and people recovering from injuries.',
     brick: { x: -3, z: -3, y: 9, w: 4, d: 6, h: 1, color: '#e6ad2b' },
   },
   {
@@ -77,7 +77,7 @@ export const chapters: Chapter[] = [
     id: 'ambykit',
     name: 'AmbyTech, AmbyKit',
     when: '2024-Present',
-    note: 'A hands-free support kit for technicians. It went from $3,000+ AR glasses to a one-tap call on an iPad.',
+    note: 'We took our hands-free support kit from $3,000+ AR glasses to a one-tap call on an iPad.',
     story: '/stories/support-kit/',
     brick: { x: 0, z: -3, y: 16, w: 2, d: 6, h: 1, color: '#c0281f' },
   },
