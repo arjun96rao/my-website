@@ -1,6 +1,6 @@
 import {
-  Color, CylinderGeometry, DirectionalLight, Group, HemisphereLight, Mesh,
-  MeshStandardMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry,
+  CanvasTexture, Color, CylinderGeometry, DirectionalLight, Group, HemisphereLight, Mesh,
+  MeshBasicMaterial, MeshStandardMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry,
   Raycaster, Scene, ShadowMaterial, SRGBColorSpace, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -80,6 +80,25 @@ function makeBrick(spec, y) {
   return group;
 }
 
+// The key light sits high, so the base hides its own shadow. This grounds it on the page.
+function makeContactShadow(w, d) {
+  const canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = [(w + 2) * 32, (d + 2) * 32];
+  const ctx = canvas.getContext('2d');
+  ctx.shadowColor = 'rgba(30,26,20,0.42)';
+  ctx.shadowBlur = 30;
+  // The shape itself stays off the canvas, so only its blur is drawn.
+  ctx.shadowOffsetX = canvas.width;
+  ctx.fillRect(38 - canvas.width, 38, w * 32 - 12, d * 32 - 12);
+  const mesh = new Mesh(
+    new PlaneGeometry(w + 2, d + 2),
+    new MeshBasicMaterial({ map: new CanvasTexture(canvas), transparent: true, depthWrite: false }),
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = 0.01;
+  return mesh;
+}
+
 export function mountBricks(root) {
   const canvas = root.querySelector('.canvas');
   const notes = root.querySelector('[data-notes]');
@@ -135,7 +154,8 @@ export function mountBricks(root) {
   const ground = new Mesh(new PlaneGeometry(22, 22), new ShadowMaterial({ opacity: 0.16 }));
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
-  scene.add(ground);
+  const contact = makeContactShadow(LAYOUT[0].sx, LAYOUT[0].sz);
+  scene.add(ground, contact);
 
   const bricks = LAYOUT.map((spec) => {
     const brick = makeBrick(spec, spec.layer * BRICK_H);
@@ -158,8 +178,14 @@ export function mountBricks(root) {
   const pointer = new Vector2();
   const projected = new Vector3();
 
-  copies.forEach((copy) => { copy.setAttribute('aria-live', 'polite'); notes.appendChild(copy); });
-  root.setAttribute('data-ready', '');
+  copies.forEach((copy) => copy.setAttribute('aria-live', 'polite'));
+
+  // Without the sculpture, each note goes back under its name in the plain list.
+  function showSculpture(on) {
+    root.toggleAttribute('data-ready', on);
+    copies.forEach((copy, i) => (on ? notes.append(copy) : buttons[i].after(copy)));
+  }
+  showSculpture(true);
 
   function setNote(id) {
     buttons.forEach((btn, i) => {
@@ -231,6 +257,8 @@ export function mountBricks(root) {
         for (const x of [x0, x1]) for (const y of [y0, y1]) for (const z of [z0, z1]) fn(x, y, z);
       });
     });
+    // Leave room for the shadow around the base.
+    for (const x of [-4.8, 4.8]) for (const z of [-3.8, 3.8]) fn(x, 0, z);
   }
 
   function fitRadius() {
@@ -478,10 +506,12 @@ export function mountBricks(root) {
     e.preventDefault();
     contextLost = true;
     stopLoop();
+    showSculpture(false);
   }
 
   function onContextRestored() {
     contextLost = false;
+    showSculpture(true);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = PCFShadowMap;
     renderer.shadowMap.autoUpdate = false;
@@ -512,8 +542,8 @@ export function mountBricks(root) {
     bricks.forEach((brick) => { brick.userData.bodyGeo.dispose(); brick.userData.material.dispose(); });
     studGeo.dispose();
     tubeGeo.dispose();
-    ground.geometry.dispose();
-    ground.material.dispose();
+    [ground, contact].forEach((mesh) => { mesh.geometry.dispose(); mesh.material.dispose(); });
+    contact.material.map.dispose();
     renderer.dispose();
   }
 
