@@ -1,0 +1,186 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { site } from '../../site';
+---
+<Layout
+  title={`Fusion cooking | ${site.name}`}
+  description="Two fusion dishes from Arjun Rao's kitchen: paneer butter masala lasagna and rajma shakshuka."
+  showBackNav={true}
+>
+  <article class="cooking" data-cooking>
+    <h1>Fusion cooking</h1>
+    <p>
+      Food is my original love language. Watching chefs remix cuisines pulled me into experimenting, starting with Maggi noodles, curry leaves, and a raw egg. Paneer butter masala lasagna and rajma shakshuka are where that habit still shows up. That same combining of parts is how I work across engineering, design, and product.
+    </p>
+
+    <div class="dish-toggle" aria-label="Dishes">
+      <button type="button" data-dish="lasagna" aria-pressed="true">
+        Paneer butter masala lasagna
+      </button>
+      <button type="button" data-dish="shakshuka" aria-pressed="false">
+        Rajma shakshuka
+      </button>
+    </div>
+
+    <div class="stage">
+      <canvas
+        data-stage
+        tabindex="0"
+        aria-label="Paneer butter masala lasagna. Drag up to lift the layers, drag sideways to turn. Use up and down arrows to inspect a layer."
+      ></canvas>
+      <p class="fallback" data-fallback hidden>
+        This dish view needs WebGL. The lasagna stacks whole-wheat roti, paneer butter masala, and broiled shredded paneer.
+      </p>
+    </div>
+    <p class="callout" data-callout>
+      <span data-callout-name></span>
+      <span data-callout-tradition></span>
+    </p>
+
+    <div class="controls">
+      <label class="scrub">
+        <input data-explode-range type="range" min="0" max="100" value="0" aria-label="Lift the layers" />
+      </label>
+      <button type="button" data-signature>Broil the paneer</button>
+    </div>
+    <p class="sr-live" data-live aria-live="polite"></p>
+  </article>
+</Layout>
+
+<style>
+  .cooking h1 { margin-bottom: 1rem; }
+
+  .dish-toggle {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 1.25rem;
+    margin: 1.6rem 0 1rem;
+  }
+  .dish-toggle button {
+    appearance: none;
+    background: none;
+    border: 0;
+    min-height: 44px;
+    padding: 0.35rem 0;
+    color: var(--quiet);
+    font: inherit;
+    font-size: 0.9375rem;
+    cursor: pointer;
+    border-bottom: 1px solid transparent;
+  }
+  .dish-toggle button[aria-pressed='true'] {
+    color: var(--ink);
+    border-bottom-color: var(--ink);
+  }
+  .dish-toggle button:hover { color: var(--ink); }
+  .dish-toggle button:focus-visible,
+  .controls button:focus-visible,
+  .controls input:focus-visible,
+  .stage canvas:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 3px;
+  }
+
+  .stage {
+    position: relative;
+    width: min(100vw - 2.5rem, 52rem);
+    margin-left: 50%;
+    transform: translateX(-50%);
+    height: min(64vh, 36rem);
+    min-height: 19.5rem;
+    background: #ffffff;
+  }
+  .stage canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    cursor: grab;
+    background: transparent;
+  }
+  .stage canvas:active { cursor: grabbing; }
+
+  .callout {
+    min-height: 2.6rem;
+    margin: 0.55rem 0 0;
+    padding: 0;
+    font-size: 0.875rem;
+    line-height: 1.35;
+  }
+  .callout [data-callout-name] {
+    display: block;
+    color: var(--ink);
+  }
+  .callout [data-callout-tradition] {
+    display: block;
+    color: var(--quiet);
+  }
+
+  .fallback {
+    color: var(--quiet);
+    font-size: 0.9375rem;
+  }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1.25rem;
+    margin-top: 0.4rem;
+  }
+  .controls button {
+    appearance: none;
+    background: none;
+    border: 0;
+    min-height: 44px;
+    padding: 0.4rem 0;
+    color: var(--ink);
+    font: inherit;
+    font-size: 0.9375rem;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+    text-decoration-thickness: 1px;
+    cursor: pointer;
+  }
+  .controls button:hover { text-decoration-thickness: 2px; }
+
+  .scrub {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .scrub input {
+    width: 8.5rem;
+    height: 44px;
+    accent-color: var(--ink);
+  }
+
+  .sr-live {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  @media (max-width: 430px) {
+    .stage {
+      width: 100%;
+      margin-left: 0;
+      transform: none;
+      height: 400px;
+      min-height: 380px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .stage canvas { cursor: default; }
+  }
+</style>
+
+<script>
+  const root = document.querySelector('[data-cooking]');
+  if (root) {
+    import('../../gizmos/cooking/mount.js').then((mod) => mod.mountCooking(root));
+  }
+</script>

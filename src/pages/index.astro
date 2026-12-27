@@ -39,4 +39,44 @@ const icons = {
       <a href={`/stories/${story.slug}/`} aria-label={`Read more: ${story.title}`}>Read more →</a>
     </section>
   ))}
+
+  <section class="explore">
+    <h2>Explore other parts of my experience</h2>
+    <a class="glyph" href="/explore/cooking/" aria-label="Fusion cooking" title="Fusion cooking">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M2.8 12.35h13.1c.18 2.45-2.55 4.35-6.55 4.35S2.62 14.8 2.8 12.35Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" />
+        <path d="M2.95 12.3c.18-1.15 2.7-2 6.4-2s6.22.85 6.4 2" stroke="currentColor" stroke-width="1.35" />
+        <path d="M15.9 11.7h4.05c.78 0 1.28.7 1.02 1.38l-.32.78" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
+        <path d="M7.7 8.35c.48-1.15.1-2.05-.32-2.75" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
+        <path d="M11.15 7.95c.52-1.25.12-2.2-.34-2.95" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
+      </svg>
+    </a>
+  </section>
 </Layout>
+
+<style>
+  .explore { margin-top: 4.5rem; }
+  .explore h2 {
+    font-size: 1rem;
+    font-weight: 500;
+    color: var(--quiet);
+    margin-bottom: 0.9rem;
+  }
+  .glyph {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border: 1px solid var(--rule);
+    border-radius: 50%;
+    color: var(--quiet);
+    text-decoration: none;
+    transition: color 160ms ease, border-color 160ms ease;
+  }
+  .glyph:hover,
+  .glyph:focus-visible {
+    color: var(--ink);
+    border-color: var(--ink);
+  }
+</style>
