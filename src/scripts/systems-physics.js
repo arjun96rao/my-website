@@ -287,20 +287,6 @@ export function collide(a, b, sparks) {
   return Math.abs(j);
 }
 
-export function outcomeOf(you, opp) {
-  const youOut = you.out;
-  const oppOut = opp.out;
-  if (youOut === 'ringout' && oppOut === 'ringout') return 'draw';
-  if (oppOut === 'ringout' && youOut !== 'ringout') return 'you-ringout';
-  if (youOut === 'ringout' && oppOut !== 'ringout') return 'opp-ringout';
-  if (youOut === 'spinout' && oppOut !== 'spinout') return 'opp-outspin';
-  if (oppOut === 'spinout' && youOut !== 'spinout') return 'you-outspin';
-  if (!you.alive && !opp.alive) {
-    return you.omega >= opp.omega ? 'you-outspin' : 'opp-outspin';
-  }
-  return 'open';
-}
-
 export function launchTops(you, opp, quality) {
   const q = clamp(quality, 0.12, 1);
   you.omega = launchOmega(you.disk, q);
@@ -309,55 +295,4 @@ export function launchTops(you, opp, quality) {
   you.vy = 0.26 + q * 0.12;
   opp.vx = -0.07;
   opp.vy = -0.3;
-}
-
-export function simulateBattle({
-  parts,
-  arenaId,
-  quality = 0.94,
-  seed = 1,
-  maxTime = 18,
-} = {}) {
-  const arena = ARENAS[arenaId];
-  const jitter = ((seed * 17) % 100) / 1000;
-  const you = makeTop(parts, -0.22 + jitter, 0.08 - jitter * 0.4, 'you');
-  const opp = makeTop(OPPONENT_PARTS, 0.24 - jitter, -0.06 + jitter * 0.3, 'opp');
-  launchTops(you, opp, quality);
-
-  let time = 0;
-  while (time < maxTime && you.alive && opp.alive) {
-    stepTop(you, arena, DT);
-    stepTop(opp, arena, DT);
-    collide(you, opp, null);
-    contain(you, arena, time);
-    contain(opp, arena, time);
-    time += DT;
-  }
-
-  return {
-    time,
-    youOmega: you.omega,
-    oppOmega: opp.omega,
-    youOut: you.out,
-    oppOut: opp.out,
-    outcome: outcomeOf(you, opp),
-    youWon: outcomeOf(you, opp).startsWith('you'),
-  };
-}
-
-export function pullQualityFromBins(binTimes, slips, distance, duration) {
-  if (binTimes.length < 4) return { quality: 0.18, slips, smooth: 0.2 };
-  const spans = [];
-  for (let i = 1; i < binTimes.length; i += 1) {
-    spans.push(Math.max(0.008, (binTimes[i] - binTimes[i - 1]) / 1000));
-  }
-  const mean = spans.reduce((a, b) => a + b, 0) / spans.length;
-  const variance = spans.reduce((a, b) => a + (b - mean) ** 2, 0) / spans.length;
-  const cv = mean > 0 ? Math.sqrt(variance) / mean : 1.4;
-  const avgSpeed = duration > 0 ? distance / duration : 0;
-  const speedFactor = clamp(avgSpeed / 1.55, 0.18, 1.08);
-  const smooth = clamp(1 - cv * 0.7 - slips * 0.09, 0.12, 1);
-  const reach = clamp(distance / 0.86, 0.2, 1);
-  const quality = clamp(speedFactor * smooth * reach, 0.12, 1);
-  return { quality, speed: avgSpeed, smooth, slips };
 }

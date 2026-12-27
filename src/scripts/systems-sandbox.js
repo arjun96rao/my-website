@@ -4,6 +4,7 @@ import {
   DT,
   OPPONENT_PARTS,
   RINGS,
+  TIPS,
   WOBBLE_OMEGA,
   applyParts,
   clamp,
@@ -19,6 +20,7 @@ const YOU_ACCENT = '#9a4e32';
 const OPP_ACCENT = '#4d6270';
 const BIN_COUNT = 16;
 const PINION_RADIUS = 14;
+const SETTLE_TAIL = 1.35;
 
 function lerp(a, b, t) {
   return a + (b - a) * t;
@@ -304,7 +306,8 @@ function mount() {
     history: [],
     time: 0,
     battling: false,
-    settled: false,
+    finished: false,
+    settleT: 0,
     acc: 0,
     last: performance.now(),
     pull: {
@@ -369,7 +372,8 @@ function mount() {
     state.history = [];
     state.time = 0;
     state.battling = false;
-    state.settled = false;
+    state.finished = false;
+    state.settleT = 0;
     outcomeEl.textContent = 'Pull the ripcord to launch both tops.';
   }
 
@@ -392,7 +396,7 @@ function mount() {
     applyParts(state.you, state.parts);
     setPressed();
     beginExplode(next);
-    if (!state.battling) resetTops();
+    if (!state.battling || state.finished) resetTops();
     requestDraw();
   }
 
@@ -464,7 +468,8 @@ function mount() {
     resetTops();
     launchTops(state.you, state.opp, quality);
     state.battling = true;
-    state.settled = false;
+    state.finished = false;
+    state.settleT = 0;
     state.time = 0;
     state.history = [{ t: 0, you: rpmOf(state.you.omega), opp: rpmOf(state.opp.omega) }];
     outcomeEl.textContent = 'Battle live.';
@@ -472,10 +477,27 @@ function mount() {
     wake();
   }
 
+  function stillDropping(top) {
+    return !top.alive && (top.fall < 1 || top.tilt < 1.1);
+  }
+
+  function settling() {
+    return state.finished && (
+      state.settleT < SETTLE_TAIL
+      || stillDropping(state.you)
+      || stillDropping(state.opp)
+    );
+  }
+
+  function simulating() {
+    return state.battling || settling();
+  }
+
   function finishBattle() {
-    if (state.settled) return;
-    state.settled = true;
+    if (state.finished) return;
+    state.finished = true;
     state.battling = false;
+    state.settleT = 0;
     const youOut = state.you.out;
     const oppOut = state.opp.out;
     let text = 'The dish went quiet.';
@@ -498,23 +520,24 @@ function mount() {
   }
 
   function physics(dt) {
-    if (!state.battling) {
-      if (!state.you.alive) stepTop(state.you, state.arena, dt);
-      if (!state.opp.alive) stepTop(state.opp, state.arena, dt);
-      return;
-    }
+    if (!simulating()) return;
     stepTop(state.you, state.arena, dt);
     stepTop(state.opp, state.arena, dt);
-    collide(state.you, state.opp, state.sparks);
-    contain(state.you, state.arena, state.time);
-    contain(state.opp, state.arena, state.time);
-    state.time += dt;
-    if (state.history.length === 0 || state.time - state.history[state.history.length - 1].t > 0.05) {
-      state.history.push({
-        t: state.time,
-        you: rpmOf(state.you.omega),
-        opp: rpmOf(state.opp.omega),
-      });
+    if (state.battling) {
+      collide(state.you, state.opp, state.sparks);
+      contain(state.you, state.arena, state.time);
+      contain(state.opp, state.arena, state.time);
+      state.time += dt;
+      if (state.history.length === 0 || state.time - state.history[state.history.length - 1].t > 0.05) {
+        state.history.push({
+          t: state.time,
+          you: rpmOf(state.you.omega),
+          opp: rpmOf(state.opp.omega),
+        });
+      }
+    } else {
+      contain(state.you, state.arena, state.time);
+      contain(state.opp, state.arena, state.time);
     }
     state.sparks = state.sparks.filter((spark) => {
       spark.x += spark.vx * dt;
@@ -522,7 +545,10 @@ function mount() {
       spark.life -= dt * 3.6;
       return spark.life > 0;
     });
-    if (!state.you.alive || !state.opp.alive) finishBattle();
+    if (state.battling && (!state.you.alive || !state.opp.alive)) finishBattle();
+    if (state.finished && !state.battling) {
+      state.settleT += dt;
+    }
   }
 
   function drawStudio() {
@@ -726,7 +752,7 @@ function mount() {
 
   function animating() {
     return (
-      state.battling
+      simulating()
       || state.explodePhase !== 'idle'
       || state.pull.active
       || state.autoPull
@@ -820,15 +846,11 @@ function mount() {
 
     const youSpin = Math.min(Math.abs(state.you.omega), 22);
     const oppSpin = Math.min(Math.abs(state.opp.omega), 22);
+    const liveSpin = simulating();
     if (!reduceMotion) {
-      state.studioAngle += frame * (state.battling ? 0.35 + youSpin * 0.03 : 0);
-      state.youVis += frame * (state.battling ? youSpin : 0);
-      state.oppVis -= frame * (state.battling ? oppSpin : 0);
-    }
-
-    if (!state.battling) {
-      if (!state.you.alive) stepTop(state.you, state.arena, frame);
-      if (!state.opp.alive) stepTop(state.opp, state.arena, frame);
+      state.studioAngle += frame * (liveSpin ? 0.35 + youSpin * 0.03 : 0);
+      if (state.you.alive) state.youVis += frame * (liveSpin ? youSpin : 0);
+      if (state.opp.alive) state.oppVis -= frame * (liveSpin ? oppSpin : 0);
     }
 
     drawAll();
