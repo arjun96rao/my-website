@@ -1,0 +1,121 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { site } from '../../site';
+
+const stops = ['Route 1', '3D printing', 'Light', 'Poker', 'Orbit'];
+---
+<Layout
+  title={`The Why? Engine | ${site.name}`}
+  description="One loose thread, five questions. A small playable toy about curiosity."
+  showBackNav={true}
+>
+  <div class="why" data-why>
+    <h1 class="meta">The Why? Engine</h1>
+    <div class="copy" aria-live="polite">
+      <h2 data-question>Every good thing I know started as a loose thread.</h2>
+      <p data-note>Pull it.</p>
+    </div>
+    <noscript><p class="meta">This one is a toy, so it needs JavaScript.</p></noscript>
+    <div class="stage" data-stage>
+      <canvas data-canvas aria-hidden="true"></canvas>
+      <div class="grab" data-grab hidden></div>
+      <button class="ring" type="button" data-ring aria-label="Why? Pull the thread">why?</button>
+      <input class="slider" type="range" data-slider hidden />
+      <div class="knots">
+        {stops.map((name) => <button type="button" data-knot aria-label={name} title={name}></button>)}
+      </div>
+    </div>
+  </div>
+</Layout>
+
+<script>
+  import { mount } from '../../scripts/curiosity/engine';
+
+  const root = document.querySelector<HTMLElement>('[data-why]')!;
+  let stop: (() => void) | null = mount(root);
+  /* Tear down on the way out, and rebuild if the browser restores the page. */
+  addEventListener('pagehide', () => { stop?.(); stop = null; });
+  addEventListener('pageshow', () => { stop ??= mount(root); });
+</script>
+
+<style>
+  :global(main):has(.why) { padding-block: 0.5rem 1.5rem; }
+  h1.meta { margin-bottom: 0.35rem; line-height: 1.65; font-weight: 400; }
+  .copy { min-height: 5.6rem; }
+  h2 { margin-bottom: 0.3rem; font-size: 1.5rem; }
+  p { margin: 0; color: var(--quiet); text-wrap: pretty; }
+  p:global(.found) { color: var(--ink); }
+
+  @media (max-width: 40rem) {
+    /* Room for two lines of each, so an answer never shoves the toy mid-drag. */
+    .copy { min-height: 7.4rem; }
+    h2 { font-size: 1.3rem; }
+    .stage { --above: 17rem; }
+  }
+
+  /* The stage is wider than the text column, but never wider than the page. */
+  .stage {
+    position: relative;
+    width: min(100vw - 2.5rem, 60rem);
+    height: clamp(26rem, 100svh - var(--above, 15rem), 41rem);
+    left: 50%;
+    transform: translateX(-50%);
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .grab { position: absolute; touch-action: none; cursor: grab; }
+  .grab:active { cursor: grabbing; }
+
+  /* Visually hidden, but it is how keyboards and screen readers play. */
+  .slider {
+    position: absolute; top: 0; left: 0;
+    width: 1px; height: 1px; margin: 0;
+    opacity: 0; pointer-events: none;
+  }
+
+  .ring {
+    position: absolute; top: 0; left: 0;
+    width: 3.25rem; height: 3.25rem;
+    padding: 0;
+    border: 2px solid var(--ink);
+    border-radius: 50%;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 0.875rem;
+    font-weight: 500;
+    cursor: grab;
+    touch-action: none;
+    opacity: 0;
+    transition: background 0.15s, color 0.15s;
+  }
+  [data-ready] .ring { opacity: 1; }
+  .ring:hover, .ring:active { background: var(--ink); color: var(--paper); }
+  .ring:active { cursor: grabbing; }
+  .ring:focus-visible, .knots button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+  .knots {
+    position: absolute; bottom: 0; left: 50%;
+    display: flex;
+    transform: translateX(-50%);
+  }
+  .knots button {
+    display: grid; place-items: center;
+    width: 1.75rem; height: 1.75rem;
+    padding: 0; border: 0; background: none; cursor: pointer;
+  }
+  .knots button::before {
+    content: '';
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--rule);
+    transition: background 0.2s, transform 0.2s;
+  }
+  .knots button:hover::before { background: var(--quiet); }
+  .knots button[aria-current]::before { background: var(--ink); transform: scale(1.3); }
+  @media (prefers-reduced-motion: reduce) {
+    .ring, .knots button::before { transition: none; }
+  }
+</style>
