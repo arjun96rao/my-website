@@ -4,13 +4,12 @@ import { site } from '../../site';
 ---
 <Layout
   title={`Curiosity | ${site.name}`}
-  description="A tiny Route 1 you can bend, then walk, to feel how curiosity turns into systems intuition."
+  description="Paint Route 1, set the wild level, then walk the curve."
   showBackNav={true}
 >
   <section class="why">
-    <p class="meta">Curiosity</p>
     <h1>The Why? Engine</h1>
-    <p class="lede">Paint Route 1, set the wild level, then walk it. One rule change teaches the whole curve.</p>
+    <p class="meta">Paint Route 1, set Wild Lv., then walk it.</p>
 
     <div class="stage">
       <canvas
@@ -18,34 +17,47 @@ import { site } from '../../site';
         width="224"
         height="144"
         tabindex="0"
-        aria-label="Route 1 map. Drag to paint tiles. Press Walk to send the trainer through."
+        aria-label="Route 1 map. Arrow keys move the tile cursor. Space paints. Enter walks the route."
       ></canvas>
+      <svg id="curve" class="curve" viewBox="0 0 224 52" aria-hidden="true">
+        <polyline id="curve-line" fill="none" stroke="currentColor" stroke-width="1"></polyline>
+        <circle class="curve-dot" data-route="0" r="2.2"></circle>
+        <circle class="curve-dot" data-route="1" r="2.2"></circle>
+        <circle class="curve-dot" data-route="2" r="2.2"></circle>
+        <circle class="curve-dot" data-route="3" r="2.2"></circle>
+        <circle class="curve-dot" data-route="4" r="2.2"></circle>
+        <circle class="curve-dot" data-route="5" r="2.2"></circle>
+      </svg>
     </div>
 
+    <p class="note" id="note" aria-live="polite">Lv. 3 wilds. A first route should still be askable.</p>
+
     <div class="tools" role="toolbar" aria-label="Map tools">
-      <button type="button" class="tool is-on" data-tile="grass" aria-pressed="true">Grass</button>
-      <button type="button" class="tool" data-tile="path" aria-pressed="false">Path</button>
-      <button type="button" class="tool" data-tile="water" aria-pressed="false">Water</button>
-      <button type="button" class="tool" data-tile="tree" aria-pressed="false">Tree</button>
+      <button type="button" class="tool is-on" data-tile="grass" aria-pressed="true">
+        <span class="swatch swatch-grass" aria-hidden="true"></span>Grass
+      </button>
+      <button type="button" class="tool" data-tile="path" aria-pressed="false">
+        <span class="swatch swatch-path" aria-hidden="true"></span>Path
+      </button>
+      <button type="button" class="tool" data-tile="water" aria-pressed="false">
+        <span class="swatch swatch-water" aria-hidden="true"></span>Water
+      </button>
+      <button type="button" class="tool" data-tile="tree" aria-pressed="false">
+        <span class="swatch swatch-tree" aria-hidden="true"></span>Tree
+      </button>
     </div>
 
     <div class="rules">
       <label>
-        <span>Wild level <strong id="level-val">3</strong></span>
+        <span>Wild Lv. <strong id="level-val">3</strong></span>
         <input id="level" type="range" min="1" max="100" value="3" />
-      </label>
-      <label>
-        <span>Encounters <strong id="rate-val">Common</strong></span>
-        <input id="rate" type="range" min="1" max="3" value="2" />
       </label>
     </div>
 
     <div class="actions">
-      <button type="button" id="walk">Walk</button>
-      <button type="button" id="reset">Reset route</button>
+      <button type="button" id="walk">Walk the route →</button>
+      <button type="button" id="reset">Reset</button>
     </div>
-
-    <p class="note" id="note" aria-live="polite">Lv. 3 in the grass. A first route should still be askable.</p>
   </section>
 </Layout>
 
@@ -54,17 +66,12 @@ import { site } from '../../site';
   mountCuriosity();
 </script>
 
-<style is:global>
-  html, body { overflow-x: clip; }
-  main { width: min(100% - 2.5rem, 44rem); }
-</style>
-
 <style>
   .why { max-width: 100%; }
-  .lede { color: var(--quiet); max-width: 36rem; }
+  .why h1 { margin-bottom: 0.35rem; }
+  .why > .meta { margin-bottom: 1.25rem; }
   .stage {
-    margin: 1.5rem 0 1rem;
-    border: 1px solid var(--rule);
+    margin: 0 0 0.85rem;
     background: var(--paper);
     line-height: 0;
     overflow: hidden;
@@ -77,35 +84,77 @@ import { site } from '../../site';
     image-rendering: crisp-edges;
     touch-action: none;
     cursor: crosshair;
-    background: #ffffff;
+    background: var(--paper);
   }
   canvas:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+  .curve {
+    display: block;
+    width: 100%;
+    height: auto;
+    margin-top: 0.55rem;
+    color: var(--ink);
+    overflow: visible;
+  }
+  .curve-dot { fill: var(--ink); }
+  .curve-dot.is-kink { fill: #b42318; }
+  .note {
+    min-height: 1.65rem;
+    margin: 0 0 1.15rem;
+    color: var(--ink);
+    line-height: 1.45;
+  }
   .tools, .actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.45rem;
+    align-items: center;
+    gap: 0.35rem 1.1rem;
     margin: 0 0 1rem;
   }
   .tool, .actions button {
     appearance: none;
-    border: 1px solid var(--rule);
-    background: var(--paper);
+    border: 0;
+    background: none;
     color: var(--quiet);
     font: inherit;
     font-size: 0.875rem;
-    padding: 0.35rem 0.7rem;
+    padding: 0.2rem 0;
     cursor: pointer;
-    transition: color 140ms ease, border-color 140ms ease;
+    text-decoration: none;
   }
+  .tool {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .swatch {
+    width: 6px;
+    height: 6px;
+    flex: none;
+    box-sizing: border-box;
+  }
+  .swatch-grass { background: #7d8f68; }
+  .swatch-path { background: var(--paper); border: 1px solid var(--rule); }
+  .swatch-water { background: #c5d2d6; }
+  .swatch-tree { background: var(--paper); border: 1px solid var(--ink); }
   .tool:hover, .actions button:hover,
   .tool:focus-visible, .actions button:focus-visible {
     color: var(--ink);
-    border-color: var(--ink);
   }
   .tool.is-on {
     color: var(--ink);
-    border-color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 0.22em;
+    text-decoration-thickness: 1px;
   }
+  .actions button#walk {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 0.22em;
+    text-decoration-thickness: 1px;
+  }
+  .actions button#reset { color: var(--quiet); }
+  .actions button#reset:hover,
+  .actions button#reset:focus-visible { color: var(--ink); }
   .rules {
     display: grid;
     gap: 0.85rem;
@@ -113,24 +162,64 @@ import { site } from '../../site';
   }
   .rules label {
     display: grid;
-    gap: 0.3rem;
+    gap: 0.45rem;
     min-width: 0;
     color: var(--quiet);
     font-size: 0.875rem;
   }
   .rules strong { color: var(--ink); font-weight: 500; }
   .rules input[type='range'] {
+    appearance: none;
     width: 100%;
     max-width: 100%;
     min-width: 0;
-    accent-color: var(--ink);
-  }
-  .note {
-    min-height: 3.2rem;
+    height: 1.25rem;
     margin: 0;
-    color: var(--ink);
+    background: transparent;
+    cursor: pointer;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .tool, .actions button, canvas { transition: none; }
+  .rules input[type='range']::-webkit-slider-runnable-track {
+    height: 1px;
+    background: var(--rule);
+  }
+  .rules input[type='range']::-webkit-slider-thumb {
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    margin-top: -6.5px;
+    border: 1.5px solid var(--ink);
+    border-radius: 50%;
+    background: var(--paper);
+  }
+  .rules input[type='range']::-moz-range-track {
+    height: 1px;
+    background: var(--rule);
+    border: 0;
+  }
+  .rules input[type='range']::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border: 1.5px solid var(--ink);
+    border-radius: 50%;
+    background: var(--paper);
+  }
+  .rules input[type='range']:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 3px;
+  }
+  @media (pointer: coarse) {
+    .tool, .actions button, .rules input[type='range'] {
+      min-height: 44px;
+    }
+    .rules input[type='range'] { height: 44px; }
+    .rules input[type='range']::-webkit-slider-thumb {
+      width: 18px;
+      height: 18px;
+      margin-top: -8.5px;
+    }
+    .rules input[type='range']::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+    }
   }
 </style>

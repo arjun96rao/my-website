@@ -69,3 +69,35 @@ details[open] summary::before { content: '\2212'; }
 details p { margin: 0.5rem 0 1rem 0.3rem; padding-left: 0.9rem; border-left: 1px solid var(--rule); }
 
 .pager { margin-top: 4rem; color: var(--quiet); font-size: 0.875rem; }
+
+.explore { margin-top: 4.5rem; }
+.explore .meta { margin-bottom: 0.9rem; }
+.glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  color: var(--quiet);
+  text-decoration: none;
+  transition: color 160ms ease, border-color 160ms ease;
+}
+.glyph:hover,
+.glyph:focus-visible {
+  color: var(--ink);
+  border-color: var(--ink);
+}
+.glyph svg { display: block; }
+@media (pointer: coarse) {
+  .glyph { position: relative; }
+  .glyph::after {
+    content: '';
+    position: absolute;
+    inset: -3px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .glyph { transition: none; }
+}
