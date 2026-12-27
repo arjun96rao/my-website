@@ -525,30 +525,30 @@ export function skilletGeometry() {
 
 export function skilletHandleGeometry() {
   const shape = new Shape();
-  shape.moveTo(0.0, -0.118);
-  shape.lineTo(0.1, -0.108);
-  shape.quadraticCurveTo(0.24, -0.078, 0.4, -0.058);
-  shape.lineTo(0.56, -0.05);
-  shape.quadraticCurveTo(0.7, -0.046, 0.7, 0);
-  shape.quadraticCurveTo(0.7, 0.046, 0.56, 0.05);
-  shape.lineTo(0.4, 0.058);
-  shape.quadraticCurveTo(0.24, 0.078, 0.1, 0.108);
-  shape.lineTo(0.0, 0.118);
-  shape.quadraticCurveTo(-0.028, 0, 0.0, -0.118);
+  shape.moveTo(0.0, -0.155);
+  shape.lineTo(0.12, -0.142);
+  shape.quadraticCurveTo(0.28, -0.108, 0.44, -0.086);
+  shape.lineTo(0.58, -0.078);
+  shape.quadraticCurveTo(0.72, -0.074, 0.72, 0);
+  shape.quadraticCurveTo(0.72, 0.074, 0.58, 0.078);
+  shape.lineTo(0.44, 0.086);
+  shape.quadraticCurveTo(0.28, 0.108, 0.12, 0.142);
+  shape.lineTo(0.0, 0.155);
+  shape.quadraticCurveTo(-0.03, 0, 0.0, -0.155);
   const hole = new Path();
-  hole.absarc(0.575, 0, 0.026, 0, Math.PI * 2, true);
+  hole.absarc(0.575, 0, 0.038, 0, Math.PI * 2, true);
   shape.holes.push(hole);
   const geo = new ExtrudeGeometry(shape, {
     depth: 0.06,
     bevelEnabled: true,
-    bevelThickness: 0.008,
-    bevelSize: 0.007,
+    bevelThickness: 0.007,
+    bevelSize: 0.006,
     bevelSegments: 2,
     steps: 1,
-    curveSegments: 12,
+    curveSegments: 16,
   });
   geo.rotateX(Math.PI / 2);
-  geo.translate(1.5, SKILLET_RIM_Y - 0.012, 0.03);
+  geo.translate(1.48, SKILLET_RIM_Y - 0.008, 0.03);
   return geo;
 }
 
@@ -659,16 +659,16 @@ export function yolkGeometry() {
 }
 
 export function eggBlobGeometry() {
-  const geo = new SphereGeometry(0.118, 20, 14);
+  const geo = new SphereGeometry(0.138, 20, 14);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     let x = pos.getX(i);
     let y = pos.getY(i);
     let z = pos.getZ(i);
-    const wobble = 1 + 0.06 * Math.sin(x * 18 + z * 11) + 0.04 * Math.cos(y * 14 - x * 9);
-    x *= 1.12 * wobble;
-    z *= 1.06 * wobble;
-    y *= 0.94 * wobble;
+    const wobble = 1 + 0.05 * Math.sin(x * 16 + z * 10) + 0.03 * Math.cos(y * 12 - x * 8);
+    x *= 1.08 * wobble;
+    z *= 1.04 * wobble;
+    y *= 0.96 * wobble;
     pos.setXYZ(i, x, y, z);
   }
   geo.computeVertexNormals();
@@ -695,9 +695,9 @@ export function eggWholeGeometry() {
 
 function crackJag(ang, seed) {
   return (
-    0.012 * Math.sin(ang * 5 + seed) +
-    0.008 * Math.sin(ang * 9 - seed * 1.4) +
-    0.005 * Math.cos(ang * 14 + seed)
+    0.01 * Math.sin(ang * 6 + seed) +
+    0.006 * Math.sin(ang * 11 - seed * 1.4) +
+    0.004 * Math.cos(ang * 16 + seed)
   );
 }
 
@@ -719,7 +719,7 @@ export function shellHalfGeometry(top = 1, seed = 1) {
 
   function point(rt, ang, inset) {
     const t = t0 + (t1 - t0) * rt;
-    const nearCut = top > 0 ? rt < 0.1 : rt > 0.9;
+    const nearCut = top > 0 ? rt < 0.07 : rt > 0.93;
     const jag = nearCut ? crackJag(ang, seed + (top > 0 ? 0.4 : 1.1)) : 0;
     const y = (t - 0.5) * height + jag * (top > 0 ? -1 : 1);
     const r = eggRadiusAt(t) * rad * (inset ? 0.9 : 1);
@@ -764,8 +764,8 @@ export function shellHalfGeometry(top = 1, seed = 1) {
   return finish(positions, uvs, indices);
 }
 
-function leafOutlineGeometry(length, width, segs, curl) {
-  const positions = [0, curl * 0.35, 0];
+function leafOutlineGeometry(length, width, segs, curl, tip) {
+  const positions = [0, curl * 0.4, 0];
   const uvs = [0.5, 0.5];
   const indices = [];
   for (let i = 0; i <= segs; i++) {
@@ -773,12 +773,13 @@ function leafOutlineGeometry(length, width, segs, curl) {
     const ang = t * Math.PI * 2;
     const along = 0.5 - 0.5 * Math.cos(ang);
     const side = Math.sin(ang);
-    const pinch = Math.pow(Math.sin(along * Math.PI), 0.72);
-    const x = side * width * pinch * (0.92 + 0.08 * Math.cos(ang * 2));
-    const z = (along - 0.18) * length;
-    const y = curl * pinch * (0.35 + 0.65 * along);
+    const belly = Math.sin(Math.pow(along, 0.85) * Math.PI);
+    const point = along > 0.72 ? 1 - (along - 0.72) * tip : 1;
+    const x = side * width * belly * point;
+    const z = (along - 0.22) * length;
+    const y = curl * belly * (0.25 + 0.75 * along);
     positions.push(x, y, z);
-    uvs.push(0.5 + x / (width * 2.2), along);
+    uvs.push(0.5 + x / (width * 2.4), along);
   }
   for (let i = 1; i <= segs; i++) {
     indices.push(0, i, i + 1);
@@ -792,11 +793,11 @@ function leafOutlineGeometry(length, width, segs, curl) {
 }
 
 export function cilantroGeometry() {
-  return leafOutlineGeometry(0.118, 0.042, 28, 0.012);
+  return leafOutlineGeometry(0.132, 0.05, 36, 0.014, 1.35);
 }
 
 export function petalGeometry() {
-  return leafOutlineGeometry(0.078, 0.034, 24, 0.008);
+  return leafOutlineGeometry(0.086, 0.04, 32, 0.01, 0.55);
 }
 
 export function chiliGeometry() {

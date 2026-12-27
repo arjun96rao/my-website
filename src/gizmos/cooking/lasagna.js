@@ -268,7 +268,7 @@ export async function buildLasagna(maps) {
     const r = 0.1 + rand() * 0.7;
     dummy.position.set(Math.cos(a) * r, 0.046, Math.sin(a) * r);
     dummy.rotation.set((rand() - 0.5) * 0.35, rand() * 6, (rand() - 0.5) * 0.25);
-    dummy.scale.setScalar(1.35 + rand() * 0.4);
+    dummy.scale.setScalar(1.55 + rand() * 0.4);
     dummy.updateMatrix();
     leaves.setMatrixAt(i, dummy.matrix);
   }
@@ -280,7 +280,7 @@ export async function buildLasagna(maps) {
     const r = rand() * 0.62;
     dummy.position.set(Math.cos(a) * r, 0.048, Math.sin(a) * r);
     dummy.rotation.set(rand() * 0.35, rand() * 6, rand() * 0.35);
-    dummy.scale.setScalar(1.22 + rand() * 0.35);
+    dummy.scale.setScalar(1.45 + rand() * 0.35);
     dummy.updateMatrix();
     petals.setMatrixAt(i, dummy.matrix);
   }

@@ -286,7 +286,7 @@ export async function buildShakshuka(maps) {
     color: 0xfff8f0,
     roughness: 0.18,
     transparent: true,
-    opacity: 0.52,
+    opacity: 0.34,
     clearcoat: 0.28,
     depthWrite: false,
   });
@@ -483,18 +483,18 @@ export async function buildShakshuka(maps) {
         e.shellR.visible = true;
         e.shellL.position.set(-0.02 - k * 0.1, hoverY + 0.02 + k * 0.05, 0.01);
         e.shellR.position.set(0.02 + k * 0.1, hoverY - 0.01 - k * 0.04, -0.01);
-        e.shellL.rotation.set(0.12 + k * 0.5, 0.3, 0.18 + k * 0.75);
-        e.shellR.rotation.set(-0.08 - k * 0.42, -0.22, -0.12 - k * 0.7);
+        e.shellL.rotation.set(0.08 + k * 0.28, 0.22, 0.12 + k * 0.38);
+        e.shellR.rotation.set(-0.06 - k * 0.24, -0.18, -0.1 - k * 0.34);
         e.white.visible = false;
         e.white.position.y = 0;
         e.white.scale.set(0.08, 0.08, 0.08);
         e.yolk.visible = false;
         e.blob.visible = true;
         e.blob.position.set(0, hoverY - 0.18, 0);
-        e.blob.scale.set(0.92, 1.02 + k * 0.08, 0.9);
+        e.blob.scale.set(1.05, 1.08 + k * 0.04, 1.02);
         e.yolk.visible = true;
         e.yolk.position.set(0, hoverY - 0.18, 0);
-        e.yolk.scale.set(0.62, 0.62, 0.62);
+        e.yolk.scale.set(0.58, 0.58, 0.58);
       } else if (t < HOVER + OPEN + FALL) {
         const u = (t - HOVER - OPEN) / FALL;
         const y = (hoverY - 0.12) * (1 - u * u) + 0.06;
@@ -510,10 +510,10 @@ export async function buildShakshuka(maps) {
         e.white.scale.set(0.08, 0.08, 0.08);
         e.blob.visible = true;
         e.blob.position.set(0, y, 0);
-        e.blob.scale.set(1.02 - u * 0.04, 1.08 + u * 0.06, 1.0 - u * 0.04);
+        e.blob.scale.set(1.08 - u * 0.03, 1.1 + u * 0.04, 1.05 - u * 0.03);
         e.yolk.visible = true;
         e.yolk.position.set(0, y, 0);
-        e.yolk.scale.set(0.62, 0.62, 0.62);
+        e.yolk.scale.set(0.58, 0.58, 0.58);
       } else {
         const land = t - HOVER - OPEN - FALL;
         const spread = clamp(land / SPREAD, 0, 1);
