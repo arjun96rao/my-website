@@ -1,6 +1,5 @@
 import {
   CanvasTexture,
-  RepeatWrapping,
   SRGBColorSpace,
   type Texture,
 } from 'three';
@@ -15,14 +14,10 @@ function canvas(size: number, height = size): [HTMLCanvasElement, CanvasRenderin
   return [el, ctx];
 }
 
-function toTexture(el: HTMLCanvasElement, anisotropy: number, repeat = false): Texture {
+function toTexture(el: HTMLCanvasElement, anisotropy: number): Texture {
   const tex = new CanvasTexture(el);
   tex.colorSpace = SRGBColorSpace;
   tex.anisotropy = anisotropy;
-  if (repeat) {
-    tex.wrapS = RepeatWrapping;
-    tex.wrapT = RepeatWrapping;
-  }
   tex.needsUpdate = true;
   return tex;
 }

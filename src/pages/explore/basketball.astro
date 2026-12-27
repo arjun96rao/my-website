@@ -87,7 +87,7 @@ import { site } from '../../site';
 <script>
   import { mountBasketball } from '../../scripts/basketball/game';
 
-  const canvas = document.getElementById('court');
+  let canvas = document.getElementById('court');
   const whisper = document.getElementById('whisper');
   let dispose: (() => void) | null = null;
 
@@ -103,6 +103,12 @@ import { site } from '../../site';
     dispose = null;
   });
   window.addEventListener('pageshow', (event) => {
-    if (event.persisted) mount();
+    if (!event.persisted) return;
+    const court = document.getElementById('court');
+    if (!(court instanceof HTMLCanvasElement)) return;
+    const fresh = court.cloneNode(false) as HTMLCanvasElement;
+    court.replaceWith(fresh);
+    canvas = fresh;
+    mount();
   });
 </script>

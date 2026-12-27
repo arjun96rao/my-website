@@ -176,12 +176,10 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
   let passTo = new Vector3();
   let passBounce = false;
   let catchSettle = 0;
-  let makes = 0;
   let hintUsed = false;
   let hintTimer = 0;
   let netRipple = 0;
   let scoredThisShot = false;
-  let shotAge = 0;
   let gatherT = 0;
   let pendingShot: PendingShot | null = null;
   let looseTimer = 0;
@@ -219,12 +217,6 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
     targetX: 0,
     targetZ: 0,
   }));
-
-  function setWhisper(text: string, fade = false) {
-    if (!whisper) return;
-    whisper.textContent = text;
-    whisper.classList.toggle('is-faded', fade);
-  }
 
   function markUsed() {
     if (hintUsed) return;
@@ -388,7 +380,6 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
     mode = 'gather';
     looseTimer = 0;
     scoredThisShot = false;
-    shotAge = 0;
     floorBounced = false;
     rimStall = 0;
     wasAboveRim = false;
@@ -501,9 +492,7 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
       horiz < RIM_RADIUS - BALL_RADIUS * 0.35
     ) {
       scoredThisShot = true;
-      makes += 1;
       netRipple = 1;
-      setWhisper(`${makes} makes`, false);
     }
   }
 
@@ -726,7 +715,7 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
 
     if (hintTimer > 0) {
       hintTimer -= dt;
-      if (hintTimer <= 0 && whisper && makes === 0) whisper.classList.add('is-faded');
+      if (hintTimer <= 0 && whisper) whisper.classList.add('is-faded');
     }
 
     updateDefense(dt);
@@ -757,7 +746,6 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
     } else if (mode === 'shot' || mode === 'loose') {
       stepPhysics(dt);
       if (mode === 'shot') {
-        shotAge += dt;
         const nearRim =
           Math.abs(ball.y - HOOP_Y) < 0.16 &&
           dist2(ball.x, ball.z, HOOP_X, HOOP_Z) < RIM_RADIUS + 0.08 &&
@@ -823,7 +811,6 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
 
   resize();
   updateCamera(1);
-  canvas.tabIndex = 0;
   canvas.addEventListener('pointerdown', onPointerDown);
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', onPointerUp);
@@ -850,7 +837,7 @@ export function mountBasketball(canvas: HTMLCanvasElement, whisper: HTMLElement 
     for (const t of [...court.textures, ballMap, ballShadowMap]) t.dispose();
     disposePlayerResources(playerRes, ringMats);
     sun.dispose();
+    hemi.dispose();
     renderer.dispose();
-    renderer.forceContextLoss();
   };
 }
