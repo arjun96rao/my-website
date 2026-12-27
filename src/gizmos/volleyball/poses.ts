@@ -274,5 +274,11 @@ export function reachWristTo(
   };
   pull(limbs.rHand, limbs.rElbow);
   pull(limbs.lHand, limbs.lElbow);
+  if (w > 0.92) {
+    limbs.lHand.x = targetX;
+    limbs.lHand.y = targetY;
+    limbs.rHand.x = targetX;
+    limbs.rHand.y = targetY;
+  }
   return limbs;
 }

@@ -2,9 +2,9 @@ export const DT = 1 / 120;
 
 export const WORLD_W = 640;
 export const WORLD_H = 248;
-export const VIEW_L = 36;
-export const VIEW_R = 604;
-export const VIEW_TOP = 188;
+export const VIEW_L = 44;
+export const VIEW_R = 596;
+export const VIEW_TOP = 228;
 export const NET_X = 320;
 export const NET_H = 118;
 export const NET_W = 5;
@@ -21,7 +21,9 @@ export const JUMP_V = 545;
 export const REACH_STAND = 78;
 export const REACH_JUMP = 86;
 export const REACH_DIVE = 46;
-export const FIGURE_SCALE = 1.5;
+export const FIGURE_SCALE = 1.64;
+export const REACT_ATTACK = 0.26;
+export const REACT_TOUCH = 0.08;
 
 export const HOME = 0;
 export const AWAY = 1;

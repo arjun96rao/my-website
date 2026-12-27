@@ -69,6 +69,7 @@ import { site } from '../../site';
     aspect-ratio: 2.45 / 1;
     height: auto;
     max-height: min(48svh, 22rem);
+    min-height: 12.5rem;
     touch-action: none;
     outline: none;
     cursor: crosshair;
@@ -120,6 +121,13 @@ import { site } from '../../site';
     .jump { display: grid; place-items: center; }
     .steer { display: block; }
     canvas { cursor: default; }
+  }
+  @media (max-width: 42rem) {
+    canvas {
+      aspect-ratio: 1.72 / 1;
+      min-height: 13.75rem;
+      max-height: min(56svh, 24rem);
+    }
   }
   @media (orientation: landscape) and (max-height: 30rem) {
     :global(.bar) { padding-block: 0.45rem; }

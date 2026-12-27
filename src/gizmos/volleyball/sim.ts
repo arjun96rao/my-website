@@ -26,6 +26,8 @@ import {
   REACH_DIVE,
   REACH_JUMP,
   REACH_STAND,
+  REACT_ATTACK,
+  REACT_TOUCH,
   SERVE_HOLD,
   TEAMMATE_GAP,
   VISITOR,
@@ -108,10 +110,9 @@ export type Match = {
   pointWinner: Side | -1;
   rallyTime: number;
   rallies: number;
-  homePoints: number;
-  awayPoints: number;
   lastHit: HitEvent | null;
   lastSpikeQuality: number;
+  lastSetQuality: number;
   hitStop: number;
   kick: number;
   trail: { x: number; y: number }[];
@@ -120,11 +121,17 @@ export type Match = {
   netRippleX: number;
   floorFlash: number;
   reducedMotion: boolean;
-  homeTouchPeak: number;
   netCool: number;
   easeFromX: number;
   easeFromY: number;
-  stillT: number;
+  flightKey: string;
+  readErr: number;
+  readMiss: number;
+  reactUntil: number;
+  blockAway: boolean;
+  blockHome: boolean;
+  diveAway: boolean;
+  diveHome: boolean;
 };
 
 export type Snapshot = {
@@ -136,8 +143,6 @@ export type Snapshot = {
   serving: Side;
   pointWinner: Side | -1;
   rallies: number;
-  homePoints: number;
-  awayPoints: number;
   lastHit: HitEvent | null;
   hitStop: number;
   kick: number;
@@ -148,8 +153,8 @@ export type Snapshot = {
   floorFlash: number;
 };
 
-const IDLE: InputState = { axis: 0, pointerX: null, jump: false, jumpPressed: false };
 const TRAIL_MAX = 10;
+const JUMP_APEX_T = JUMP_V / GRAVITY;
 
 function makePlayer(id: PlayerId, x: number): Player {
   const side: Side = id < 2 ? HOME : AWAY;
@@ -240,8 +245,6 @@ export function createSnapshot(): Snapshot {
     serving: AWAY,
     pointWinner: -1,
     rallies: 0,
-    homePoints: 0,
-    awayPoints: 0,
     lastHit: null,
     hitStop: 0,
     kick: 0,
@@ -262,8 +265,6 @@ export function writeSnapshot(match: Match, out: Snapshot): Snapshot {
   out.serving = match.serving;
   out.pointWinner = match.pointWinner;
   out.rallies = match.rallies;
-  out.homePoints = match.homePoints;
-  out.awayPoints = match.awayPoints;
   if (match.lastHit) {
     if (!out.lastHit) out.lastHit = { player: 0, kind: 'bump', quality: 0, cleanSpike: false };
     out.lastHit.player = match.lastHit.player;
@@ -306,10 +307,9 @@ export function createMatch(seed = 1, reducedMotion = false): Match {
     pointWinner: -1,
     rallyTime: 0,
     rallies: 0,
-    homePoints: 0,
-    awayPoints: 0,
     lastHit: null,
     lastSpikeQuality: 0,
+    lastSetQuality: 0.7,
     hitStop: 0,
     kick: 0,
     trail: [],
@@ -318,11 +318,17 @@ export function createMatch(seed = 1, reducedMotion = false): Match {
     netRippleX: NET_H,
     floorFlash: 0,
     reducedMotion,
-    homeTouchPeak: 0,
     netCool: 0,
     easeFromX: 500,
     easeFromY: 70,
-    stillT: 0,
+    flightKey: '',
+    readErr: 0,
+    readMiss: 0.5,
+    reactUntil: 0,
+    blockAway: false,
+    blockHome: false,
+    diveAway: false,
+    diveHome: false,
   };
   holdServe(match);
   return match;
@@ -363,8 +369,6 @@ export function lerpSnapshot(a: Snapshot, b: Snapshot, t: number, out?: Snapshot
   dst.serving = b.serving;
   dst.pointWinner = b.pointWinner;
   dst.rallies = b.rallies;
-  dst.homePoints = b.homePoints;
-  dst.awayPoints = b.awayPoints;
   dst.lastHit = b.lastHit;
   dst.hitStop = b.hitStop;
   dst.kick = lerp(a.kick, b.kick, t);
@@ -399,7 +403,7 @@ function holdServe(match: Match): void {
 
 function pickServeTarget(match: Match): number {
   if (match.serving === AWAY) {
-    return match.rng() < 0.52 ? randRange(match.rng, 102, 124) : randRange(match.rng, 258, 292);
+    return match.rng() < 0.52 ? randRange(match.rng, 118, 156) : randRange(match.rng, 248, 286);
   }
   return match.rng() < 0.5 ? randRange(match.rng, 400, 470) : randRange(match.rng, 500, 560);
 }
@@ -436,8 +440,7 @@ function launchServe(match: Match): void {
   match.phase = 'rally';
   match.phaseT = 0;
   match.rallyTime = 0;
-  match.homeTouchPeak = match.homeTouches;
-  match.stillT = 0;
+  noteFlight(match);
 }
 
 function reachOf(p: Player): number {
@@ -465,7 +468,7 @@ function ballOnSide(ball: Ball, side: Side): boolean {
 
 function contactQuality(p: Player, ball: Ball): number {
   const dx = Math.abs(ball.x - p.x);
-  const reachX = p.diveT > 0 ? 40 : p.id === VISITOR ? 22 : 26;
+  const reachX = p.diveT > 0 ? 40 : 26;
   if (dx > reachX + BALL_R) return 0;
   const top = p.y + reachOf(p);
   const bot = p.y + (p.diveT > 0 ? 8 : 24);
@@ -498,23 +501,188 @@ function heightAtNet(ball: Ball, vx: number, vy: number): number {
   return ball.y + vy * t - 0.5 * BALL_GRAVITY * t * t;
 }
 
-function aimSpike(ball: Ball, toward: number, timing: number): { vx: number; vy: number } {
-  const landX = clamp(NET_X + toward * lerp(110, 230, timing), COURT_L + 16, COURT_R - 16);
-  const speed = lerp(300, 580, timing);
-  const flight = Math.max(0.28, Math.abs(landX - ball.x) / speed);
-  let vx = toward * speed;
-  let vy = (BALL_R + 2 - ball.y) / flight + 0.5 * BALL_GRAVITY * flight;
+function flightKeyOf(match: Match): string {
+  const hit = match.lastHit;
+  if (!hit) return `none:${match.rallies}:${match.phase}`;
+  return `${match.rallies}:${hit.player}:${hit.kind}:${match.homeTouches}:${match.awayTouches}`;
+}
+
+function isAttackHit(match: Match): boolean {
+  const kind = match.lastHit?.kind;
+  return kind === 'spike' || kind === 'tip' || kind === 'block';
+}
+
+function noteFlight(match: Match): void {
+  const key = flightKeyOf(match);
+  if (key === match.flightKey) return;
+  match.flightKey = key;
+  match.readErr = (match.rng() - 0.5) * 22;
+  match.readMiss = match.rng();
+  match.diveAway = match.rng() < 0.62;
+  match.diveHome = match.rng() < 0.62;
+  const attack = isAttackHit(match) && !isServe(match);
+  match.reactUntil = match.time + (attack ? REACT_ATTACK : REACT_TOUCH);
+  match.blockAway = false;
+  match.blockHome = false;
+  if (!attack) return;
+  const q = match.lastSpikeQuality;
+  if (match.lastSide === HOME) {
+    const front = match.players[OPP_FRONT];
+    const near = Math.abs(front.x - NET_X) < 92 && front.onGround;
+    const pJump = !near ? 0.08 : q > 0.72 ? 0.34 : q > 0.48 ? 0.52 : 0.7;
+    match.blockAway = match.rng() < pJump;
+  } else if (match.lastSide === AWAY) {
+    const mate = match.players[MATE];
+    const near = Math.abs(mate.x - NET_X) < 92 && mate.onGround;
+    const pJump = !near ? 0.06 : q > 0.72 ? 0.3 : q > 0.48 ? 0.48 : 0.66;
+    match.blockHome = match.rng() < pJump;
+  }
+}
+
+function receiveControl(match: Match, p: Player, ball: Ball, quality: number): number {
+  const speed = hypot(ball.vx, ball.vy);
+  const dist = Math.abs(ball.x - p.x);
+  const attacked = match.lastHit?.kind === 'spike' || match.lastHit?.kind === 'tip';
+  const speedPen = clamp((speed - (attacked ? 380 : 640)) / 320, 0, 1);
+  const distPen = clamp((dist - 12) / 28, 0, 1);
+  const hurt = attacked ? 0.3 : 0.12;
+  return clamp(quality * (1 - hurt * speedPen) * (1 - 0.22 * distPen), 0.1, 1);
+}
+
+function landVy(ball: Ball, landX: number, vx: number): number {
+  const flight = Math.max(0.2, Math.abs(landX - ball.x) / Math.max(80, Math.abs(vx)));
+  return (BALL_R + 2 - ball.y) / flight + 0.5 * BALL_GRAVITY * flight;
+}
+
+function clearNet(ball: Ball, vx: number, vy: number): number {
+  const clearY = NET_H + BALL_R + 10;
   const yNet = heightAtNet(ball, vx, vy);
-  const clearY = NET_H + BALL_R + 12;
-  if (timing >= 0.7) vy = Math.min(vy, lerp(-70, -150, timing));
-  const yNet2 = heightAtNet(ball, vx, vy);
-  if (timing >= 0.55 && yNet2 < clearY) {
-    const tNet = Math.abs(NET_X - ball.x) / Math.max(40, Math.abs(vx));
-    vy += (clearY - yNet2) / Math.max(0.08, tNet);
+  if (yNet >= clearY) return vy;
+  const tNet = Math.abs(NET_X - ball.x) / Math.max(40, Math.abs(vx));
+  return vy + (clearY - yNet) / Math.max(0.07, tNet);
+}
+
+function predictFlight(ball: Ball, vx: number, vy: number): { landX: number; yAt: (x: number) => number } {
+  let x = ball.x;
+  let y = ball.y;
+  let svx = vx;
+  let svy = vy;
+  const samples: { x: number; y: number }[] = [{ x, y }];
+  let landX = x;
+  for (let i = 0; i < 240; i++) {
+    svy -= BALL_GRAVITY * DT;
+    svx *= 1 - AIR_DRAG * DT;
+    x += svx * DT;
+    y += svy * DT;
+    samples.push({ x, y });
+    if (y <= BALL_R && svy < 0) {
+      landX = x;
+      break;
+    }
+    landX = x;
+  }
+  return {
+    landX,
+    yAt(xq: number) {
+      for (let i = 1; i < samples.length; i++) {
+        const a = samples[i - 1];
+        const b = samples[i];
+        if ((a.x - xq) * (b.x - xq) <= 0) {
+          const u = Math.abs(b.x - a.x) < 1e-4 ? 0 : (xq - a.x) / (b.x - a.x);
+          return a.y + (b.y - a.y) * u;
+        }
+      }
+      return samples[samples.length - 1].y;
+    },
+  };
+}
+
+function predictLandX(ball: Ball, vx: number, vy: number): number {
+  return predictFlight(ball, vx, vy).landX;
+}
+
+function deepOverVy(ball: Ball, toward: number, vx: number): number {
+  const gateX = toward > 0 ? 508 : 132;
+  let bestVy = 80;
+  let bestScore = -Infinity;
+  for (let vy = -10; vy <= 170; vy += 5) {
+    const path = predictFlight(ball, vx, vy);
+    const yGate = path.yAt(gateX);
+    const land = path.landX;
+    const inCourt = land > COURT_L + 10 && land < COURT_R - 10;
+    const deep = toward > 0 ? land > 548 : land < 92;
+    const over = yGate > 104;
+    const clears = heightAtNet(ball, vx, vy) >= NET_H + BALL_R + 10;
+    if (!clears || !inCourt) continue;
+    const score =
+      (over ? 50 : 0) +
+      (deep ? 36 : 0) +
+      Math.min(yGate, 128) * 0.25 -
+      Math.abs(land - (toward > 0 ? 578 : 62)) * 0.1;
+    if (score > bestScore) {
+      bestScore = score;
+      bestVy = vy;
+    }
+  }
+  return clearNet(ball, vx, bestVy);
+}
+
+function steepestClearVy(ball: Ball, vx: number): number {
+  let lo = -720;
+  let hi = 80;
+  for (let i = 0; i < 14; i++) {
+    const mid = (lo + hi) * 0.5;
+    if (heightAtNet(ball, vx, mid) >= NET_H + BALL_R + 10) hi = mid;
+    else lo = mid;
+  }
+  return hi;
+}
+
+function aimSpike(match: Match, ball: Ball, toward: number, timing: number): { vx: number; vy: number } {
+  const clean = timing > 0.72;
+  const wantShort = clean && match.rng() < 0.46;
+  let landX: number;
+  if (toward > 0) {
+    if (clean) landX = wantShort ? randRange(match.rng, 358, 404) : randRange(match.rng, 556, 596);
+    else landX = randRange(match.rng, 430, 530);
+  } else if (clean) {
+    landX = wantShort ? randRange(match.rng, 236, 282) : randRange(match.rng, 44, 86);
+  } else {
+    landX = randRange(match.rng, 110, 214);
+  }
+  landX += (1 - timing) * randRange(match.rng, -38, 38);
+  landX = clamp(landX, COURT_L + 16, COURT_R - 16);
+
+  let speed = clean ? (wantShort ? lerp(470, 540, timing) : lerp(590, 640, timing)) : lerp(280, 460, timing);
+  if (match.lastSide === AWAY) {
+    speed = clean ? lerp(470, 545, timing) : lerp(300, 400, timing);
+    landX = clean ? randRange(match.rng, 118, 236) : randRange(match.rng, 120, 230);
+    landX += (1 - timing) * randRange(match.rng, -28, 28);
+    landX = clamp(landX, COURT_L + 16, NET_X - 24);
+  }
+  let vx = toward * speed;
+  let vy: number;
+  if (match.lastSide === AWAY) {
+    vy = clearNet(ball, vx, landVy(ball, landX, vx));
+    if (clean) vy = Math.min(vy, -40);
+    vy = clearNet(ball, vx, vy);
+  } else if (clean && wantShort) {
+    vy = steepestClearVy(ball, vx);
+    const land = predictLandX(ball, vx, vy);
+    const shortEnough = land < 424;
+    if (!shortEnough) {
+      speed = lerp(630, 690, timing);
+      vx = toward * speed;
+      vy = deepOverVy(ball, toward, vx);
+    }
+  } else if (clean) {
+    vy = deepOverVy(ball, toward, vx);
+  } else {
+    vy = clearNet(ball, vx, landVy(ball, landX, vx));
   }
   if (timing < 0.52) {
-    vy -= lerp(80, 20, timing / 0.52);
-    vx *= 0.88;
+    vy -= lerp(70, 16, timing / 0.52);
+    vx *= 0.9;
   }
   return { vx, vy };
 }
@@ -531,42 +699,53 @@ function applyHit(match: Match, p: Player, kind: HitKind, quality: number): void
   p.contactW = 1;
 
   if (kind === 'bump') {
-    const setterX = p.side === HOME ? (p.id === VISITOR ? 292 : 276) : mate.x;
+    const control = receiveControl(match, p, ball, quality);
+    const setterX = p.side === HOME ? (p.id === VISITOR ? 292 : 268) : mate.x;
     targetX = setterX;
-    targetX += (1 - quality) * randRange(match.rng, -28, 28);
+    targetX += (1 - control) * randRange(match.rng, -46, 46);
     if (p.id === MATE) targetX += randRange(match.rng, -8, 8);
-    const bump = loftTo(ball, targetX, Math.max(150, ball.y + 28), lerp(0.62, 0.5, quality));
+    if (control < 0.28) {
+      targetX = p.x + toward * randRange(match.rng, -30, 90) + randRange(match.rng, -55, 55);
+    }
+    const peak = control < 0.28 ? Math.max(110, ball.y + 22) : Math.max(168, ball.y + 40);
+    const bump = loftTo(ball, targetX, peak, lerp(0.4, 0.32, control));
     ball.vx = bump.vx;
     ball.vy = bump.vy;
     ball.spin = toward * 7;
     ball.squash = 0.7;
     p.holdT = POSE_HOLD;
     p.recoverT = POSE_HOLD + POSE_OUT;
-    finishTouch(match, p, kind, quality, false);
+    p.contactW = 1;
+    finishTouch(match, p, kind, control, false);
     setPose(p, p.diveT > 0 ? 'dive' : 'dig');
     return;
   } else if (kind === 'set') {
     const attacker = mate;
-    const approach = p.side === HOME ? (attacker.id === VISITOR ? 268 : 300) : attacker.x + toward * 10;
+    const approach = p.side === HOME ? (attacker.id === VISITOR ? 316 : 310) : attacker.x + toward * 6;
     targetX = approach;
     targetX += (1 - quality) * randRange(match.rng, -16, 16);
-    const set = loftTo(ball, targetX, p.side === HOME ? 158 : 160, lerp(0.62, 0.5, quality));
+    const peak = lerp(186, 200, quality);
+    const set = loftTo(ball, targetX, peak, lerp(0.64, 0.52, quality));
     ball.vx = set.vx;
     ball.vy = set.vy;
     ball.spin = toward * 4;
     ball.squash = 0.4;
     p.holdT = POSE_HOLD;
     p.recoverT = POSE_HOLD + POSE_OUT;
+    p.contactW = 1;
     finishTouch(match, p, kind, quality, false);
+    match.lastSetQuality = quality;
     setPose(p, 'set');
     return;
   } else if (kind === 'spike') {
-    const jumpPeak = p.jumpT > 0.12 && p.jumpT < 0.38 && p.y > 42;
+    const jumpPeak = p.jumpT > 0.14 && p.jumpT < 0.4 && p.y > 46;
     const heightOk = ball.y > p.y + 64;
-    const late = p.id === VISITOR && (p.jumpT < 0.11 || p.y < 40);
-    const timing = jumpPeak && heightOk && !late ? quality * (p.id === VISITOR || p.side === AWAY ? 1 : 0.5) : quality * (p.id === VISITOR ? 0.4 : 0.34);
+    const late = p.jumpT < 0.12 || p.y < 42;
+    const setHelp = p.side === HOME && p.id === MATE ? lerp(0.58, 1, match.lastSetQuality) : 1;
+    const timing =
+      jumpPeak && heightOk && !late ? quality * setHelp : quality * (p.id === VISITOR ? 0.4 : 0.34);
     cleanSpike = timing > 0.72 && !p.onGround && jumpPeak && heightOk && !late;
-    const aim = aimSpike(ball, toward, timing);
+    const aim = aimSpike(match, ball, toward, timing);
     ball.vx = aim.vx;
     ball.vy = aim.vy;
     ball.spin = toward * lerp(8, 18, timing);
@@ -575,6 +754,7 @@ function applyHit(match: Match, p: Player, kind: HitKind, quality: number): void
     p.recoverT = POSE_HOLD + POSE_OUT;
     p.holdT = POSE_HOLD;
     p.spikeT = 0.0001;
+    p.contactW = 1;
     finishTouch(match, p, kind, timing, cleanSpike);
     match.lastSpikeQuality = timing;
     match.trailOn = cleanSpike && !match.reducedMotion;
@@ -586,7 +766,7 @@ function applyHit(match: Match, p: Player, kind: HitKind, quality: number): void
     return;
   } else if (kind === 'block') {
     const towardOpp = p.side === HOME ? 1 : -1;
-    const stuff = match.rng() < 0.62;
+    const stuff = p.y > 48 && ball.y > NET_H + 8;
     if (stuff) {
       ball.vx = towardOpp * randRange(match.rng, 160, 260);
       ball.vy = -randRange(match.rng, 180, 280);
@@ -596,24 +776,34 @@ function applyHit(match: Match, p: Player, kind: HitKind, quality: number): void
     }
     ball.spin = towardOpp * 8;
     ball.squash = 0.8;
+    p.contactW = 1;
     finishTouch(match, p, kind, quality, false);
     setPose(p, 'jump');
     return;
   } else if (kind === 'tip') {
-    targetX = NET_X + toward * randRange(match.rng, 70, 140);
-    targetY = 24;
-    flight = 1.05;
+    ball.vx = toward * randRange(match.rng, 210, 270);
+    ball.vy = 340;
+    if (Math.abs(ball.x - NET_X) < 42) ball.vy = 520;
+    ball.vy = clearNet(ball, ball.vx, ball.vy);
+    ball.spin = toward * 6;
+    ball.squash = 0.55;
+    p.holdT = POSE_HOLD;
+    p.recoverT = POSE_HOLD + POSE_OUT;
+    p.contactW = 1;
+    finishTouch(match, p, kind, quality, false);
+    setPose(p, 'dig');
+    return;
   }
 
   const v = ballisticTo(ball, targetX, targetY, flight);
   ball.vx = v.vx;
   ball.vy = v.vy;
-  ball.spin = toward * (kind === 'set' ? 4 : 7);
-  ball.squash = kind === 'set' ? 0.4 : 0.7;
+  ball.spin = toward * 7;
+  ball.squash = 0.7;
   p.holdT = POSE_HOLD;
   p.recoverT = POSE_HOLD + POSE_OUT;
   finishTouch(match, p, kind, quality, false);
-  setPose(p, kind === 'set' ? 'set' : p.diveT > 0 ? 'dive' : 'dig');
+  setPose(p, p.diveT > 0 ? 'dive' : 'dig');
 }
 
 function finishTouch(match: Match, p: Player, kind: HitKind, quality: number, cleanSpike: boolean): void {
@@ -630,8 +820,8 @@ function finishTouch(match: Match, p: Player, kind: HitKind, quality: number, cl
   else match.awayTouches += 1;
   match.lastTouch = p.id;
   match.lastSide = p.side;
-  if (p.side === HOME) match.homeTouchPeak = Math.max(match.homeTouchPeak, match.homeTouches);
   match.lastHit = { player: p.id, kind, quality, cleanSpike };
+  noteFlight(match);
 }
 
 function setPose(p: Player, pose: PoseName): void {
@@ -659,26 +849,25 @@ function chooseHit(match: Match, p: Player): HitKind | null {
     (match.lastHit?.kind === 'spike' || match.lastHit?.kind === 'tip' || match.lastHit?.kind === 'block');
 
   if (!p.onGround && high && nearNet && opponentAttack && ball.vx * (p.side === HOME ? -1 : 1) > 40) {
-    const q = match.lastSpikeQuality;
-    const chance = q > 0.72 ? 0.12 : q > 0.45 ? 0.28 : 0.46;
-    if (match.rng() < chance) return 'block';
-    return null;
+    const timed = p.jumpT > 0.1 && p.jumpT < 0.4 && p.y > 40;
+    const placed = Math.abs(p.x - NET_X) < 46 && Math.abs(ball.x - p.x) < 28;
+    if (timed && placed) return 'block';
   }
 
-  const spikeHigh = ball.y > 112 && ball.y > p.y + 70;
-  if (p.id === VISITOR) {
-    if (!p.onGround && spikeHigh && p.jumpT > 0.12) {
+  const spikeHigh = ball.y > 118 && ball.y > p.y + 68;
+  if (!p.onGround && spikeHigh && p.jumpT > 0.12) {
+    if (p.id === VISITOR) {
       if (nextTouch >= 2 || nearNet) return 'spike';
+    } else if (nextTouch >= 2) {
+      return 'spike';
     }
-    if (p.onGround && ball.y > 78 && nextTouch === 3 && nearNet) return 'tip';
-  } else if (!p.onGround && spikeHigh && p.jumpT > 0.12 && nextTouch >= 2) {
-    return 'spike';
   }
+  if (p.id === VISITOR && p.onGround && ball.y > 78 && nextTouch === 3 && nearNet) return 'tip';
 
-  if (nextTouch === 2) return ball.y < 36 ? 'bump' : 'set';
+  if (nextTouch === 2) return ball.y < 58 && ball.vy < 0 ? 'bump' : 'set';
   if (nextTouch >= 3) {
-    if (!p.onGround && spikeHigh) return 'spike';
-    if (p.onGround && nearNet && ball.y > 78) return 'tip';
+    if (!p.onGround && spikeHigh && p.jumpT > 0.12) return 'spike';
+    if (p.onGround && ball.y > 70) return 'tip';
     return p.onGround ? 'bump' : null;
   }
   return 'bump';
@@ -843,6 +1032,7 @@ function teammateBrain(match: Match, dt: number): void {
   }
 
   const pred = predictLanding(ball, 50);
+  const meet = predictLanding(ball, 156);
   const homeBall = ball.x < NET_X + 8 || ball.vx < 0;
   const visitorGap = Math.abs(visitor.x - pred.x);
   const mateGap = Math.abs(mate.x - pred.x);
@@ -858,8 +1048,11 @@ function teammateBrain(match: Match, dt: number): void {
   const mateCan = canTouch(match, mate);
   const visitorAttacking =
     match.lastSide === HOME && match.homeTouches === 2 && match.lastTouch === MATE;
+  const waiting = rally && match.time < match.reactUntil;
 
-  if (match.phase === 'serve' && match.serving === HOME) {
+  if (waiting) {
+    tx = mate.x;
+  } else if (match.phase === 'serve' && match.serving === HOME) {
     tx = 292;
     mate.x = Math.max(mate.x, 280);
   } else if (rally && homeBall && mateCan) {
@@ -871,27 +1064,32 @@ function teammateBrain(match: Match, dt: number): void {
     const visitorIdleish = Math.abs(visitor.vx) < 18 && visitorGap > 40;
 
     if (first && inMateZone && (!visitorCloser || visitorIdleish)) {
-      tx = pred.x;
+      tx = pred.x + match.readErr * 0.35;
       mate.signal = 0.4;
     } else if (first && !inMateZone) {
       tx = clamp(visitor.x + TEAMMATE_GAP + 8, 230, 296);
       mate.arms = damp(mate.arms, 1, 8, dt);
       mate.signal = 1;
     } else if (second && match.lastTouch === VISITOR) {
-      tx = clamp(ball.x + 4, 236, 296);
+      const setAt = predictLanding(ball, 84);
+      tx = clamp(setAt.x, 248, 304);
       mate.arms = damp(mate.arms, 1, 10, dt);
       mate.signal = 1;
     } else if (second && match.lastTouch === MATE) {
       tx = clamp(NET_X - 52, 240, 292);
     } else if (third && match.lastTouch !== MATE) {
-      tx = clamp(pred.x, 230, 300);
+      tx = clamp(meet.x, 268, 312);
     } else if (third && match.lastTouch === MATE) {
       tx = coverX;
     } else {
       tx = coverX;
     }
+  } else if (rally && homeBall && match.lastTouch === MATE) {
+    if (match.homeTouches === 1) tx = clamp(NET_X - 36, 268, 304);
+    else tx = coverX;
   } else if (rally && !homeBall) {
-    tx = coverX;
+    if (match.blockHome && isAttackHit(match)) tx = NET_X - 24;
+    else tx = coverX;
   } else if (match.phase === 'serve' || match.phase === 'reset' || match.phase === 'point') {
     tx = match.serving === HOME ? 292 : 262;
   }
@@ -899,15 +1097,38 @@ function teammateBrain(match: Match, dt: number): void {
   tx = separateFromVisitor(tx, visitor.x);
   tx = clamp(tx, COURT_L + 12, NET_X - 18);
   mate.intentX = tx;
-  moveToward(mate, tx, dt, 230);
+    if (!waiting) moveToward(mate, tx, dt, 230);
+  else mate.vx = 0;
   clampPlayer(mate);
 
-  if (rally && homeBall && mateCan && !visitorAttacking && ball.y > 118 && Math.abs(ball.x - mate.x) < 36) {
+  if (!waiting && rally && homeBall && mateCan && !visitorAttacking) {
     const finishing = match.lastSide === HOME && match.homeTouches === 2 && match.lastTouch !== MATE;
-    if (finishing) jump(mate);
+    if (
+      finishing &&
+      mate.onGround &&
+      meet.t <= JUMP_APEX_T + 0.06 &&
+      meet.t >= 0.12 &&
+      Math.abs(meet.x - mate.x) < 52
+    ) {
+      jump(mate);
+    }
   }
 
-  if (rally && homeBall && mateCan && ball.y < 28 && ball.vy < 0) {
+  if (
+    !waiting &&
+    rally &&
+    !homeBall &&
+    match.blockHome &&
+    mate.onGround &&
+    ball.y > 108 &&
+    ball.x > NET_X - 78 &&
+    ball.vx < -40 &&
+    Math.abs(mate.x - NET_X) < 50
+  ) {
+    jump(mate);
+  }
+
+  if (rally && homeBall && mateCan && ball.y < 28 && ball.vy < 0 && match.diveHome) {
     const gap = Math.abs(ball.x - mate.x);
     if (gap > 20 && gap < 46) {
       mate.diveT = 0.36;
@@ -937,9 +1158,13 @@ function opponentBrain(match: Match, dt: number): void {
     const homeSpot = id === OPP_FRONT ? 372 : 478;
     let tx = homeSpot;
     const can = canTouch(match, p);
-    const err = (1 - skill) * 18 + (match.rng() - 0.5) * 10;
+    const err = (1 - skill) * 18 + match.readErr * 0.45;
+    const waiting = match.phase === 'rally' && match.time < match.reactUntil;
+    const meet = predictLanding(ball, 156);
 
-    if (match.phase === 'rally' && awayBall && can) {
+    if (waiting) {
+      tx = p.x;
+    } else if (match.phase === 'rally' && awayBall && can) {
       const first = match.lastSide !== AWAY;
       const second = match.lastSide === AWAY && match.awayTouches === 1;
       const third = match.lastSide === AWAY && match.awayTouches === 2;
@@ -948,39 +1173,49 @@ function opponentBrain(match: Match, dt: number): void {
       const fast = hypot(ball.vx, ball.vy) > 340;
 
       if (first && mine) {
-        if (fast && match.rng() > 0.42) tx = homeSpot + (match.rng() - 0.5) * 40;
-        else tx = pred.x + err + (fast ? (match.rng() - 0.5) * 48 : 0);
-      }
-      else if (first && !mine) {
+        if (fast && match.readMiss > 0.72) tx = homeSpot + match.readErr * 1.4;
+        else tx = pred.x + err + (fast ? match.readErr * 0.7 : 0);
+      } else if (first && !mine) {
         tx = id === OPP_FRONT ? 368 : 455;
         p.arms = damp(p.arms, 1, 7, dt);
       } else if (second && match.lastTouch !== id) {
         tx = id === OPP_FRONT ? clamp(ball.x, 350, 410) : 430;
         p.arms = damp(p.arms, id === OPP_FRONT ? 1 : 0.2, 8, dt);
       } else if (third && match.lastTouch !== id) {
-        tx = clamp(pred.x, 340, 500);
-        if (ball.y > 124 && ball.vy < 50 && Math.abs(ball.x - p.x) < 34 && match.rng() < 0.94) jump(p);
+        tx = clamp(meet.x, 340, 500);
+        if (
+          p.onGround &&
+          meet.t <= JUMP_APEX_T + 0.06 &&
+          meet.t >= 0.12 &&
+          Math.abs(meet.x - p.x) < 48
+        ) {
+          jump(p);
+        }
       }
 
       const opponentAttack =
         match.lastSide === HOME &&
         !isServe(match) &&
         (match.lastHit?.kind === 'spike' || match.lastHit?.kind === 'tip');
-      if (opponentAttack && ball.y > 96 && ball.x < NET_X + 56 && ball.vx > 60 && id === OPP_FRONT) {
-        tx = NET_X + 26;
-        if (ball.y > 104 && p.onGround && match.rng() < 0.72) jump(p);
+      if (opponentAttack && id === OPP_FRONT && match.blockAway) {
+        tx = NET_X + 24;
+        if (ball.y > 104 && ball.x > NET_X - 70 && ball.vx > 50 && p.onGround && Math.abs(p.x - NET_X) < 52) {
+          jump(p);
+        }
       }
     } else if (match.phase === 'serve' && match.serving === AWAY && id === OPP_BACK) {
       tx = 500;
     }
 
-    const speed = 188 + skill * 24;
-    moveToward(p, tx, dt, speed);
+    const fastChase = hypot(ball.vx, ball.vy) > 420;
+    const speed = id === OPP_BACK && fastChase ? 190 : 188 + skill * 24;
+    if (!waiting) moveToward(p, tx, dt, speed);
+    else p.vx = 0;
     clampPlayer(p);
 
-    if (match.phase === 'rally' && awayBall && can && ball.y < 28 && ball.vy < 0) {
+    if (match.phase === 'rally' && awayBall && can && ball.y < 28 && ball.vy < 0 && match.diveAway) {
       const gap = Math.abs(ball.x - p.x);
-      if (gap > 20 && gap < 44 && match.rng() < 0.7) {
+      if (gap > 20 && gap < 44) {
         p.diveT = 0.34;
         p.facing = ball.x >= p.x ? 1 : -1;
         setPose(p, 'dive');
@@ -1016,7 +1251,8 @@ function integratePlayer(p: Player, dt: number): void {
   }
 
   if (p.spikeT > 0) p.spikeT += dt;
-  p.contactW = Math.max(0, p.contactW - dt * 4);
+  if (p.holdT > 0) p.contactW = 1;
+  else p.contactW = Math.max(0, p.contactW - dt * 4);
 
   const blendDur = p.holdT > 0 ? POSE_IN : p.recoverT > 0 ? POSE_OUT : 0.12;
   if (p.poseBlend < 1) p.poseBlend = Math.min(1, p.poseBlend + dt / blendDur);
@@ -1102,16 +1338,6 @@ function integrateBall(match: Match, dt: number, live: boolean): void {
     match.netRippleX = clamp(ball.y, 8, NET_H);
   }
 
-  const speed = hypot(ball.vx, ball.vy);
-  if (speed < 18 && ball.y > BALL_R + 1) {
-    match.stillT += dt;
-    if (match.stillT > 0.55) {
-      ball.vy = Math.min(ball.vy, -90);
-    }
-  } else {
-    match.stillT = 0;
-  }
-
   if (ball.x < 8) {
     ball.x = 8;
     ball.vx = Math.abs(ball.vx) * 0.3;
@@ -1134,8 +1360,6 @@ function awardPoint(match: Match, winner: Side): void {
   match.phaseT = POINT_BOUNCE;
   match.pointWinner = winner;
   match.rallies += 1;
-  if (winner === HOME) match.homePoints += 1;
-  else match.awayPoints += 1;
   match.serving = winner;
   match.floorFlash = 1;
   match.trailOn = false;
@@ -1182,7 +1406,11 @@ function serverHoldPoint(match: Match): { x: number; y: number } {
   return { x: server.x + (match.serving === HOME ? 16 : -16), y: 64 };
 }
 
-export function step(match: Match, input: InputState = IDLE, dt = DT): void {
+export function step(
+  match: Match,
+  input: InputState = { axis: 0, pointerX: null, jump: false, jumpPressed: false },
+  dt = DT,
+): void {
   match.time += dt;
   match.kick = Math.max(0, match.kick - dt / 0.09);
   match.floorFlash = Math.max(0, match.floorFlash - dt * 1.8);
@@ -1242,6 +1470,7 @@ export function step(match: Match, input: InputState = IDLE, dt = DT): void {
   }
 
   match.rallyTime += dt;
+  noteFlight(match);
   updateVisitor(match, input, dt);
   teammateBrain(match, dt);
   opponentBrain(match, dt);
@@ -1250,8 +1479,4 @@ export function step(match: Match, input: InputState = IDLE, dt = DT): void {
   tryHits(match, input);
   updatePosesCosmetic(match, dt);
   checkFloor(match);
-}
-
-export function idleInput(): InputState {
-  return { axis: 0, pointerX: null, jump: false, jumpPressed: false };
 }
