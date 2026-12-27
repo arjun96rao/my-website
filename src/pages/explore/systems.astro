@@ -9,45 +9,29 @@ import { DISKS, RINGS, TIPS } from '../../lib/systems/parts';
   showBackNav={true}
 >
   <article class="systems-page">
-    <p class="meta">Origins · Systems &amp; Mechanics</p>
+    <p class="meta">Origins · Systems &amp; mechanics</p>
     <h1>Constraints in motion</h1>
     <p>
-      Growing up, I rarely kept toys stock. I swapped attack rings, weight disks, and tips across
-      first-generation Beyblades, built custom LEGO Technic linkages without manuals, and edited
-      Pokémon ROMs to tune encounter tables and difficulty curves. Taking systems apart taught me
-      the same lesson across hardware and software: heavier or stronger is rarely better on its
-      own, because every part is a trade-off against the environment it runs in.
+      Growing up, I rarely kept toys stock, swapping attack rings, weight disks, and tips across
+      first-generation Beyblades, piecing together custom LEGO Technic linkages without manuals, and
+      editing Pokémon ROMs to tune encounter tables and difficulty curves. The same build that
+      dominated a pocketed plastic stadium would lose inside a deep steel kadai wok, where nothing
+      could be knocked out and friction decided the match. Pulling systems apart taught me the same
+      rule across hardware and software: heavier or faster is rarely better on its own, because
+      every part is a trade-off against the environment it runs in.
     </p>
 
     <section class="sandbox" data-systems-sandbox aria-label="Custom Beyblade mechanical constraints sandbox">
-      <!-- 1. Layered Assembly Studio & Direct Part Swapping -->
-      <div class="panel build-panel">
-        <div class="studio-wrap">
-          <div class="studio-head">
-            <span class="panel-label">Assembly</span>
-            <button
-              type="button"
-              class="micro-btn"
-              data-explode-toggle
-              aria-pressed="false"
-            >
-              Explode
-            </button>
-          </div>
-          <canvas
-            class="studio-canvas"
-            data-studio-canvas
-            aria-label="Layered Beyblade assembly preview. Click a layer to swap parts."
-          ></canvas>
-          <p class="studio-hint">Click any layer or choose below</p>
-        </div>
+      <div class="build-stage">
+        <canvas
+          class="studio-canvas"
+          data-studio-canvas
+          aria-label="Layered Beyblade assembly preview. Click a layer to swap parts."
+        ></canvas>
 
         <div class="parts-controls">
           <div class="part-group">
-            <div class="part-head">
-              <span class="part-name">Attack / Defense Ring</span>
-              <span class="part-note" data-note-ring>High recoil, higher air drag</span>
-            </div>
+            <span class="part-name">Ring</span>
             <div class="seg-row" role="group" aria-label="Attack and defense ring">
               {RINGS.map((ring) => (
                 <button
@@ -64,10 +48,7 @@ import { DISKS, RINGS, TIPS } from '../../lib/systems/parts';
           </div>
 
           <div class="part-group">
-            <div class="part-head">
-              <span class="part-name">Weight Disk</span>
-              <span class="part-note" data-note-disk>Outer rim mass, high inertia</span>
-            </div>
+            <span class="part-name">Weight disk</span>
             <div class="seg-row" role="group" aria-label="Weight disk">
               {DISKS.map((disk) => (
                 <button
@@ -84,10 +65,7 @@ import { DISKS, RINGS, TIPS } from '../../lib/systems/parts';
           </div>
 
           <div class="part-group">
-            <div class="part-head">
-              <span class="part-name">Tip / Base</span>
-              <span class="part-note" data-note-tip>Hunts fast, burns spin faster</span>
-            </div>
+            <span class="part-name">Tip</span>
             <div class="seg-row" role="group" aria-label="Tip and base">
               {TIPS.map((tip) => (
                 <button
@@ -102,21 +80,10 @@ import { DISKS, RINGS, TIPS } from '../../lib/systems/parts';
               ))}
             </div>
           </div>
-
-          <p class="build-specs" data-build-specs>
-            38.5 g · Inertia High · Drag High · Grip High
-          </p>
         </div>
       </div>
 
-      <!-- 2. Authentic Zipper-Toothed Ripcord Launcher -->
-      <div class="panel ripcord-panel">
-        <div class="panel-bar">
-          <span class="panel-label">Ripcord launcher</span>
-          <span class="pull-readout" data-pull-readout data-state="idle">
-            Ready · Smooth, fast pull for peak RPM
-          </span>
-        </div>
+      <div class="ripcord-stage">
         <canvas
           class="ripcord-canvas"
           data-ripcord-canvas
@@ -124,29 +91,17 @@ import { DISKS, RINGS, TIPS } from '../../lib/systems/parts';
           role="button"
           aria-label="Toothed ripcord launcher. Drag the ring right to launch, or press Enter for a smooth pull."
         ></canvas>
-        <div class="ripcord-foot">
-          <span class="quiet-note">Pull steadily for clean gear mesh. Hesitation slips teeth.</span>
-          <button type="button" class="micro-btn" data-pull-button>Pull cord</button>
-        </div>
       </div>
 
-      <!-- 3. Arena Stage + Whisper-Quiet Spin-Decay Curve -->
-      <div class="panel arena-panel">
-        <div class="arena-head">
-          <div class="arena-toggle" role="group" aria-label="Arena surface">
-            <button type="button" class="seg-btn is-active" data-arena="plastic" aria-pressed="true">
-              Plastic Stadium
-            </button>
-            <button type="button" class="seg-btn" data-arena="wok" aria-pressed="false">
-              Kadai Wok
-            </button>
-          </div>
-          <button type="button" class="micro-btn" data-reset-button disabled>Reset</button>
+      <div class="arena-block">
+        <div class="arena-toggle" role="group" aria-label="Arena surface">
+          <button type="button" class="seg-btn is-active" data-arena="plastic" aria-pressed="true">
+            Plastic stadium
+          </button>
+          <button type="button" class="seg-btn" data-arena="wok" aria-pressed="false">
+            Kadai wok
+          </button>
         </div>
-
-        <p class="arena-caption" data-arena-caption>
-          Sloped polymer dish, 3 knockout pockets, high grip
-        </p>
 
         <div class="arena-stage">
           <canvas
@@ -157,26 +112,14 @@ import { DISKS, RINGS, TIPS } from '../../lib/systems/parts';
         </div>
 
         <p class="match-status" data-match-status data-tone="idle" aria-live="polite">
-          Your custom build vs. stock mid-weight rival. Pull the cord to launch.
+          Pull the cord to launch.
         </p>
 
-        <div class="graph-block">
-          <div class="graph-head">
-            <span class="panel-label">Spin decay (RPM)</span>
-            <span class="graph-legend">
-              <span class="legend-item"><i class="swatch swatch-player"></i>Yours</span>
-              <span class="legend-item"><i class="swatch swatch-rival"></i>Rival</span>
-              <span class="legend-item" data-prev-legend hidden>
-                <i class="swatch swatch-prev"></i>Previous
-              </span>
-            </span>
-          </div>
-          <canvas
-            class="graph-canvas"
-            data-graph-canvas
-            aria-label="Live rotational speed decay graph comparing your top against the rival"
-          ></canvas>
-        </div>
+        <canvas
+          class="graph-canvas"
+          data-graph-canvas
+          aria-label="Rotational speed decay curve comparing your top against the rival"
+        ></canvas>
       </div>
     </section>
   </article>
@@ -192,209 +135,94 @@ import { DISKS, RINGS, TIPS } from '../../lib/systems/parts';
 </script>
 
 <style>
-  .systems-page {
-    --accent: #b8562b;
-    --rival: #4d6f8c;
-    --surface: #fafafa;
-  }
-
   .sandbox {
-    margin-top: 2rem;
+    margin-top: 2.5rem;
     display: flex;
     flex-direction: column;
-    gap: 1.15rem;
+    gap: 2.25rem;
   }
 
-  .panel {
-    border: 1px solid var(--rule);
-    border-radius: 6px;
-    background: var(--paper);
-    padding: 1rem;
-  }
-
-  .panel-label {
-    font-size: 0.75rem;
-    font-weight: 500;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--quiet);
-  }
-
-  .micro-btn {
-    appearance: none;
-    background: var(--paper);
-    color: var(--ink);
-    border: 1px solid var(--rule);
-    border-radius: 4px;
-    padding: 0.25rem 0.6rem;
-    font: 500 0.75rem/1.3 ui-sans-serif, system-ui, -apple-system, sans-serif;
-    cursor: pointer;
-    transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
-  }
-
-  .micro-btn:hover:not(:disabled) {
-    border-color: var(--ink);
-  }
-
-  .micro-btn:focus-visible,
   .seg-btn:focus-visible,
   .ripcord-canvas:focus-visible {
     outline: 2px solid var(--ink);
     outline-offset: 2px;
   }
 
-  .micro-btn:disabled {
-    opacity: 0.4;
-    cursor: default;
-  }
-
-  /* 1. Build & Studio Panel */
-  .build-panel {
+  .build-stage {
     display: grid;
-    grid-template-columns: 215px minmax(0, 1fr);
-    gap: 1.15rem;
-    align-items: stretch;
-  }
-
-  .studio-wrap {
-    display: flex;
-    flex-direction: column;
-    border: 1px solid #eceef1;
-    border-radius: 4px;
-    background: var(--surface);
-    padding: 0.55rem;
-  }
-
-  .studio-head {
-    display: flex;
-    justify-content: space-between;
+    grid-template-columns: 210px minmax(0, 1fr);
+    gap: 1.5rem;
     align-items: center;
-    gap: 0.5rem;
-    margin-bottom: 0.25rem;
   }
 
   .studio-canvas {
     display: block;
     width: 100%;
-    height: 190px;
-  }
-
-  .studio-hint {
-    margin: 0.25rem 0 0;
-    text-align: center;
-    font-size: 0.72rem;
-    color: var(--quiet);
+    height: 196px;
+    touch-action: manipulation;
   }
 
   .parts-controls {
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
-    gap: 0.85rem;
+    gap: 1rem;
     min-width: 0;
   }
 
   .part-group {
     display: flex;
     flex-direction: column;
-    gap: 0.32rem;
-  }
-
-  .part-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 0.5rem;
-    flex-wrap: wrap;
+    gap: 0.35rem;
   }
 
   .part-name {
-    font-size: 0.8125rem;
-    font-weight: 500;
-    color: var(--ink);
-  }
-
-  .part-note {
-    font-size: 0.75rem;
+    font-size: 0.875rem;
     color: var(--quiet);
   }
 
   .seg-row {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.35rem;
+    gap: 0.45rem;
   }
 
   .seg-btn {
     appearance: none;
-    background: var(--paper);
+    background: transparent;
     color: var(--quiet);
     border: 1px solid var(--rule);
-    border-radius: 4px;
-    padding: 0.42rem 0.35rem;
-    font: 500 0.8rem/1.2 ui-sans-serif, system-ui, -apple-system, sans-serif;
+    border-radius: 3px;
+    min-height: 2.5rem;
+    padding: 0.5rem 0.5rem;
+    font: 400 0.875rem/1.2 ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
     cursor: pointer;
     text-align: center;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+    transition: border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
   }
 
   .seg-btn:hover {
-    border-color: #9ca3af;
+    border-color: #a8a39b;
     color: var(--ink);
   }
 
   .seg-btn.is-active {
-    background: var(--ink);
-    border-color: var(--ink);
-    color: var(--paper);
-  }
-
-  .build-specs {
-    margin: 0.15rem 0 0;
-    padding-top: 0.65rem;
-    border-top: 1px solid #eceef1;
-    font: 400 0.75rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
-    color: var(--quiet);
-  }
-
-  /* 2. Ripcord Panel */
-  .ripcord-panel {
-    display: flex;
-    flex-direction: column;
-    gap: 0.45rem;
-  }
-
-  .panel-bar {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: 0.35rem 0.75rem;
-  }
-
-  .pull-readout {
-    font: 400 0.75rem/1.3 ui-monospace, SFMono-Regular, Menlo, monospace;
-    color: var(--quiet);
-  }
-
-  .pull-readout[data-state='clean'] {
     color: var(--ink);
+    font-weight: 500;
+    border-color: var(--ink);
+    box-shadow: inset 0 -1.5px 0 var(--ink);
   }
 
-  .pull-readout[data-state='slip'] {
-    color: var(--accent);
+  .ripcord-stage {
+    width: 100%;
   }
 
   .ripcord-canvas {
     display: block;
     width: 100%;
     height: 62px;
-    border: 1px solid #eceef1;
-    border-radius: 4px;
-    background: var(--surface);
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
@@ -405,54 +233,27 @@ import { DISKS, RINGS, TIPS } from '../../lib/systems/parts';
     cursor: grabbing;
   }
 
-  .ripcord-foot {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.75rem;
-  }
-
-  .quiet-note {
-    font-size: 0.75rem;
-    color: var(--quiet);
-  }
-
-  /* 3. Arena & Decay Curve Panel */
-  .arena-panel {
+  .arena-block {
     display: flex;
     flex-direction: column;
-    gap: 0.65rem;
-  }
-
-  .arena-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.6rem;
-    flex-wrap: wrap;
+    gap: 1rem;
   }
 
   .arena-toggle {
     display: inline-grid;
     grid-template-columns: repeat(2, minmax(0, auto));
-    gap: 0.35rem;
+    gap: 0.45rem;
+    align-self: flex-start;
   }
 
   .arena-toggle .seg-btn {
-    padding: 0.38rem 0.75rem;
-  }
-
-  .arena-caption {
-    margin: 0;
-    font-size: 0.8125rem;
-    color: var(--quiet);
+    padding: 0.5rem 0.9rem;
   }
 
   .arena-stage {
     display: flex;
     justify-content: center;
     align-items: center;
-    padding-block: 0.2rem;
   }
 
   .arena-canvas {
@@ -464,91 +265,30 @@ import { DISKS, RINGS, TIPS } from '../../lib/systems/parts';
 
   .match-status {
     margin: 0;
-    min-height: 1.45em;
-    font: 400 0.8125rem/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+    min-height: 1.5em;
+    font-size: 0.9375rem;
+    line-height: 1.5;
     color: var(--quiet);
   }
 
-  .match-status[data-tone='live'] {
+  .match-status[data-tone='done'] {
     color: var(--ink);
-  }
-
-  .match-status[data-tone='win'] {
-    color: var(--ink);
-    font-weight: 500;
-  }
-
-  .match-status[data-tone='loss'] {
-    color: var(--accent);
-  }
-
-  .graph-block {
-    padding-top: 0.75rem;
-    border-top: 1px solid #eceef1;
-  }
-
-  .graph-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.35rem 0.75rem;
-    margin-bottom: 0.35rem;
-  }
-
-  .graph-legend {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.8rem;
-    font-size: 0.72rem;
-    color: var(--quiet);
-  }
-
-  .legend-item {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.32rem;
-  }
-
-  .legend-item[hidden] {
-    display: none;
-  }
-
-  .swatch {
-    display: inline-block;
-    width: 12px;
-    height: 0;
-    border-top: 2px solid currentColor;
-  }
-
-  .swatch-player {
-    border-top-color: var(--accent);
-  }
-
-  .swatch-rival {
-    border-top-style: dashed;
-    border-top-color: var(--rival);
-  }
-
-  .swatch-prev {
-    border-top-style: dotted;
-    border-top-color: rgba(184, 86, 43, 0.45);
   }
 
   .graph-canvas {
     display: block;
     width: 100%;
-    height: 112px;
+    height: 92px;
   }
 
-  /* Responsive layout down to 390px and below */
   @media (max-width: 580px) {
-    .panel {
-      padding: 0.85rem;
+    .sandbox {
+      gap: 1.75rem;
     }
 
-    .build-panel {
+    .build-stage {
       grid-template-columns: 1fr;
+      gap: 1rem;
     }
 
     .studio-canvas {
@@ -556,18 +296,14 @@ import { DISKS, RINGS, TIPS } from '../../lib/systems/parts';
     }
 
     .seg-btn {
-      font-size: 0.75rem;
-      padding: 0.42rem 0.25rem;
+      font-size: 0.8125rem;
+      padding: 0.5rem 0.35rem;
     }
 
     .arena-toggle {
-      flex: 1 1 auto;
+      align-self: stretch;
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .ripcord-foot {
-      flex-wrap: wrap;
     }
   }
 </style>

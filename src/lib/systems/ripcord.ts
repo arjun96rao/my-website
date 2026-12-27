@@ -1,19 +1,179 @@
+import { resizeCanvasToDisplaySize } from './geometry';
+
 export interface RipcordLaunchMetrics {
-  quality: number; // 0.2 .. 1.0
-  speedScore: number; // 0 .. 1
-  smoothnessScore: number; // 0 .. 1
+  quality: number; // 0.18 .. 1.0
   slipCount: number;
   label: string;
 }
 
 export interface RipcordCallbacks {
   onLaunch: (metrics: RipcordLaunchMetrics) => void;
-  onPullStateChange?: (pulling: boolean) => void;
+  onActivity?: () => void;
 }
 
-interface PullSample {
+export interface PullSample {
   t: number;
   p: number;
+}
+
+const TOOTH_PITCH = 7;
+const GEAR_TEETH = 10;
+const PITCH_R = (GEAR_TEETH * TOOTH_PITCH) / (Math.PI * 2); // ~11.14px, matches rack pitch exactly
+const BIN_COUNT = 16;
+const BIN_START = 0.06;
+const BIN_END = 0.94;
+const BIN_STEP = (BIN_END - BIN_START) / BIN_COUNT;
+
+/**
+ * Evaluates a ripcord pull using fixed spatial tooth-crossing bins with linear timestamp
+ * interpolation so 60Hz, 120Hz, and 240Hz displays measure identical velocity variance.
+ */
+export function evaluatePullSamples(
+  samples: ReadonlyArray<PullSample>,
+  liveStallSlips = 0,
+): RipcordLaunchMetrics {
+  if (samples.length < 2) {
+    return { quality: 0.22, slipCount: Math.max(1, liveStallSlips), label: 'Short pull' };
+  }
+
+  // Count distinct forward samples (blocks 2-event teleports) and detect mid-pull reversals
+  // using cumulative pullback from peak so detection is identical at 60Hz, 120Hz, and 240Hz.
+  let progressiveSamples = 0;
+  let maxP = samples[0].p;
+  let reversalSlips = 0;
+  let inReversal = false;
+  let lastReversalTime = -1000;
+
+  const binTimes: Array<number | null> = new Array(BIN_COUNT + 1).fill(null);
+  const reversalBins = new Set<number>();
+  let nextBin = 0;
+
+  // Fast-forward nextBin past starting progress
+  while (nextBin <= BIN_COUNT && BIN_START + nextBin * BIN_STEP <= samples[0].p) {
+    binTimes[nextBin] = samples[0].t;
+    nextBin++;
+  }
+
+  for (let i = 1; i < samples.length; i++) {
+    const prev = samples[i - 1];
+    const curr = samples[i];
+    const dp = curr.p - prev.p;
+
+    if (curr.p > maxP + 0.002) {
+      progressiveSamples++;
+      maxP = curr.p;
+      inReversal = false;
+    } else if (
+      !inReversal &&
+      maxP > 0.08 &&
+      maxP < 0.92 &&
+      maxP - curr.p > 0.024 &&
+      curr.t - lastReversalTime > 120
+    ) {
+      reversalSlips++;
+      reversalBins.add(nextBin);
+      reversalBins.add(nextBin + 1);
+      inReversal = true;
+      lastReversalTime = curr.t;
+    }
+
+    if (dp > 0) {
+      while (nextBin <= BIN_COUNT) {
+        const targetP = BIN_START + nextBin * BIN_STEP;
+        if (curr.p < targetP) break;
+        const frac = (targetP - prev.p) / dp;
+        binTimes[nextBin] = prev.t + Math.max(0, Math.min(1, frac)) * (curr.t - prev.t);
+        nextBin++;
+      }
+    }
+  }
+
+  // Compute bin-to-bin speeds purely from spatial tooth crossings (refresh-rate invariant!)
+  const binSpeeds: number[] = [];
+  let firstBinIdx = -1;
+  let lastBinIdx = -1;
+  let stutterSlips = 0;
+  let lastStutterBin = -10;
+
+  for (let b = 0; b <= BIN_COUNT; b++) {
+    if (binTimes[b] === null) continue;
+    if (firstBinIdx === -1) firstBinIdx = b;
+    lastBinIdx = b;
+
+    if (b > 0 && binTimes[b - 1] !== null) {
+      const binDt = Math.max(0.002, (binTimes[b]! - binTimes[b - 1]!) / 1000);
+      const speed = BIN_STEP / binDt;
+
+      // Detect mid-pull stalls or abrupt decelerations across tooth bins (skip bins already counted as reversals)
+      if (!reversalBins.has(b) && b - lastStutterBin >= 2) {
+        const prevSpeed = binSpeeds.length > 0 ? binSpeeds[binSpeeds.length - 1] : 0;
+        const stalled = binDt > 0.115 && prevSpeed > 0.65;
+        const sharpDrop = prevSpeed > 1.3 && speed < prevSpeed * 0.36 && binDt > 0.025;
+        if (stalled || sharpDrop) {
+          stutterSlips++;
+          lastStutterBin = b;
+        }
+      }
+      binSpeeds.push(speed);
+    }
+  }
+
+  const totalSlips = Math.max(liveStallSlips, reversalSlips + stutterSlips);
+
+  // Average pull speed across crossed tooth span
+  let avgSpeed = 0.6;
+  if (firstBinIdx >= 0 && lastBinIdx > firstBinIdx) {
+    const spanP = (lastBinIdx - firstBinIdx) * BIN_STEP;
+    const spanT = Math.max(0.05, (binTimes[lastBinIdx]! - binTimes[firstBinIdx]!) / 1000);
+    avgSpeed = spanP / spanT;
+  } else {
+    const spanP = Math.max(0.1, maxP - samples[0].p);
+    const spanT = Math.max(0.06, (samples[samples.length - 1].t - samples[0].t) / 1000);
+    avgSpeed = spanP / spanT;
+  }
+
+  // Brisk smooth human pull: ~2.4 to 4.5 progress/sec
+  const speedScore = Math.max(0.24, Math.min(1, avgSpeed / 3.2));
+
+  // Velocity variance (coefficient of variation) across spatial bins
+  let cvSmoothness = 1;
+  if (binSpeeds.length >= 3) {
+    const mean = binSpeeds.reduce((a, b) => a + b, 0) / binSpeeds.length;
+    if (mean > 0.1) {
+      const variance =
+        binSpeeds.reduce((acc, v) => acc + (v - mean) * (v - mean), 0) / binSpeeds.length;
+      const cv = Math.sqrt(variance) / mean;
+      cvSmoothness = Math.max(0.26, Math.min(1, 1.15 - cv * 0.72));
+    }
+  }
+
+  // Block 2-event teleports by requiring >= 4 progressive samples
+  const teleportPenalty = progressiveSamples < 4 ? 0.38 : 1;
+  const effectiveSlips = progressiveSamples < 4 ? Math.max(1, totalSlips) : totalSlips;
+  const slipPenalty = Math.max(0.3, Math.pow(0.74, effectiveSlips));
+  const smoothness = cvSmoothness * slipPenalty * teleportPenalty;
+
+  const completion = Math.min(1, Math.max(0.1, maxP - samples[0].p) / 0.86);
+
+  // Multiplicative quality so tooth slips and stutters visibly slash launch RPM
+  const quality = Math.max(0.18, Math.min(1, speedScore * smoothness * completion));
+
+  let label = 'Clean pull';
+  if (effectiveSlips >= 2) {
+    label = `${effectiveSlips} teeth slipped`;
+  } else if (effectiveSlips === 1) {
+    label = 'One tooth slipped';
+  } else if (speedScore < 0.55) {
+    label = 'Slow steady pull';
+  } else if (quality >= 0.84) {
+    label = 'Clean fast pull';
+  }
+
+  return {
+    quality,
+    slipCount: effectiveSlips,
+    label,
+  };
 }
 
 export class RipcordLauncher {
@@ -22,7 +182,7 @@ export class RipcordLauncher {
   private callbacks: RipcordCallbacks;
 
   private width = 600;
-  private height = 64;
+  private height = 62;
   private dpr = 1;
 
   private progress = 0; // 0 = loaded, 1 = pulled clear
@@ -32,18 +192,21 @@ export class RipcordLauncher {
   private dragStartProgress = 0;
 
   private pinionAngle = 0;
-  private slipFlash = 0;
-  private jitterOffset = 0;
-  private slipCount = 0;
-  private lastSampleTime = 0;
-  private lastVelocity = 0;
+  private kickbackAngle = 0;
+  private slipNotches: number[] = [];
+  private liveStallSlips = 0;
+  private highestBin = -1;
+  private lastForwardCrossTime = 0;
+  private lastBinSpeed = 0;
   private lastSlipTime = -1000;
+  private lastMoveTime = 0;
   private samples: PullSample[] = [];
 
   private state: 'ready' | 'pulling' | 'launched' | 'reloading' | 'auto-pulling' = 'ready';
   private reloadTimer = 0;
   private autoPullProgress = 0;
-  private disabled = false;
+  private autoPullTargetQuality = 0.9;
+  private reducedMotion = false;
 
   constructor(canvas: HTMLCanvasElement, callbacks: RipcordCallbacks) {
     this.canvas = canvas;
@@ -57,47 +220,58 @@ export class RipcordLauncher {
   }
 
   resize(): void {
-    const rect = this.canvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.width = rect.width;
-    this.height = rect.height;
-    this.canvas.width = Math.round(rect.width * this.dpr);
-    this.canvas.height = Math.round(rect.height * this.dpr);
+    const size = resizeCanvasToDisplaySize(this.canvas);
+    if (!size) return;
+    this.width = size.width;
+    this.height = size.height;
+    this.dpr = size.dpr;
   }
 
-  setDisabled(disabled: boolean): void {
-    this.disabled = disabled;
-    if (!disabled && this.state === 'launched') {
-      this.state = 'reloading';
-      this.reloadTimer = 0;
-    }
+  isAnimating(): boolean {
+    return (
+      this.state !== 'ready' ||
+      Math.abs(this.kickbackAngle) > 0.005 ||
+      this.dragging
+    );
   }
 
   resetReady(): void {
     this.dragging = false;
     this.pointerId = null;
     this.progress = 0;
-    this.slipCount = 0;
-    this.slipFlash = 0;
-    this.jitterOffset = 0;
+    this.kickbackAngle = 0;
+    this.slipNotches = [];
+    this.liveStallSlips = 0;
     this.samples = [];
     this.state = 'ready';
-    this.disabled = false;
   }
 
-  /** Keyboard-accessible smooth launch alternative */
-  triggerSmoothLaunch(qualityTarget = 0.91): void {
-    if (this.disabled || this.state === 'auto-pulling') return;
+  /** Keyboard-accessible smooth launch alternative (Enter / Space on the ripcord itself). */
+  triggerSmoothLaunch(qualityTarget = 0.91, reducedMotion = false): void {
+    this.reducedMotion = reducedMotion;
+    if (this.state === 'auto-pulling') return;
+    this.slipNotches = [];
+    this.liveStallSlips = 0;
+    this.samples = [];
+    this.kickbackAngle = 0;
+
+    if (reducedMotion) {
+      this.progress = 0;
+      this.state = 'ready';
+      this.callbacks.onLaunch({
+        quality: qualityTarget,
+        slipCount: 0,
+        label: 'Clean pull',
+      });
+      this.callbacks.onActivity?.();
+      return;
+    }
+
     this.state = 'auto-pulling';
     this.autoPullProgress = 0;
-    this.slipCount = 0;
-    this.samples = [];
+    this.autoPullTargetQuality = qualityTarget;
     this.progress = 0;
-    this.callbacks.onPullStateChange?.(true);
-
-    // Store desired quality in reloadTimer temporarily? Better: compute cleanly on finish
-    this.reloadTimer = qualityTarget;
+    this.callbacks.onActivity?.();
   }
 
   private getTrackMetrics(): {
@@ -106,39 +280,56 @@ export class RipcordLauncher {
     handleHomeX: number;
     pullTravel: number;
   } {
-    const housingX = 8;
-    const housingW = Math.min(82, Math.max(66, this.width * 0.16));
-    const handleR = 16;
-    const handleHomeX = housingX + housingW + Math.min(115, this.width * 0.24);
-    const maxHandleX = this.width - handleR - 14;
-    const pullTravel = Math.max(90, maxHandleX - handleHomeX);
+    const narrow = this.width < 460;
+    const housingX = narrow ? 6 : 8;
+    const housingW = narrow ? 52 : Math.min(72, Math.max(58, this.width * 0.13));
+    const handleR = 15;
+    const handleHomeX = narrow
+      ? housingX + housingW + 24
+      : housingX + housingW + Math.min(82, this.width * 0.15);
+    const maxHandleX = this.width - handleR - (narrow ? 10 : 14);
+    const pullTravel = Math.max(120, maxHandleX - handleHomeX);
     return { housingX, housingW, handleHomeX, pullTravel };
+  }
+
+  private recordSlip(now: number, dir: number): void {
+    this.liveStallSlips += 1;
+    this.lastSlipTime = now;
+    this.slipNotches.push(this.progress);
+    if (!this.reducedMotion) {
+      // Crisp half-tooth kickback on the meshing pinion
+      this.kickbackAngle = dir * (Math.PI / GEAR_TEETH);
+    }
   }
 
   private bindEvents(): void {
     this.canvas.addEventListener('pointerdown', (e) => {
-      if (this.disabled) return;
+      if (e.button !== 0) return;
       if (this.state !== 'ready' && this.state !== 'reloading') return;
 
       const rect = this.canvas.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const { housingX, housingW } = this.getTrackMetrics();
 
-      // Allow grabbing anywhere on the ripcord strip or finger ring to the right of the housing
       if (x < housingX + housingW - 10) return;
 
+      e.preventDefault();
       this.dragging = true;
       this.pointerId = e.pointerId;
       this.canvas.setPointerCapture(e.pointerId);
       this.state = 'pulling';
       this.dragStartX = x;
       this.dragStartProgress = this.progress;
-      this.slipCount = 0;
-      this.lastVelocity = 0;
+      this.liveStallSlips = 0;
+      this.slipNotches = [];
+      this.highestBin = Math.floor((this.progress - BIN_START) / BIN_STEP);
+      this.lastBinSpeed = 0;
       const now = performance.now();
-      this.lastSampleTime = now;
+      this.lastForwardCrossTime = now;
+      this.lastMoveTime = now;
+      this.lastSlipTime = -1000;
       this.samples = [{ t: now, p: this.progress }];
-      this.callbacks.onPullStateChange?.(true);
+      this.callbacks.onActivity?.();
     });
 
     this.canvas.addEventListener('pointermove', (e) => {
@@ -147,36 +338,56 @@ export class RipcordLauncher {
       const x = e.clientX - rect.left;
       const { pullTravel } = this.getTrackMetrics();
       const now = performance.now();
-      const dt = Math.max(0.004, (now - this.lastSampleTime) / 1000);
 
       const rawProgress = this.dragStartProgress + (x - this.dragStartX) / pullTravel;
       const nextProgress = Math.max(0, Math.min(1, rawProgress));
       const dp = nextProgress - this.progress;
-      const vel = dp / dt; // progress units per second
 
-      // Detect tooth slips: reversing mid-pull, sharp jerky acceleration drops, or stalling after speed
-      if (this.progress > 0.08 && this.progress < 0.92 && now - this.lastSlipTime > 110) {
-        const reversed = dp < -0.014;
-        const stalledAfterFast = this.lastVelocity > 1.8 && vel < 0.25 && dt > 0.025;
-        const violentJerk =
-          this.lastVelocity > 0.6 && vel > 0.6 && Math.abs(vel - this.lastVelocity) > 8.5;
+      // Live reversal slip feedback
+      if (
+        this.progress > 0.08 &&
+        this.progress < 0.92 &&
+        dp < -0.012 &&
+        now - this.lastSlipTime > 110
+      ) {
+        this.recordSlip(now, 1);
+      }
 
-        if (reversed || stalledAfterFast || violentJerk) {
-          this.slipCount += 1;
-          this.slipFlash = 1;
-          this.jitterOffset = (reversed ? -1 : 1) * 3.5;
-          this.lastSlipTime = now;
+      // Live spatial tooth-bin crossings
+      if (dp > 0) {
+        const targetBin = Math.min(
+          BIN_COUNT,
+          Math.floor((nextProgress - BIN_START) / BIN_STEP),
+        );
+        if (targetBin > this.highestBin) {
+          const binsCrossed = targetBin - Math.max(0, this.highestBin);
+          const dtSec = Math.max(0.002, (now - this.lastForwardCrossTime) / 1000);
+          const binSpeed = (binsCrossed * BIN_STEP) / dtSec;
+
+          if (
+            this.highestBin >= 1 &&
+            this.lastBinSpeed > 1.3 &&
+            binSpeed < this.lastBinSpeed * 0.36 &&
+            dtSec > 0.025 &&
+            now - this.lastSlipTime > 120
+          ) {
+            this.recordSlip(now, -1);
+          }
+
+          this.highestBin = targetBin;
+          this.lastForwardCrossTime = now;
+          this.lastBinSpeed = binSpeed;
         }
       }
 
-      // Spin pinion gear in proportion to forward tooth travel (reduced slightly during slip)
-      const meshFactor = this.slipFlash > 0.4 ? 0.35 : 1;
-      this.pinionAngle += Math.max(0, dp) * Math.PI * 11 * meshFactor;
+      // Exact rack-and-pinion kinematics: rotation = linear travel / pitch radius
+      const travelPx = Math.max(0, dp) * pullTravel;
+      this.pinionAngle -= travelPx / PITCH_R;
 
       this.progress = nextProgress;
-      this.lastVelocity = vel;
-      this.lastSampleTime = now;
+      this.lastMoveTime = now;
       this.samples.push({ t: now, p: this.progress });
+      this.callbacks.onActivity?.();
 
       if (this.progress >= 0.95) {
         this.finishPull(true);
@@ -198,146 +409,91 @@ export class RipcordLauncher {
       try {
         this.canvas.releasePointerCapture(this.pointerId);
       } catch {
-        // Ignore if already released
+        // Ignore if capture already released
       }
       this.pointerId = null;
     }
-    this.callbacks.onPullStateChange?.(false);
 
     if (!reachedEnd && this.progress < 0.5) {
-      // Short tentative tug: retract cleanly back to ready
       this.state = 'reloading';
       this.reloadTimer = 0;
+      this.callbacks.onActivity?.();
       return;
     }
 
-    const metrics = this.evaluatePull();
+    const metrics = evaluatePullSamples(this.samples, this.liveStallSlips);
     this.progress = 1.05;
     this.state = 'launched';
     this.reloadTimer = 0;
     this.callbacks.onLaunch(metrics);
+    this.callbacks.onActivity?.();
   }
 
-  private evaluatePull(): RipcordLaunchMetrics {
-    if (this.samples.length < 2) {
-      return {
-        quality: 0.45,
-        speedScore: 0.5,
-        smoothnessScore: 0.8,
-        slipCount: this.slipCount,
-        label: 'Short pull',
-      };
-    }
-
-    // Find start of real forward motion
-    let startIdx = 0;
-    while (startIdx < this.samples.length - 1 && this.samples[startIdx].p < 0.04) {
-      startIdx++;
-    }
-    const active = this.samples.slice(Math.max(0, startIdx - 1));
-    const totalP = Math.max(0.1, active[active.length - 1].p - active[0].p);
-    const totalTime = Math.max(0.06, (active[active.length - 1].t - active[0].t) / 1000);
-    const avgSpeed = totalP / totalTime; // progress / sec
-
-    // Sweet spot for a brisk human ripcord pull: ~2.6 to 5.5 progress/sec (~0.18s - 0.38s full throw)
-    const speedScore = Math.max(0.22, Math.min(1, avgSpeed / 3.4));
-
-    // Measure smoothness via local speed variance + pause/reversal penalties
-    const segSpeeds: number[] = [];
-    let pauseCount = 0;
-    for (let i = 1; i < active.length; i++) {
-      const dt = (active[i].t - active[i - 1].t) / 1000;
-      if (dt < 0.005) continue;
-      const v = (active[i].p - active[i - 1].p) / dt;
-      if (dt > 0.065 && v < 0.4) {
-        pauseCount++;
-      }
-      segSpeeds.push(Math.max(0, v));
-    }
-
-    let smoothnessScore = 1;
-    if (segSpeeds.length >= 3) {
-      const mean = segSpeeds.reduce((a, b) => a + b, 0) / segSpeeds.length;
-      if (mean > 0.1) {
-        const variance =
-          segSpeeds.reduce((acc, v) => acc + (v - mean) * (v - mean), 0) / segSpeeds.length;
-        const cv = Math.sqrt(variance) / mean;
-        smoothnessScore = Math.max(0.35, Math.min(1, 1.18 - cv * 0.42));
-      }
-    }
-
-    const totalSlips = this.slipCount + (pauseCount > 0 ? 1 : 0);
-    const slipPenalty = Math.max(0.42, 1 - totalSlips * 0.14);
-    const finalSmooth = smoothnessScore * slipPenalty;
-
-    const pullCompletion = Math.min(1, totalP / 0.88);
-    const quality = Math.max(
-      0.22,
-      Math.min(1, (0.58 * speedScore + 0.42 * finalSmooth) * (0.72 + 0.28 * pullCompletion)),
-    );
-
-    let label = 'Clean pull';
-    if (totalSlips >= 2) {
-      label = `${totalSlips} teeth slipped`;
-    } else if (totalSlips === 1) {
-      label = '1 tooth slipped';
-    } else if (speedScore < 0.55) {
-      label = 'Slow steady pull';
-    } else if (quality >= 0.86) {
-      label = 'Clean fast pull';
-    }
-
-    return {
-      quality,
-      speedScore,
-      smoothnessScore: finalSmooth,
-      slipCount: totalSlips,
-      label,
-    };
-  }
-
-  update(dt: number): void {
+  update(dt: number, reducedMotion = false): void {
+    this.reducedMotion = reducedMotion;
     const safeDt = Math.min(dt, 0.05);
 
-    if (this.slipFlash > 0) {
-      this.slipFlash = Math.max(0, this.slipFlash - safeDt * 4.5);
+    if (reducedMotion) {
+      this.kickbackAngle = 0;
+    } else {
+      this.kickbackAngle *= Math.pow(0.0002, safeDt);
+      if (Math.abs(this.kickbackAngle) < 0.004) this.kickbackAngle = 0;
     }
-    this.jitterOffset *= Math.pow(0.0005, safeDt);
-    if (Math.abs(this.jitterOffset) < 0.05) this.jitterOffset = 0;
+
+    // Detect mid-pull stalls even when pointer stops firing move events
+    if (
+      this.dragging &&
+      this.state === 'pulling' &&
+      this.progress > 0.1 &&
+      this.progress < 0.92 &&
+      this.highestBin >= 1
+    ) {
+      const now = performance.now();
+      if (
+        now - this.lastForwardCrossTime > 135 &&
+        now - this.lastMoveTime > 95 &&
+        now - this.lastSlipTime > 170
+      ) {
+        this.recordSlip(now, -1);
+      }
+    }
 
     if (this.state === 'auto-pulling') {
-      this.autoPullProgress += safeDt / 0.28;
+      const { pullTravel } = this.getTrackMetrics();
+      this.autoPullProgress += safeDt / 0.26;
       const eased = 1 - Math.pow(1 - Math.min(1, this.autoPullProgress), 2.2);
       const dp = eased - this.progress;
       this.progress = eased;
-      this.pinionAngle += Math.max(0, dp) * Math.PI * 11;
+      this.pinionAngle -= (Math.max(0, dp) * pullTravel) / PITCH_R;
 
       if (this.autoPullProgress >= 1) {
-        const targetQ = this.reloadTimer || 0.9;
         this.progress = 1.05;
         this.state = 'launched';
         this.reloadTimer = 0;
-        this.callbacks.onPullStateChange?.(false);
         this.callbacks.onLaunch({
-          quality: targetQ,
-          speedScore: targetQ,
-          smoothnessScore: 0.96,
+          quality: this.autoPullTargetQuality,
           slipCount: 0,
           label: 'Clean pull',
         });
       }
     } else if (this.state === 'launched') {
-      this.pinionAngle += safeDt * Math.max(0, 14 - this.reloadTimer * 18);
+      this.pinionAngle -= safeDt * Math.max(0, 12 - this.reloadTimer * 18);
       this.reloadTimer += safeDt;
-      if (this.reloadTimer > 0.72 && !this.disabled) {
+      if (this.reloadTimer > 0.68) {
         this.state = 'reloading';
         this.reloadTimer = 0;
+        this.slipNotches = [];
       }
     } else if (this.state === 'reloading') {
-      this.progress += (0 - this.progress) * Math.min(1, safeDt * 12);
-      if (Math.abs(this.progress) < 0.008) {
+      if (reducedMotion) {
         this.progress = 0;
         this.state = 'ready';
+      } else {
+        this.progress += (0 - this.progress) * Math.min(1, safeDt * 13);
+        if (Math.abs(this.progress) < 0.008) {
+          this.progress = 0;
+          this.state = 'ready';
+        }
       }
     }
   }
@@ -349,190 +505,174 @@ export class RipcordLauncher {
     const midY = h * 0.5;
     const { housingX, housingW, handleHomeX, pullTravel } = this.getTrackMetrics();
 
+    // Rack strip sits slightly below center so the meshing pinion sits tangent directly above its teeth
+    const cordY = midY + 9;
+    const toothBaseY = cordY - 1.5;
+    const toothTipY = cordY - 5.2;
+    const pitchLineY = (toothBaseY + toothTipY) * 0.5;
+    const gearX = housingX + housingW * 0.48;
+    const gearY = pitchLineY - PITCH_R;
+
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
     ctx.clearRect(0, 0, w, h);
 
-    // Subtle track guide rail
+    // Subtle paper-neutral guide hairline
     const railStart = housingX + housingW;
-    const railEnd = w - 16;
-    ctx.strokeStyle = '#e6e8ec';
+    const railEnd = w - 12;
+    ctx.strokeStyle = '#e5e2dc';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(railStart, midY);
-    ctx.lineTo(railEnd, midY);
+    ctx.moveTo(railStart, cordY);
+    ctx.lineTo(railEnd, cordY);
     ctx.stroke();
 
-    // Subtle distance ticks along track
-    const tickCount = 12;
-    for (let i = 1; i <= tickCount; i++) {
-      const tx = railStart + ((railEnd - railStart) * i) / (tickCount + 1);
-      ctx.beginPath();
-      ctx.moveTo(tx, midY + 12);
-      ctx.lineTo(tx, midY + (i % 3 === 0 ? 18 : 15));
-      ctx.stroke();
-    }
-
-    // Pull prompt arrow when ready
+    // Quiet pull prompt when ready and space permits
     if (this.state === 'ready' && this.progress < 0.03) {
-      const promptX = handleHomeX + 34;
-      if (promptX + 75 < railEnd) {
+      const promptX = handleHomeX + 28;
+      if (promptX + 68 < railEnd) {
         ctx.save();
-        ctx.fillStyle = '#8a919b';
-        ctx.font = '400 11px ui-sans-serif, system-ui, -apple-system, sans-serif';
+        ctx.fillStyle = '#8b877f';
+        ctx.font = '400 11.5px ui-sans-serif, system-ui, -apple-system, sans-serif';
         ctx.textBaseline = 'middle';
-        ctx.fillText('Drag to pull →', promptX, midY);
+        ctx.fillText('Drag to pull →', promptX, cordY);
         ctx.restore();
       }
     }
 
-    // Draw Zipper-Toothed Ripcord Strip (slides right through launcher housing)
+    // Draw zipper-toothed ripcord strip
     const clampedP = Math.min(1.05, Math.max(0, this.progress));
     const handleX = handleHomeX + clampedP * pullTravel;
-    const cordLength = handleHomeX - housingX + 18;
+    const cordLength = handleHomeX - housingX + 14;
     const cordStartX = handleX - cordLength;
-    const cordY = midY + this.jitterOffset * 0.45;
-    const cordH = 9;
 
     ctx.save();
-    // Clip cord so it only appears emerging cleanly from left/right of housing
-    const visibleStartX = Math.max(housingX - 6, cordStartX);
+    const visibleStartX = Math.max(housingX - 4, cordStartX);
     const visibleEndX = handleX - 13;
 
     if (visibleEndX > visibleStartX) {
-      // Main molded polymer cord spine
-      ctx.fillStyle = this.slipFlash > 0.2 ? '#b8562b' : '#2c313a';
-      ctx.fillRect(visibleStartX, cordY - cordH / 2 + 2, visibleEndX - visibleStartX, cordH - 3);
+      // Molded matte charcoal polymer spine
+      ctx.fillStyle = '#2d2b28';
+      ctx.fillRect(visibleStartX, toothBaseY, visibleEndX - visibleStartX, 6.5);
 
-      // Authentic angled zipper teeth along top edge of cord
-      const toothPitch = 7;
-      const firstToothIdx = Math.ceil((visibleStartX - cordStartX) / toothPitch);
-      const lastToothIdx = Math.floor((visibleEndX - cordStartX - 4) / toothPitch);
+      // Angled zipper teeth pitched to match the pinion circumference
+      const firstToothIdx = Math.ceil((visibleStartX - cordStartX) / TOOTH_PITCH);
+      const lastToothIdx = Math.floor((visibleEndX - cordStartX - 4) / TOOTH_PITCH);
 
-      ctx.fillStyle = this.slipFlash > 0.2 ? '#b8562b' : '#1b1f25';
+      ctx.fillStyle = '#1b1a18';
       for (let i = firstToothIdx; i <= lastToothIdx; i++) {
-        const tx = cordStartX + i * toothPitch;
+        const tx = cordStartX + i * TOOTH_PITCH;
         if (tx < visibleStartX || tx > visibleEndX - 3) continue;
         ctx.beginPath();
-        ctx.moveTo(tx, cordY - cordH / 2 + 2);
-        ctx.lineTo(tx + 2.5, cordY - cordH / 2 - 2.5);
-        ctx.lineTo(tx + 5, cordY - cordH / 2 - 2.5);
-        ctx.lineTo(tx + 5.6, cordY - cordH / 2 + 2);
+        ctx.moveTo(tx, toothBaseY);
+        ctx.lineTo(tx + 1.8, toothTipY);
+        ctx.lineTo(tx + 4.4, toothTipY);
+        ctx.lineTo(tx + 5.2, toothBaseY);
         ctx.closePath();
         ctx.fill();
       }
 
       // Subtle polymer rib highlight
-      ctx.fillStyle = 'rgba(255,255,255,0.18)';
-      ctx.fillRect(visibleStartX, cordY + 1, visibleEndX - visibleStartX, 1.5);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.fillRect(visibleStartX, toothBaseY + 3.2, visibleEndX - visibleStartX, 1.2);
+
+      // Small physical slip notches marked directly on the strip where teeth skipped
+      for (const slipP of this.slipNotches) {
+        const sx = handleX - (clampedP - slipP) * pullTravel - (handleHomeX - gearX);
+        if (sx >= railStart + 2 && sx <= visibleEndX - 2) {
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(sx, toothTipY - 1);
+          ctx.lineTo(sx, toothBaseY + 5.5);
+          ctx.stroke();
+        }
+      }
     }
 
-    // Finger-Ring Pull Handle (tactile D-ring / circular ring handle)
+    // Tactile circular finger-ring pull handle
     if (handleX < w + 24) {
-      const ringR = 14.5;
+      const ringR = 13.5;
       ctx.save();
-      ctx.translate(handleX, cordY);
+      ctx.translate(handleX, cordY + 1);
 
-      // Handle neck
-      ctx.fillStyle = this.dragging ? '#111111' : '#2b3038';
-      ctx.fillRect(-ringR - 4, -4, 7, 8);
+      ctx.fillStyle = this.dragging ? '#111111' : '#2d2b28';
+      ctx.fillRect(-ringR - 4, -3.5, 7, 7);
 
-      // Outer molded ring
       ctx.fillStyle = '#ffffff';
-      ctx.strokeStyle = this.dragging ? '#b8562b' : '#1a1d22';
-      ctx.lineWidth = this.dragging ? 3.2 : 2.8;
+      ctx.strokeStyle = this.dragging ? '#111111' : '#2c2a27';
+      ctx.lineWidth = this.dragging ? 3 : 2.5;
       ctx.beginPath();
       ctx.arc(0, 0, ringR, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Inner finger cutout ring
-      ctx.strokeStyle = '#d4d8df';
+      ctx.strokeStyle = '#dbd7cf';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.arc(0, 0, ringR - 5.5, 0, Math.PI * 2);
+      ctx.arc(0, 0, ringR - 5, 0, Math.PI * 2);
       ctx.stroke();
-
-      // Subtle grip knurl dots on pull edge
-      ctx.fillStyle = this.dragging ? '#b8562b' : '#6a6a6a';
-      ctx.beginPath();
-      ctx.arc(ringR - 2.8, 0, 1.3, 0, Math.PI * 2);
-      ctx.fill();
 
       ctx.restore();
     }
     ctx.restore();
 
-    // Draw Stationary Launcher Housing on Left (drawn OVER cord so cord threads through slot!)
+    // Stationary launcher housing on left (drawn over cord entry)
     ctx.save();
-    const housingY = midY - 21;
-    const housingH = 42;
+    const housingY = 6;
+    const housingH = h - 12;
 
-    // Housing body with chamfered corners
-    ctx.fillStyle = '#f4f6f8';
-    ctx.strokeStyle = this.slipFlash > 0.25 ? '#b8562b' : '#252930';
-    ctx.lineWidth = 1.35;
+    ctx.fillStyle = '#f6f4f0';
+    ctx.strokeStyle = '#2d2b28';
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.roundRect(housingX, housingY, housingW, housingH, 5);
+    ctx.roundRect(housingX, housingY, housingW, housingH, 4);
     ctx.fill();
     ctx.stroke();
 
-    // Cord entry/exit slot lines
-    ctx.fillStyle = '#1b1f25';
-    ctx.fillRect(housingX + housingW - 3, midY - 6, 4, 12);
+    // Cord exit slot
+    ctx.fillStyle = '#1b1a18';
+    ctx.fillRect(housingX + housingW - 2.5, toothTipY - 1, 3.5, 11.5);
 
-    // Pinion gear window (shows real meshing gear teeth spinning as you pull!)
-    const gearX = housingX + housingW * 0.46;
-    const gearY = midY;
-    const gearR = 13.5;
+    // Pinion gear recess seated tangent to rack pitch line
+    const tipR = PITCH_R + 1.8;
+    const rootR = PITCH_R - 2.0;
 
-    ctx.fillStyle = this.slipFlash > 0.25 ? 'rgba(184, 86, 43, 0.14)' : '#e6e9ef';
+    ctx.fillStyle = '#eae7e1';
     ctx.beginPath();
-    ctx.arc(gearX, gearY, gearR + 2.5, 0, Math.PI * 2);
+    ctx.arc(gearX, gearY, tipR + 2, 0, Math.PI * 2);
     ctx.fill();
 
-    // Draw 10-tooth pinion gear
+    // 10-tooth pinion gear meshed to the rack teeth
     ctx.save();
     ctx.translate(gearX, gearY);
-    ctx.rotate(this.pinionAngle);
-    const teeth = 10;
+    ctx.rotate(this.pinionAngle + this.kickbackAngle);
     ctx.beginPath();
-    for (let i = 0; i < teeth * 2; i++) {
-      const a = (i / (teeth * 2)) * Math.PI * 2;
-      const r = i % 2 === 0 ? gearR : gearR - 3.4;
+    for (let i = 0; i < GEAR_TEETH * 2; i++) {
+      const a = (i / (GEAR_TEETH * 2)) * Math.PI * 2;
+      const r = i % 2 === 0 ? tipR : rootR;
       const gx = Math.cos(a) * r;
       const gy = Math.sin(a) * r;
       if (i === 0) ctx.moveTo(gx, gy);
       else ctx.lineTo(gx, gy);
     }
     ctx.closePath();
-    ctx.fillStyle = this.slipFlash > 0.25 ? '#b8562b' : '#3a404a';
+    ctx.fillStyle = '#33312e';
     ctx.fill();
 
-    // Center gear hub
-    ctx.fillStyle = '#f4f6f8';
+    // Gear hub & index line
+    ctx.fillStyle = '#f6f4f0';
     ctx.beginPath();
-    ctx.arc(0, 0, 4.2, 0, Math.PI * 2);
+    ctx.arc(0, 0, 3.8, 0, Math.PI * 2);
     ctx.fill();
 
-    // Index tick on hub so rotation speed is immediately readable
     ctx.strokeStyle = '#111111';
-    ctx.lineWidth = 1.2;
+    ctx.lineWidth = 1.15;
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.lineTo(gearR - 4.5, 0);
+    ctx.lineTo(rootR - 1, 0);
     ctx.stroke();
     ctx.restore();
-
-    // Crisp slip tick badge at top of housing if a tooth slipped
-    if (this.slipFlash > 0.05) {
-      ctx.save();
-      ctx.fillStyle = `rgba(184, 86, 43, ${this.slipFlash})`;
-      ctx.font = '600 9px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('SLIP', gearX, housingY - 3);
-      ctx.restore();
-    }
 
     ctx.restore();
     ctx.restore();

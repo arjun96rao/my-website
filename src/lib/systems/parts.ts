@@ -6,30 +6,27 @@ export type ArenaId = 'plastic' | 'wok';
 export interface RingPart {
   id: RingId;
   name: string;
-  shortNote: string;
-  mass: number; // grams
+  mass: number;
   inertiaFactor: number;
-  aeroDrag: number; // dimensionless drag coefficient
-  recoil: number; // collision knockback transfer multiplier
-  radius: number; // normalized bowl radius units
+  aeroDrag: number;
+  recoil: number;
+  radius: number;
 }
 
 export interface DiskPart {
   id: DiskId;
   name: string;
-  shortNote: string;
-  mass: number; // grams
-  gyrationR: number; // effective radius of gyration (0..1)
+  mass: number;
+  gyrationR: number;
 }
 
 export interface TipPart {
   id: TipId;
   name: string;
-  shortNote: string;
-  mass: number; // grams
-  grip: number; // lateral orbital drive (0..1)
-  baseFriction: number; // contact torque drag
-  stability: number; // resistance to precession tilt
+  mass: number;
+  grip: number;
+  baseFriction: number;
+  stability: number;
 }
 
 export interface BuildConfig {
@@ -47,19 +44,15 @@ export interface ComputedStats {
   baseFriction: number;
   radius: number;
   stability: number;
-  inertiaLabel: string;
-  dragLabel: string;
-  gripLabel: string;
 }
 
 export interface ArenaSpec {
   id: ArenaId;
   name: string;
-  caption: string;
   hasPockets: boolean;
-  pocketAngles: number[]; // radians
-  pocketHalfArc: number; // radians
-  surfaceFriction: number; // multiplier on grip & tip drag
+  pocketAngles: number[];
+  pocketHalfArc: number;
+  surfaceFriction: number;
   gravityScale: number;
   wallRestitution: number;
   wallRadius: number;
@@ -68,18 +61,16 @@ export interface ArenaSpec {
 export const RINGS: RingPart[] = [
   {
     id: 'tri-blade',
-    name: 'Tri-Blade',
-    shortNote: 'High recoil, higher air drag',
+    name: 'Tri-blade',
     mass: 11.0,
     inertiaFactor: 0.94,
     aeroDrag: 1.52,
-    recoil: 1.42,
+    recoil: 1.44,
     radius: 0.118,
   },
   {
     id: 'hex-wing',
-    name: 'Hex-Wing',
-    shortNote: 'Balanced deflection and drag',
+    name: 'Hex-wing',
     mass: 12.0,
     inertiaFactor: 1.0,
     aeroDrag: 0.86,
@@ -89,11 +80,10 @@ export const RINGS: RingPart[] = [
   {
     id: 'smooth',
     name: 'Smooth',
-    shortNote: 'Low drag, glancing contact',
     mass: 11.5,
     inertiaFactor: 1.05,
-    aeroDrag: 0.34,
-    recoil: 0.68,
+    aeroDrag: 0.48,
+    recoil: 0.65,
     radius: 0.11,
   },
 ];
@@ -102,21 +92,18 @@ export const DISKS: DiskPart[] = [
   {
     id: 'compact',
     name: 'Compact',
-    shortNote: 'Center mass, fast spin-up',
     mass: 14.0,
     gyrationR: 0.58,
   },
   {
     id: 'eight-wide',
-    name: 'Eight-Wide',
-    shortNote: 'Mid mass, balanced inertia',
+    name: 'Eight-wide',
     mass: 18.0,
     gyrationR: 0.78,
   },
   {
     id: 'wide-rim',
-    name: 'Wide Rim',
-    shortNote: 'Outer rim mass, high inertia',
+    name: 'Wide rim',
     mass: 21.5,
     gyrationR: 0.97,
   },
@@ -125,8 +112,7 @@ export const DISKS: DiskPart[] = [
 export const TIPS: TipPart[] = [
   {
     id: 'flat',
-    name: 'Flat Grip',
-    shortNote: 'Hunts fast, burns spin faster',
+    name: 'Flat grip',
     mass: 6.0,
     grip: 1.0,
     baseFriction: 0.44,
@@ -134,8 +120,7 @@ export const TIPS: TipPart[] = [
   },
   {
     id: 'semi-flat',
-    name: 'Semi-Flat',
-    shortNote: 'Mid orbit, moderate drag',
+    name: 'Semi-flat',
     mass: 6.0,
     grip: 0.48,
     baseFriction: 0.16,
@@ -144,10 +129,9 @@ export const TIPS: TipPart[] = [
   {
     id: 'sharp',
     name: 'Sharp',
-    shortNote: 'Holds center, minimal friction',
     mass: 5.5,
     grip: 0.1,
-    baseFriction: 0.06,
+    baseFriction: 0.095,
     stability: 0.78,
   },
 ];
@@ -155,11 +139,10 @@ export const TIPS: TipPart[] = [
 export const ARENAS: Record<ArenaId, ArenaSpec> = {
   plastic: {
     id: 'plastic',
-    name: 'Plastic Stadium',
-    caption: 'Sloped polymer dish, 3 knockout pockets, high grip',
+    name: 'Plastic stadium',
     hasPockets: true,
     pocketAngles: [-Math.PI / 2, Math.PI / 6, (5 * Math.PI) / 6],
-    pocketHalfArc: 0.4,
+    pocketHalfArc: 0.42,
     surfaceFriction: 1.0,
     gravityScale: 2.05,
     wallRestitution: 0.66,
@@ -167,8 +150,7 @@ export const ARENAS: Record<ArenaId, ArenaSpec> = {
   },
   wok: {
     id: 'wok',
-    name: 'Kadai Wok',
-    caption: 'Deep spun stainless steel, zero pockets, slick surface',
+    name: 'Kadai wok',
     hasPockets: false,
     pocketAngles: [],
     pocketHalfArc: 0,
@@ -215,10 +197,6 @@ export function computeBuildStats(build: BuildConfig): ComputedStats {
       tip.mass * 0.25) /
     15;
 
-  const inertiaLabel = inertia >= 1.75 ? 'High' : inertia >= 1.25 ? 'Mid' : 'Low';
-  const dragLabel = ring.aeroDrag >= 1.2 ? 'High' : ring.aeroDrag >= 0.7 ? 'Mid' : 'Low';
-  const gripLabel = tip.grip >= 0.8 ? 'High' : tip.grip >= 0.35 ? 'Mid' : 'Low';
-
   return {
     mass,
     inertia,
@@ -228,14 +206,11 @@ export function computeBuildStats(build: BuildConfig): ComputedStats {
     baseFriction: tip.baseFriction,
     radius: ring.radius,
     stability: tip.stability,
-    inertiaLabel,
-    dragLabel,
-    gripLabel,
   };
 }
 
 export function computeLaunchRpm(stats: ComputedStats, pullQuality: number): number {
   const q = Math.max(0.15, Math.min(1, pullQuality));
   const base = 4250;
-  return Math.round(base * (0.28 + 0.72 * q) * (1.26 / Math.pow(stats.inertia, 0.36)));
+  return Math.round(base * (0.18 + 0.82 * q) * (1.26 / Math.pow(stats.inertia, 0.36)));
 }

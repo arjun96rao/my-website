@@ -44,15 +44,6 @@ export interface Spark {
   hot: boolean;
 }
 
-export interface ImpactRing {
-  x: number;
-  y: number;
-  r: number;
-  maxR: number;
-  life: number;
-  maxLife: number;
-}
-
 export interface RpmSample {
   t: number;
   playerRpm: number;
@@ -67,18 +58,14 @@ export interface BattleOutcome {
   rivalEndRpm: number;
 }
 
-export interface PreviousRunSnapshot {
-  arenaId: ArenaId;
-  samples: RpmSample[];
-  outcome: BattleOutcome | null;
-}
-
 export type SimPhase = 'idle' | 'running' | 'finished';
 
+export const FALL_RPM_THRESHOLD = 210;
+
 const FIXED_DT = 1 / 240;
-const FALL_RPM_THRESHOLD = 210;
-const MAX_TRAIL_POINTS = 28;
+const MAX_TRAIL_POINTS = 26;
 const SAMPLE_INTERVAL = 0.08;
+const SETTLE_DURATION = 1.5;
 
 function normalizeAngle(a: number): number {
   let out = a;
@@ -104,16 +91,14 @@ export class BeybladeSimulation {
   player: TopBody;
   rival: TopBody;
   sparks: Spark[] = [];
-  impactRings: ImpactRing[] = [];
   samples: RpmSample[] = [];
-  collisions: number[] = [];
   outcome: BattleOutcome | null = null;
-  previousRun: PreviousRunSnapshot | null = null;
 
   private accumulator = 0;
+  private sampleClock = 0;
   private nextSampleAt = 0;
-  private lastCollisionTime = -1;
   private finishHoldTimer = 0;
+  private reducedMotion = false;
   private rngState = 0x5f3759df;
 
   constructor(playerBuild: BuildConfig, arenaId: ArenaId = 'plastic') {
@@ -123,7 +108,6 @@ export class BeybladeSimulation {
   }
 
   private rand(): number {
-    // Deterministic-friendly fast xorshift32
     let x = this.rngState;
     x ^= x << 13;
     x ^= x >>> 17;
@@ -160,91 +144,68 @@ export class BeybladeSimulation {
     };
   }
 
+  isSettled(): boolean {
+    return this.phase === 'finished' && this.finishHoldTimer > SETTLE_DURATION;
+  }
+
   setArena(arenaId: ArenaId, playerBuild: BuildConfig): void {
-    if (this.samples.length > 4) {
-      this.previousRun = {
-        arenaId: this.arena.id,
-        samples: this.samples.slice(),
-        outcome: this.outcome ? { ...this.outcome } : null,
-      };
-    }
     this.arena = ARENAS[arenaId];
     this.reset(playerBuild);
   }
 
   updatePlayerBuild(playerBuild: BuildConfig): void {
     if (this.phase === 'running') return;
-    this.player = this.createTop('player', playerBuild, -0.42, 0.14);
-    if (this.phase === 'finished') {
-      if (this.samples.length > 4) {
-        this.previousRun = {
-          arenaId: this.arena.id,
-          samples: this.samples.slice(),
-          outcome: this.outcome ? { ...this.outcome } : null,
-        };
-      }
-      this.reset(playerBuild);
-    }
+    this.reset(playerBuild);
   }
 
   reset(playerBuild: BuildConfig): void {
     this.phase = 'idle';
     this.elapsed = 0;
+    this.sampleClock = 0;
     this.accumulator = 0;
     this.nextSampleAt = 0;
-    this.lastCollisionTime = -1;
     this.finishHoldTimer = 0;
     this.sparks = [];
-    this.impactRings = [];
     this.samples = [];
-    this.collisions = [];
     this.outcome = null;
     this.player = this.createTop('player', playerBuild, -0.42, 0.14);
     this.rival = this.createTop('rival', RIVAL_BUILD, 0.42, -0.14);
   }
 
-  launch(playerBuild: BuildConfig, pullQuality: number, seedHint?: number): void {
-    if (this.samples.length > 4) {
-      this.previousRun = {
-        arenaId: this.arena.id,
-        samples: this.samples.slice(),
-        outcome: this.outcome ? { ...this.outcome } : null,
-      };
-    }
-
-    if (seedHint !== undefined) {
-      this.rngState = (seedHint >>> 0) || 0x243f6a88;
-    } else {
-      this.rngState = ((Date.now() & 0xffffffff) ^ 0x9e3779b9) >>> 0;
-    }
+  launch(playerBuild: BuildConfig, pullQuality: number): void {
+    this.rngState =
+      ((Math.imul(this.rngState, 1664525) + 1013904223) ^ (Date.now() & 0xffffffff)) >>> 0 ||
+      0x243f6a88;
 
     this.reset(playerBuild);
 
     const baseAngle = this.rand() * Math.PI * 2;
     const pAngle = baseAngle;
-    const rAngle = baseAngle + Math.PI * (0.78 + this.rand() * 0.44);
+    const rAngle = baseAngle + Math.PI * (0.85 + this.rand() * 0.3);
 
-    const pRadius = 0.44 + this.player.stats.grip * 0.14;
-    const rRadius = 0.38 + this.rival.stats.grip * 0.08;
+    const pRadius = 0.48 + this.player.stats.grip * 0.14;
+    const rRadius = 0.12 + this.rival.stats.grip * 0.14;
 
     this.player.x = Math.cos(pAngle) * pRadius;
     this.player.y = Math.sin(pAngle) * pRadius;
     this.rival.x = Math.cos(rAngle) * rRadius;
     this.rival.y = Math.sin(rAngle) * rRadius;
 
-    // Initial orbital velocity tangent to launch radius (CCW) + inward entry into the bowl
-    const pSpeed = 0.45 + this.player.stats.grip * 0.68 * (0.55 + 0.45 * pullQuality);
-    const rSpeed = 0.36 + this.rival.stats.grip * 0.52;
+    // Flat-grip strikers launch cleanly down the slope without exceeding far-rim escape speed
+    const pSpeed = 0.14 + this.player.stats.grip * 0.42 * (0.3 + 0.7 * pullQuality);
+    const rSpeed = 0.1 + this.rival.stats.grip * 0.28;
+    const pInward = 0.25 + this.player.stats.grip * 1.25 * (0.25 + 0.75 * pullQuality);
+    const rInward = 0.14;
 
-    this.player.vx = -Math.sin(pAngle) * pSpeed - Math.cos(pAngle) * 0.58;
-    this.player.vy = Math.cos(pAngle) * pSpeed - Math.sin(pAngle) * 0.58;
-    this.rival.vx = -Math.sin(rAngle) * rSpeed - Math.cos(rAngle) * 0.38;
-    this.rival.vy = Math.cos(rAngle) * rSpeed - Math.sin(rAngle) * 0.38;
+    this.player.vx = -Math.sin(pAngle) * pSpeed - Math.cos(pAngle) * pInward;
+    this.player.vy = Math.cos(pAngle) * pSpeed - Math.sin(pAngle) * pInward;
+    this.rival.vx = -Math.sin(rAngle) * rSpeed - Math.cos(rAngle) * rInward;
+    this.rival.vy = Math.cos(rAngle) * rSpeed - Math.sin(rAngle) * rInward;
 
     this.player.rpm = computeLaunchRpm(this.player.stats, pullQuality);
     this.player.peakRpm = this.player.rpm;
 
-    // Rival is a consistent benchmark launch (~80% pull quality)
+    // Rival is a consistent benchmark launch (~79% pull quality)
     const rivalQuality = 0.79 + (this.rand() - 0.5) * 0.04;
     this.rival.rpm = computeLaunchRpm(this.rival.stats, rivalQuality);
     this.rival.peakRpm = this.rival.rpm;
@@ -258,13 +219,16 @@ export class BeybladeSimulation {
     this.nextSampleAt = SAMPLE_INTERVAL;
   }
 
-  step(frameDt: number): void {
+  step(frameDt: number, reducedMotion = false): void {
+    this.reducedMotion = reducedMotion;
     const dt = Math.min(frameDt, 0.05);
 
     if (this.phase === 'idle') {
-      // Subtle idle rotation on resting tops
-      this.player.angle += dt * 0.35;
-      this.rival.angle += dt * 0.3;
+      return;
+    }
+
+    if (this.phase === 'finished' && this.finishHoldTimer > SETTLE_DURATION) {
+      this.sparks.length = 0;
       return;
     }
 
@@ -272,10 +236,14 @@ export class BeybladeSimulation {
     while (this.accumulator >= FIXED_DT) {
       this.subStep(FIXED_DT);
       this.accumulator -= FIXED_DT;
+      if (this.phase === 'finished' && this.finishHoldTimer > SETTLE_DURATION) {
+        this.accumulator = 0;
+        this.sparks.length = 0;
+        break;
+      }
     }
 
-    // Record trails at frame rate (~60Hz)
-    if (this.phase === 'running' || this.finishHoldTimer < 0.75) {
+    if (this.phase === 'running' || this.finishHoldTimer < 0.7) {
       this.pushTrail(this.player);
       this.pushTrail(this.rival);
     }
@@ -284,7 +252,7 @@ export class BeybladeSimulation {
   private pushTrail(top: TopBody): void {
     if (top.knockedOut || top.fallen) return;
     const last = top.trail[top.trail.length - 1];
-    if (!last || Math.hypot(top.x - last.x, top.y - last.y) > 0.012) {
+    if (!last || Math.hypot(top.x - last.x, top.y - last.y) > 0.014) {
       top.trail.push({ x: top.x, y: top.y });
       if (top.trail.length > MAX_TRAIL_POINTS) {
         top.trail.shift();
@@ -293,14 +261,15 @@ export class BeybladeSimulation {
   }
 
   private subStep(dt: number): void {
+    this.sampleClock += dt;
     if (this.phase === 'running') {
       this.elapsed += dt;
     } else if (this.phase === 'finished') {
       this.finishHoldTimer += dt;
     }
 
-    this.updateTop(this.player, this.rival, dt);
-    this.updateTop(this.rival, this.player, dt);
+    this.updateTop(this.player, dt);
+    this.updateTop(this.rival, dt);
 
     if (!this.player.knockedOut && !this.rival.knockedOut) {
       this.resolveTopCollision();
@@ -309,26 +278,42 @@ export class BeybladeSimulation {
     this.updateEffects(dt);
 
     if (this.phase === 'running') {
-      if (this.elapsed >= this.nextSampleAt) {
+      if (this.sampleClock >= this.nextSampleAt) {
         this.samples.push({
-          t: this.elapsed,
+          t: this.sampleClock,
           playerRpm: this.player.knockedOut ? 0 : Math.max(0, this.player.rpm),
           rivalRpm: this.rival.knockedOut ? 0 : Math.max(0, this.rival.rpm),
         });
         this.nextSampleAt += SAMPLE_INTERVAL;
       }
-
       this.checkOutcome();
+    } else if (this.phase === 'finished' && this.outcome?.reason === 'outspin') {
+      // Continue sampling the smooth fallen RPM taper until the toppled top reaches 0 RPM
+      const stillTapering =
+        (this.player.fallen && this.player.rpm > 0) ||
+        (this.rival.fallen && this.rival.rpm > 0);
+      if (this.finishHoldTimer <= 0.6 && this.sampleClock >= this.nextSampleAt) {
+        const last = this.samples[this.samples.length - 1];
+        const pRpm = this.player.knockedOut ? 0 : Math.max(0, this.player.rpm);
+        const rRpm = this.rival.knockedOut ? 0 : Math.max(0, this.rival.rpm);
+        if (stillTapering || (last && (last.playerRpm > 0 && pRpm === 0 || last.rivalRpm > 0 && rRpm === 0))) {
+          this.samples.push({
+            t: this.sampleClock,
+            playerRpm: pRpm,
+            rivalRpm: rRpm,
+          });
+          this.nextSampleAt += SAMPLE_INTERVAL;
+        }
+      }
     }
   }
 
-  private updateTop(top: TopBody, opponent: TopBody, dt: number): void {
+  private updateTop(top: TopBody, dt: number): void {
     if (top.hitFlash > 0) {
-      top.hitFlash = Math.max(0, top.hitFlash - dt * 2.5);
+      top.hitFlash = Math.max(0, top.hitFlash - dt * 3.0);
     }
 
     if (top.knockedOut) {
-      // Settle inside the knockout pocket bay
       const targetR = 1.075;
       const tx = Math.cos(top.pocketAngle) * targetR;
       const ty = Math.sin(top.pocketAngle) * targetR;
@@ -338,12 +323,12 @@ export class BeybladeSimulation {
       top.vy *= Math.pow(0.05, dt);
       top.rpm = Math.max(0, top.rpm - 2600 * dt);
       top.tilt = Math.min(1, top.tilt + dt * 4.5);
-      top.angle += (top.rpm / 60) * Math.PI * 2 * dt * 0.25;
+      top.angle += Math.min(18, (top.rpm / 60) * Math.PI * 2 * 0.16) * dt;
       return;
     }
 
     if (top.fallen) {
-      // Skids to a stop on its side
+      // Skids to a stop on its side while RPM smoothly tapers down to zero
       top.vx *= Math.pow(0.14, dt);
       top.vy *= Math.pow(0.14, dt);
       top.x += top.vx * dt;
@@ -356,16 +341,15 @@ export class BeybladeSimulation {
         top.vx *= -0.25;
         top.vy *= -0.25;
       }
-      top.rpm = Math.max(0, top.rpm - 1400 * dt);
-      top.tilt = Math.min(1, top.tilt + dt * 4);
-      top.angle += (top.rpm / 60) * Math.PI * 2 * dt * 0.2;
+      top.rpm = Math.max(0, top.rpm - 540 * dt);
+      top.tilt = Math.min(1, top.tilt + dt * 3.8);
+      top.angle += Math.min(16, (top.rpm / 60) * Math.PI * 2 * 0.14) * dt;
       return;
     }
 
     const r = Math.hypot(top.x, top.y);
     const nx = r > 1e-5 ? top.x / r : 1;
     const ny = r > 1e-5 ? top.y / r : 0;
-    // Counter-clockwise unit tangent
     const tx = -ny;
     const ty = nx;
 
@@ -374,41 +358,35 @@ export class BeybladeSimulation {
 
     // 1. Bowl gravity well restoring acceleration
     const slopePull =
-      this.arena.gravityScale * (0.85 * r + 1.15 * r * r * r);
+      this.arena.gravityScale * (0.9 * r + 1.2 * r * r * r);
     let ax = -nx * slopePull;
     let ay = -ny * slopePull;
 
-    // 2. Tip-surface orbital drive (true Beyblade flower-pattern chase!)
-    // Modulated orbital speed prevents centrifugal rim-lock and dives cleanly across the bowl.
-    // Right after a heavy collision (hitFlash > 0), the tip skids and temporarily loses drive traction.
-    const traction = Math.max(0.06, 1 - top.hitFlash * 1.15);
+    // 2. Tip-surface orbital drive (true sub-escape flower-pattern oscillation, zero homing)
+    // High-grip flat tips whip along the upper slope, then bite inward toward the dish center
+    // on each petal trough (strictly inward toward (0, 0), never outward and never targeting rival).
+    const traction = Math.max(0.08, 1 - top.hitFlash * 1.1);
     const effectiveGrip = top.stats.grip * (0.42 + 0.58 * this.arena.surfaceFriction) * traction;
     const spinDrive = Math.sqrt(Math.max(0, rpmFrac));
-    const flowerPhase = Math.sin(this.elapsed * 2.8 + (top.id === 'player' ? 0.2 : 2.3));
+    const flowerPhase = Math.sin(this.elapsed * 4.8 + (top.id === 'player' ? 0.15 : 2.3));
     const desiredOrbit =
-      effectiveGrip * (0.62 + 0.36 * flowerPhase + 0.45 * Math.min(r, 0.7)) * spinDrive;
+      effectiveGrip * Math.max(0, 0.35 + 0.85 * flowerPhase) * spinDrive;
     const currentTangential = top.vx * tx + top.vy * ty;
-    const tangentialDrive = (desiredOrbit - currentTangential) * (1.6 + 1.8 * effectiveGrip) * traction;
+    const tangentialDrive = (desiredOrbit - currentTangential) * (2.2 + 2.6 * effectiveGrip) * traction;
 
     ax += tx * tangentialDrive;
     ay += ty * tangentialDrive;
 
-    // Aggressive high-grip tips swoop inward to engage the opponent across the dish
-    if (top.stats.grip > 0.25 && !opponent.knockedOut && !opponent.fallen) {
-      const dx = opponent.x - top.x;
-      const dy = opponent.y - top.y;
-      const dist = Math.hypot(dx, dy);
-      if (dist > 0.05) {
-        const dive = 0.85 + 0.45 * Math.cos(this.elapsed * 3.8 + (top.id === 'player' ? 0 : 1.7));
-        const huntAccel = effectiveGrip * 3.85 * dive * spinDrive;
-        ax += (dx / dist) * huntAccel;
-        ay += (dy / dist) * huntAccel;
-      }
+    // Strictly inward bowl-center plunge when a flat tip cuts down off the stadium slope
+    if (effectiveGrip > 0.35 && flowerPhase < 0 && r > 0.12) {
+      const inwardDive = effectiveGrip * 3.1 * (-flowerPhase) * spinDrive;
+      ax -= nx * inwardDive;
+      ay -= ny * inwardDive;
     }
 
-    // 3. Linear surface damping
+    // 3. Linear surface friction (rubber flat tips brake skids on plastic; sharp steel slides easily)
     const linearDrag =
-      (0.32 + 0.46 * top.stats.baseFriction) * (0.45 + 0.55 * this.arena.surfaceFriction);
+      (0.08 + 0.95 * top.stats.baseFriction) * (0.35 + 0.65 * this.arena.surfaceFriction);
     ax -= top.vx * linearDrag;
     ay -= top.vy * linearDrag;
 
@@ -424,7 +402,7 @@ export class BeybladeSimulation {
     top.tiltPhase += dt * (7.5 + 11 * top.tilt);
 
     if (top.tilt > 0.16) {
-      const wobbleKick = top.tilt * top.tilt * 1.45;
+      const wobbleKick = top.tilt * top.tilt * 1.4;
       ax += Math.cos(top.tiltPhase) * wobbleKick;
       ay += Math.sin(top.tiltPhase) * wobbleKick;
     }
@@ -445,23 +423,14 @@ export class BeybladeSimulation {
       const radialVel = top.vx * rnx + top.vy * rny;
 
       const pocket = findPocketAngle(posAngle, this.arena);
-      if (pocket !== null && (radialVel > 0.22 || newR > maxR + 0.018)) {
-        // Knocked cleanly into a Plastic Stadium pocket!
+      // Pocket entry requires genuine outward knockback velocity over the stadium ridge lip
+      if (pocket !== null && radialVel > 0.55) {
         top.knockedOut = true;
         top.pocketAngle = pocket;
-        this.emitSparks(top.x, top.y, -rnx, -rny, 12, true);
-        this.impactRings.push({
-          x: top.x,
-          y: top.y,
-          r: top.stats.radius * 0.5,
-          maxR: top.stats.radius * 2.3,
-          life: 0,
-          maxLife: 0.35,
-        });
+        this.emitSparks(top.x, top.y, -rnx, -rny, 8, true);
         return;
       }
 
-      // Solid wall deflection (Plastic outer wall or continuous stainless Kadai Wok wall)
       top.x = rnx * maxR;
       top.y = rny * maxR;
       if (radialVel > 0) {
@@ -470,13 +439,13 @@ export class BeybladeSimulation {
         top.vy -= impulse * rny;
 
         top.rpm = Math.max(0, top.rpm - (radialVel * 110) / top.stats.inertia);
-        if (radialVel > 0.72) {
+        if (radialVel > 0.75) {
           this.emitSparks(
             rnx * this.arena.wallRadius,
             rny * this.arena.wallRadius,
             -rnx,
             -rny,
-            4,
+            3,
             false,
           );
         }
@@ -487,20 +456,19 @@ export class BeybladeSimulation {
     const tipTorque =
       top.stats.baseFriction *
       (0.45 + 0.55 * this.arena.surfaceFriction) *
-      (1 + 0.7 * speed * top.stats.grip + 1.9 * top.tilt * top.tilt);
+      (1 + 0.72 * speed * top.stats.grip + 1.9 * top.tilt * top.tilt);
     const aeroTorque = top.stats.aeroDrag * (0.35 * rpmFrac + 0.96 * rpmFrac * rpmFrac);
     const dRpmDt = -(600 * tipTorque + 355 * aeroTorque) / top.stats.inertia;
 
     top.rpm = Math.max(0, top.rpm + dRpmDt * dt);
 
-    // Visual spin rotation (scaled nicely so blades visibly blur at high RPM and clearly slow down)
-    const visualOmega = (top.rpm / 60) * Math.PI * 2 * 0.28;
+    // Cap visual battle spin rate to prevent 60Hz blade strobing
+    const visualOmega = Math.min(20, (top.rpm / 60) * Math.PI * 2 * 0.16);
     top.angle += visualOmega * dt;
 
-    // Topple threshold
+    // Topple threshold: enter fallen skid without snapping RPM to zero
     if (top.rpm <= FALL_RPM_THRESHOLD && this.phase === 'running') {
       top.fallen = true;
-      top.rpm = 0;
     }
   }
 
@@ -511,14 +479,15 @@ export class BeybladeSimulation {
 
     const dx = b.x - a.x;
     const dy = b.y - a.y;
-    const dist = Math.hypot(dx, dy);
+    const rawDist = Math.hypot(dx, dy);
     const minDist = a.stats.radius + b.stats.radius;
 
-    if (dist >= minDist || dist < 1e-6) return;
+    if (rawDist >= minDist) return;
 
-    const nx = dx / dist;
-    const ny = dy / dist;
-    const overlap = minDist - dist;
+    // Deterministic fallback normal when two centers coincide exactly
+    const nx = rawDist < 1e-6 ? 1 : dx / rawDist;
+    const ny = rawDist < 1e-6 ? 0 : dy / rawDist;
+    const overlap = minDist - rawDist;
 
     // Positional separation weighted by inverse mass
     const invMA = 1 / a.stats.mass;
@@ -536,44 +505,34 @@ export class BeybladeSimulation {
 
     if (velAlongNormal > 0) return;
 
-    // Restitution & recoil boost from attack ring geometry and spin RPM
     const combinedRecoil = 0.5 * (a.stats.recoil + b.stats.recoil);
-    const restitution = Math.min(1.08, 0.62 + 0.36 * combinedRecoil);
+    const spinEnergy = (Math.pow(a.rpm / 3900, 1.6) + Math.pow(b.rpm / 3900, 1.6)) * 0.5;
+    // High-recoil notched blades convert spin into higher collision restitution; smooth rings glance cleanly
+    const restitution = Math.min(1.22, 0.48 + 0.52 * combinedRecoil * Math.min(1.15, 0.55 + 0.55 * spinEnergy));
 
+    // Symmetric Newton's 3rd-law impulse (equal and opposite J, scaled strictly by 1 / mass)
     const baseJ = (-(1 + restitution) * velAlongNormal) / invSum;
+    const recoilJ = 34 * Math.pow(combinedRecoil, 3.0) * spinEnergy;
+    const totalJ = baseJ + recoilJ;
 
-    // Attack-ring directional punch: notched blades + high RPM + grippy chase drive knockback!
-    const aPower = a.stats.recoil * Math.pow(a.rpm / 3900, 1.65) * (0.38 + 0.92 * a.stats.grip);
-    const bPower = b.stats.recoil * Math.pow(b.rpm / 3900, 1.65) * (0.38 + 0.92 * b.stats.grip);
-
-    const punchScale = 114;
-    const impulseOnB = baseJ + punchScale * aPower;
-    const impulseOnA = baseJ + punchScale * bPower;
-
-    // Mass, rotational inertia, and floor-grip bracing resist knockback
-    const braceA = 1 + 0.62 * a.stats.grip * this.arena.surfaceFriction;
-    const braceB = 1 + 0.62 * b.stats.grip * this.arena.surfaceFriction;
-    const knockResA = a.stats.mass * (0.72 + 0.28 * a.stats.inertia) * braceA;
-    const knockResB = b.stats.mass * (0.72 + 0.28 * b.stats.inertia) * braceB;
-
-    const kickA = impulseOnA / knockResA;
-    const kickB = impulseOnB / knockResB;
+    const kickA = totalJ * invMA;
+    const kickB = totalJ * invMB;
     a.vx -= kickA * nx;
     a.vy -= kickA * ny;
     b.vx += kickB * nx;
     b.vy += kickB * ny;
 
-    // Tangential spin-bite kick (two co-rotating tops shear off each other tangentially)
+    // Tangential spin-bite shear (symmetric in 1 / mass)
     const tx = -ny;
     const ty = nx;
-    const bite = 0.22 * ((a.rpm + b.rpm) / 8000) * combinedRecoil;
-    a.vx -= tx * bite * (invMA / invSum) * 2;
-    a.vy -= ty * bite * (invMA / invSum) * 2;
-    b.vx += tx * bite * (invMB / invSum) * 2;
-    b.vy += ty * bite * (invMB / invSum) * 2;
+    const biteJ = 9.5 * ((a.rpm + b.rpm) / 8000) * combinedRecoil;
+    a.vx -= tx * biteJ * invMA;
+    a.vy -= ty * biteJ * invMA;
+    b.vx += tx * biteJ * invMB;
+    b.vy += ty * biteJ * invMB;
 
-    // Spin exchange & impact energy loss (high-recoil blades also absorb recoil shock on impact!)
-    const impactSeverity = Math.min(2.6, Math.abs(velAlongNormal) * 0.7 + 0.55);
+    // Spin exchange & impact energy loss
+    const impactSeverity = Math.min(2.6, Math.abs(velAlongNormal) * 0.68 + 0.55);
     const lossA =
       (98 * impactSeverity * (0.42 + 0.42 * b.stats.recoil) * (0.45 + 0.65 * a.stats.recoil)) /
       Math.pow(a.stats.inertia, 0.95);
@@ -584,33 +543,16 @@ export class BeybladeSimulation {
     a.rpm = Math.max(0, a.rpm - lossA);
     b.rpm = Math.max(0, b.rpm - lossB);
 
-    // Momentary tilt perturbation from hard hits
     a.tilt = Math.min(0.65, a.tilt + (0.06 * impactSeverity) / a.stats.inertia);
     b.tilt = Math.min(0.65, b.tilt + (0.06 * impactSeverity) / b.stats.inertia);
 
-    // Stronger incoming knockback causes longer skid before tip regains grip
-    a.hitFlash = Math.min(1, 0.35 + kickA * 0.24);
-    b.hitFlash = Math.min(1, 0.35 + kickB * 0.24);
+    a.hitFlash = Math.min(1, 0.32 + kickA * 0.22);
+    b.hitFlash = Math.min(1, 0.32 + kickB * 0.22);
 
-    // Visual sparks & shock ring at contact point
     const cx = a.x + nx * a.stats.radius;
     const cy = a.y + ny * a.stats.radius;
-    const sparkCount = Math.round(6 + Math.min(12, impactSeverity * 6 * combinedRecoil));
+    const sparkCount = Math.round(5 + Math.min(8, impactSeverity * 4 * combinedRecoil));
     this.emitSparks(cx, cy, tx, ty, sparkCount, impactSeverity > 1.0);
-
-    this.impactRings.push({
-      x: cx,
-      y: cy,
-      r: 0.02,
-      maxR: 0.14 + 0.08 * impactSeverity,
-      life: 0,
-      maxLife: 0.24,
-    });
-
-    if (this.phase === 'running' && this.elapsed - this.lastCollisionTime > 0.22) {
-      this.collisions.push(this.elapsed);
-      this.lastCollisionTime = this.elapsed;
-    }
   }
 
   private emitSparks(
@@ -621,13 +563,14 @@ export class BeybladeSimulation {
     count: number,
     hot: boolean,
   ): void {
+    const actualCount = this.reducedMotion ? Math.min(2, count) : count;
     const baseAngle = Math.atan2(dirY, dirX);
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < actualCount; i++) {
       const side = i % 2 === 0 ? 0 : Math.PI;
-      const spread = (this.rand() - 0.5) * 1.15;
+      const spread = (this.rand() - 0.5) * 1.05;
       const angle = baseAngle + side + spread;
-      const speed = 1.1 + this.rand() * 2.1;
-      const maxLife = 0.14 + this.rand() * 0.22;
+      const speed = 1.1 + this.rand() * 1.9;
+      const maxLife = 0.13 + this.rand() * 0.18;
       this.sparks.push({
         x,
         y,
@@ -635,7 +578,7 @@ export class BeybladeSimulation {
         vy: Math.sin(angle) * speed,
         life: 0,
         maxLife,
-        hot: hot && this.rand() > 0.35,
+        hot: hot && this.rand() > 0.4,
       });
     }
   }
@@ -652,17 +595,6 @@ export class BeybladeSimulation {
       s.y += s.vy * dt;
       s.vx *= Math.pow(0.18, dt);
       s.vy *= Math.pow(0.18, dt);
-    }
-
-    for (let i = this.impactRings.length - 1; i >= 0; i--) {
-      const ring = this.impactRings[i];
-      ring.life += dt;
-      if (ring.life >= ring.maxLife) {
-        this.impactRings.splice(i, 1);
-        continue;
-      }
-      const p = ring.life / ring.maxLife;
-      ring.r = ring.maxR * (1 - Math.pow(1 - p, 3));
     }
   }
 
@@ -699,11 +631,11 @@ export class BeybladeSimulation {
       reason = 'outspin';
     }
 
-    const playerEndRpm = pOut || pFall ? 0 : Math.round(this.player.rpm);
-    const rivalEndRpm = rOut || rFall ? 0 : Math.round(this.rival.rpm);
+    const playerEndRpm = pOut ? 0 : Math.round(this.player.rpm);
+    const rivalEndRpm = rOut ? 0 : Math.round(this.rival.rpm);
 
     this.samples.push({
-      t: this.elapsed,
+      t: this.sampleClock,
       playerRpm: playerEndRpm,
       rivalRpm: rivalEndRpm,
     });
