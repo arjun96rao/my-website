@@ -1,11 +1,11 @@
 // Cilantro and rose, used on both dishes.
-import { DoubleSide, Group, Mesh } from 'three';
+import { DoubleSide, Euler, Group, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three';
 import { material, noise, skin, tube, GRAIN } from './organic.js';
 
 function blade(seed) {
   // One cilantro leaflet: a fan of three lobes with toothed ends.
-  return skin(9, 61, (i, j, o) => {
-    const s = i / 8, a = ((j / 60) * 2 - 1) * 2.15;
+  return skin(6, 33, (i, j, o) => {
+    const s = i / 5, a = ((j / 32) * 2 - 1) * 2.15;
     const lobes = 0.46 + 0.54 * Math.pow(Math.abs(Math.cos(a * 1.42)), 0.7);
     const teeth = 1 - 0.20 * Math.pow(Math.abs(Math.sin(a * 5.6 + seed)), 1.6);
     const r = s * lobes * teeth * (1 - 0.18 * Math.abs(a) / 2.15);
@@ -15,18 +15,14 @@ function blade(seed) {
   }, { wrap: false, flip: true });
 }
 
-export function createGarnish(kit) {
-  const leafGeo = [blade(1.3), blade(4.1), blade(7.7)];
-  const stemGeo = tube(8, 6, (t, o) => { o[0] = 0.10 * Math.sin(t * 2.4); o[1] = 0.05 * Math.sin(t * 3.1); o[2] = t; }, (t) => 0.034 - 0.012 * t);
-  const petalGeo = [0, 1].map((seed) => skin(16, 19, (i, j, o) => {
-    const v = i / 15, u = (j / 18) * 2 - 1;
-    const w = 0.60 * Math.pow(Math.sin(Math.PI * Math.min(0.94, 0.05 + v * 0.80)), 0.72);
-    o[0] = u * w;
-    o[2] = v * (1 - 0.10 * u * u) - 0.5 + 0.05 * (1 - Math.abs(u)) * -Number(v > 0.95);
-    o[1] = 0.34 * u * u * w + 0.30 * Math.pow(v - 0.45, 2) - 0.32 * Math.pow(v, 5) * (0.5 + 0.5 * u * u)
-      + 0.09 * noise(u * 2.2 + seed * 5, v * 2.4, seed);
-  }, { wrap: false, flip: true }));
+const matrix = (x, y, z, rx, ry, rz, s) => new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromEuler(new Euler(rx, ry, rz)), new Vector3(s, s, s));
+// Three leaflets and a stem make a sprig.
+const LEAVES = [[0, 0, -0.32, 0.62], [1.15, 0.20, -0.02, 0.50], [-1.10, -0.20, 0.02, 0.52]]
+  .map(([yaw, x, z, s], i) => matrix(x, 0.03 * i, z, 0.12 * (i - 1), -yaw, 0.16 * (i - 1), s));
+const STEM = matrix(0, 0, -0.36, 0, 0, 0, 0.95), PETAL = new Matrix4();
 
+// Each sprig and petal is [x, y, z, yaw, size, tilt x, tilt z].
+export function createGarnish(kit, sprigs, petals = []) {
   const uniforms = { uGrain: { value: kit.grain } };
   const leafMat = material({ color: 0xffffff, roughness: 0.46, side: DoubleSide, sheen: 0.4, sheenRoughness: 0.5 }, {
     uniforms, fragPars: GRAIN,
@@ -40,34 +36,47 @@ export function createGarnish(kit) {
       if (!gl_FrontFacing) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.22, 0.34, 0.12), 0.5);`,
     glow: 'totalEmissiveRadiance += diffuseColor.rgb * vec3(0.10, 0.13, 0.02);',
   });
-  const petalMat = material({ color: 0xffffff, roughness: 0.52, side: DoubleSide, sheen: 0.7, sheenRoughness: 0.4, sheenColor: 0xffb3c4 }, {
-    uniforms, fragPars: GRAIN,
-    color: `
-      float v = vObj.z + 0.5;
-      vec4 g = grainAt(vec3(vObj.x * 1.4, 0.0, vObj.z * 0.25), vec3(0.0, 1.0, 0.0));
-      diffuseColor.rgb = mix(vec3(0.80, 0.34, 0.36), vec3(0.56, 0.040, 0.105), smoothstep(0.0, 0.75, v + (g.b - 0.5) * 0.5));
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.40, 0.022, 0.060), smoothstep(0.80, 1.05, v + (g.r - 0.5) * 0.4) * 0.7);`,
-    glow: 'totalEmissiveRadiance += diffuseColor.rgb * 0.10;',
-  });
 
-  function sprig(size, seed) {
-    const g = new Group();
-    [[0, 0, -0.32, 0.62], [1.15, 0.20, -0.02, 0.50], [-1.10, -0.20, 0.02, 0.52]].forEach(([yaw, x, z, s], i) => {
-      const m = new Mesh(leafGeo[(i + seed) % 3], leafMat);
-      m.position.set(x, 0.03 * i, z); m.rotation.set(0.12 * (i - 1), -yaw, 0.16 * (i - 1)); m.scale.setScalar(s);
-      m.castShadow = m.receiveShadow = true;
-      g.add(m);
+  const group = new Group(), sets = [];
+  const add = (geo, mat, slots) => {
+    const mesh = new InstancedMesh(geo, mat, slots.length);
+    mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false;
+    group.add(mesh); sets.push({ mesh, slots });
+  };
+  [1.3, 4.1, 7.7].forEach((seed, k) => {
+    add(blade(seed), leafMat, sprigs.flatMap((at, i) => LEAVES.filter((_, j) => (i + j) % 3 === k).map((part) => ({ at, part }))));
+  });
+  add(tube(5, 5, (t, o) => { o[0] = 0.10 * Math.sin(t * 2.4); o[1] = 0.05 * Math.sin(t * 3.1); o[2] = t; }, (t) => 0.034 - 0.012 * t), leafMat, sprigs.map((at) => ({ at, part: STEM })));
+
+  if (petals.length) {
+    const petalMat = material({ color: 0xffffff, roughness: 0.52, side: DoubleSide, sheen: 0.7, sheenRoughness: 0.4, sheenColor: 0xffb3c4 }, {
+      uniforms, fragPars: GRAIN,
+      color: `
+        float v = vObj.z + 0.5;
+        vec4 g = grainAt(vec3(vObj.x * 1.4, 0.0, vObj.z * 0.25), vec3(0.0, 1.0, 0.0));
+        diffuseColor.rgb = mix(vec3(0.80, 0.34, 0.36), vec3(0.56, 0.040, 0.105), smoothstep(0.0, 0.75, v + (g.b - 0.5) * 0.5));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.40, 0.022, 0.060), smoothstep(0.80, 1.05, v + (g.r - 0.5) * 0.4) * 0.7);`,
+      glow: 'totalEmissiveRadiance += diffuseColor.rgb * 0.10;',
     });
-    const stem = new Mesh(stemGeo, leafMat);
-    stem.position.z = -0.36; stem.scale.setScalar(0.95); stem.castShadow = true;
-    g.add(stem);
-    g.scale.setScalar(size);
-    return g;
+    [0, 1].forEach((seed) => add(skin(12, 13, (i, j, o) => {
+      const v = i / 11, u = (j / 12) * 2 - 1;
+      const w = 0.60 * Math.pow(Math.sin(Math.PI * Math.min(0.94, 0.05 + v * 0.80)), 0.72);
+      o[0] = u * w;
+      o[2] = v * (1 - 0.10 * u * u) - 0.5 + 0.05 * (1 - Math.abs(u)) * -Number(v > 0.95);
+      o[1] = 0.34 * u * u * w + 0.30 * Math.pow(v - 0.45, 2) - 0.32 * Math.pow(v, 5) * (0.5 + 0.5 * u * u)
+        + 0.09 * noise(u * 2.2 + seed * 5, v * 2.4, seed);
+    }, { wrap: false, flip: true }), petalMat, petals.filter((_, i) => i % 2 === seed).map((at) => ({ at, part: PETAL }))));
   }
-  function petal(size, seed) {
-    const m = new Mesh(petalGeo[seed % 2], petalMat);
-    m.scale.setScalar(size); m.castShadow = m.receiveShadow = true;
-    return m;
+
+  // Every piece grows and drops in its own place.
+  function pose(scale, lift = 0) {
+    group.visible = scale > 0;
+    for (const { mesh, slots } of sets) {
+      slots.forEach(({ at: [x, y, z, yaw, size, tx, tz], part }, i) => mesh.setMatrixAt(i, matrix(x, y + lift, z, tx, yaw, tz, size * scale).multiply(part)));
+      mesh.instanceMatrix.needsUpdate = true;
+    }
   }
-  return { sprig, petal };
+  pose(1);
+  const spots = [...sprigs, ...petals];
+  return { group, pose, near: (x, z, r) => spots.some((s) => Math.hypot(s[0] - x, s[2] - z) < r) };
 }

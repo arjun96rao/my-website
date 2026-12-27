@@ -8,12 +8,13 @@ export async function mount(root) {
   const $ = (name) => root.querySelector(`[data-${name}]`);
   const canvas = $('canvas'), surface = $('surface'), note = $('note'), marks = $('marks'), slider = $('slider');
   const action = $('action'), live = $('live');
-  const ends = [...root.querySelectorAll('[data-end]')], tabs = [...root.querySelectorAll('[data-dish]')];
+  const tabs = [...root.querySelectorAll('[data-dish]')];
   const quiet = matchMedia('(prefers-reduced-motion: reduce)');
   const used = new Set(), at = { x: 0, y: 0 };
-  let name = tabs[0].dataset.dish, hovered = -1, focused = -1, pinned = -1, shown = '', pending = false, grab = null;
+  const off = new AbortController(), on = (target, type, fn) => target.addEventListener(type, fn, { signal: off.signal });
+  let name = '', wanted = '', hovered = -1, focused = -1, pinned = -1, shown = '', pending = false, grab = null, telling = 0;
 
-  const stage = createStage(canvas, { lasagna: createLasagna, shakshuka: createShakshuka }, {
+  const stage = await createStage(canvas, { lasagna: createLasagna, shakshuka: createShakshuka }, {
     onFrame() { place(); if (pending && stage.state.explode < 0.03) fire(); },
   });
   const { state } = stage;
@@ -51,18 +52,21 @@ export async function mount(root) {
     slider.value = percent;
     slider.style.setProperty('--at', `${percent}%`);
     slider.setAttribute('aria-valuetext', percent < 3 ? 'Plated' : percent > 97 ? 'Exploded' : `${percent} percent apart`);
-    ends.forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.end) === state.target)));
     stage.refresh();
   }
   const label = () => { action.textContent = used.has(name) ? stage.dish.again : stage.dish.action; };
-  function choose(next, first) {
-    name = next; pinned = hovered = focused = -1; pending = false;
+  const hush = () => { clearTimeout(telling); live.textContent = ''; };
+  async function choose(next) {
+    wanted = next; pending = false; hush();
+    tabs.forEach((t) => { const picked = t.dataset.dish === next; t.setAttribute('aria-pressed', String(picked)); if (picked) canvas.setAttribute('aria-label', t.textContent); });
+    await stage.ready(next);
+    if (off.signal.aborted || wanted !== next) return;
+    const first = !name;
+    name = next; pinned = hovered = focused = -1;
     stage.show(name); point(); label();
-    tabs.forEach((t) => t.setAttribute('aria-pressed', String(t.dataset.dish === name)));
-    canvas.setAttribute('aria-label', canvas.dataset[name]);
     marks.replaceChildren(...stage.dish.layers.map((l, i) => {
       const b = document.createElement('button');
-      b.type = 'button'; b.setAttribute('aria-label', `${l.name}: ${l.from}`);
+      b.type = 'button'; b.setAttribute('aria-label', `${l.name}, ${l.from}`);
       b.addEventListener('focus', () => { focused = i; point(); });
       b.addEventListener('blur', () => { focused = -1; point(); });
       return b;
@@ -72,27 +76,27 @@ export async function mount(root) {
     stage.refresh();
   }
   function fire() {
-    pending = false; used.add(name);
-    stage.dish.trigger(quiet.matches);
-    label(); live.textContent = ''; stage.refresh();
-    const { said } = stage.dish;
-    setTimeout(() => { live.textContent = said; }, quiet.matches ? 50 : 3000);
+    pending = false; used.add(name); hush();
+    const wait = stage.dish.trigger(quiet.matches), { said } = stage.dish;
+    label(); stage.refresh();
+    telling = setTimeout(() => { live.textContent = said; }, 50 + wait * 1000);
   }
+  function close() { off.abort(); hush(); stage.dispose(); }
 
-  quiet.addEventListener('change', () => { state.reduced = quiet.matches; stage.refresh(); });
-  tabs.forEach((t) => t.addEventListener('click', () => { if (t.dataset.dish !== name) choose(t.dataset.dish); }));
-  ends.forEach((b) => b.addEventListener('click', () => { pending = false; setExplode(Number(b.dataset.end)); }));
-  slider.addEventListener('input', () => { pending = false; setExplode(slider.value / 100); });
-  action.addEventListener('click', () => { if (!stage.dish.busy || stage.dish.interrupt) { pending = true; setExplode(0); } });
+  on(quiet, 'change', () => { state.reduced = quiet.matches; stage.refresh(); });
+  tabs.forEach((t) => on(t, 'click', () => { if (t.dataset.dish !== wanted) choose(t.dataset.dish); }));
+  on(slider, 'input', () => { pending = false; setExplode(slider.value / 100); });
+  on(action, 'click', () => { if (wanted === name && (!stage.dish.busy || stage.dish.interrupt)) { pending = true; setExplode(0); } });
 
   // Drag up or down to lift the layers, sideways to turn the dish. Hover or tap names a layer.
   const pickAt = (e) => { const b = canvas.getBoundingClientRect(); return stage.pick(e.clientX - b.left, e.clientY - b.top); };
-  surface.addEventListener('pointerdown', (e) => {
+  on(surface, 'pointerdown', (e) => {
     if (!e.isPrimary || e.button) return;
     surface.setPointerCapture(e.pointerId);
+    state.held = true;
     grab = { x: e.clientX, y: e.clientY, from: state.target, yaw: state.yawTarget, axis: '' };
   });
-  surface.addEventListener('pointermove', (e) => {
+  on(surface, 'pointermove', (e) => {
     if (!grab) {
       if (e.pointerType === 'mouse') { hovered = pickAt(e); point(); }
       return;
@@ -107,20 +111,18 @@ export async function mount(root) {
   });
   function release(e) {
     if (grab && !grab.axis && e.type === 'pointerup' && e.pointerType !== 'mouse') { const i = pickAt(e); pinned = i === pinned ? -1 : i; point(); }
-    grab = null; surface.classList.remove('held');
+    grab = null; state.held = false; surface.classList.remove('held');
   }
-  surface.addEventListener('pointerup', release);
-  surface.addEventListener('pointercancel', release);
-  surface.addEventListener('pointerleave', () => { hovered = -1; point(); });
+  on(surface, 'pointerup', release);
+  on(surface, 'pointercancel', release);
+  on(surface, 'pointerleave', () => { hovered = -1; point(); });
 
-  canvas.addEventListener('webglcontextlost', () => { root.dataset.state = 'plain'; });
-  addEventListener('pagehide', (e) => { if (!e.persisted) stage.dispose(); });
+  on(canvas, 'webglcontextlost', () => { root.dataset.state = 'plain'; close(); });
+  on(window, 'pagehide', (e) => { if (!e.persisted) close(); });
 
-  await stage.compile(name);
-  choose(name, true);
+  await choose(tabs[0].dataset.dish);
+  if (off.signal.aborted) return;
   setExplode(0);
   root.dataset.state = 'ready';
-  // Build the second dish once the first has settled.
-  const idle = window.requestIdleCallback ?? ((fn) => setTimeout(fn, 400));
-  setTimeout(() => idle(() => stage.compile(tabs[1].dataset.dish)), 1000);
+  stage.ready(tabs[1].dataset.dish, true);
 }

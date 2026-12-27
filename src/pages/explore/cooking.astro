@@ -1,7 +1,7 @@
 ---
 import Layout from '../../layouts/Layout.astro';
 
-// Read out in place of the canvas, and shown to everyone when WebGL is missing.
+// The layers are written out when WebGL is missing.
 const dishes = [
   {
     id: 'lasagna',
@@ -14,7 +14,6 @@ const dishes = [
     layers: 'From the pan up: a cast iron skillet, simmering tomato and onion, rajma, eggs cracked straight into the sauce, then a chili-ghee tadka.',
   },
 ];
-const spoken = Object.fromEntries(dishes.map((d) => [`data-${d.id}`, `${d.name}. ${d.layers}`]));
 ---
 <Layout
   title="Fusion cooking · Arjun Rao"
@@ -33,18 +32,14 @@ const spoken = Object.fromEntries(dishes.map((d) => [`data-${d.id}`, `${d.name}.
     </div>
 
     <div class="stage">
-      <canvas data-canvas role="img" aria-label={spoken['data-lasagna']} {...spoken}></canvas>
+      <canvas data-canvas role="img" aria-label={dishes[0].name}></canvas>
       <div class="surface" data-surface></div>
       <div class="marks" data-marks role="group" aria-label="Layers"></div>
       <p class="note" data-note aria-hidden="true"><b></b><span></span></p>
     </div>
 
     <div class="controls">
-      <div class="scrub" role="group" aria-label="Layers">
-        <button type="button" data-end="0" aria-pressed="true">Plated</button>
-        <input type="range" min="0" max="100" value="0" data-slider aria-label="Lift the layers apart" aria-valuetext="Plated" />
-        <button type="button" data-end="1" aria-pressed="false">Exploded</button>
-      </div>
+      <label class="scrub">Lift the layers <input type="range" min="0" max="100" value="0" data-slider aria-valuetext="Plated" /></label>
       <button type="button" class="action" data-action>Broil the paneer</button>
     </div>
     <p class="sr" data-live role="status"></p>
@@ -56,7 +51,7 @@ const spoken = Object.fromEntries(dishes.map((d) => [`data-${d.id}`, `${d.name}.
 
   <p>
     Now roti stands in for pasta, and rajma simmers where a shakshuka would.
-    It is how I like to work across engineering, design and product too: respect each tradition, then let them share a pan.
+    It is how I like to work, too: respect each tradition, then let them share a pan.
   </p>
 </Layout>
 
@@ -86,8 +81,8 @@ const spoken = Object.fromEntries(dishes.map((d) => [`data-${d.id}`, `${d.name}.
   .gizmo button:focus-visible, input:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
 
   .dishes { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; }
-  .gizmo .dishes button { padding-block: 0.3rem; font-size: 0.9375rem; border-bottom: 1px solid transparent; }
-  .gizmo .dishes button[aria-pressed='true'] { border-color: var(--ink); }
+  .gizmo .dishes button { min-height: 2.75rem; font-size: 0.9375rem; }
+  .gizmo .dishes button[aria-pressed='true'] { text-decoration: underline 1px; text-underline-offset: 0.5rem; }
 
   /* Wider than the column, never wider than the window. */
   .stage {
@@ -109,11 +104,12 @@ const spoken = Object.fromEntries(dishes.map((d) => [`data-${d.id}`, `${d.name}.
   .surface:global(.held) { cursor: grabbing; }
 
   .marks { position: absolute; inset: 0; pointer-events: none; }
-  .marks :global(button) {
-    position: absolute; top: -0.375rem; left: -0.375rem; width: 0.75rem; height: 0.75rem;
-    border-radius: 50%; opacity: 0;
+  .marks :global(button) { position: absolute; top: -1.375rem; left: -1.375rem; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; background: none; opacity: 0; }
+  .gizmo .marks :global(button:focus-visible) { opacity: 1; outline: 0; }
+  .marks :global(button)::before {
+    content: ''; display: block; width: 0.75rem; height: 0.75rem; margin: auto;
+    border: 2px solid var(--ink); border-radius: 50%; background: var(--paper);
   }
-  .gizmo .marks :global(button:focus-visible) { opacity: 1; background: var(--paper); outline-offset: 0; }
 
   .note {
     position: absolute; top: 0; left: 0; margin: 0; pointer-events: none; opacity: 0; transition: opacity 0.18s;
@@ -124,10 +120,9 @@ const spoken = Object.fromEntries(dishes.map((d) => [`data-${d.id}`, `${d.name}.
   .note b { color: var(--ink); font-weight: 500; }
 
   .controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem 2rem; margin-top: 0.5rem; }
-  .scrub { display: flex; align-items: center; gap: 0.9rem; font-size: 0.875rem; }
-  .gizmo .scrub button { padding-block: 0.4rem; }
+  .scrub { display: flex; align-items: center; gap: 0.9rem; font-size: 0.875rem; color: var(--quiet); }
   input {
-    appearance: none; width: 9rem; height: 1.75rem; margin: 0; cursor: pointer;
+    appearance: none; width: 9rem; height: 2.75rem; margin: 0; cursor: pointer;
     background:
       linear-gradient(var(--ink), var(--ink)) 0 50% / var(--at, 0%) 1px no-repeat,
       linear-gradient(var(--rule), var(--rule)) 0 50% / 100% 1px no-repeat;
@@ -135,7 +130,7 @@ const spoken = Object.fromEntries(dishes.map((d) => [`data-${d.id}`, `${d.name}.
   input::-webkit-slider-thumb { appearance: none; width: 0.875rem; height: 0.875rem; border: 0; border-radius: 50%; background: var(--ink); }
   input::-moz-range-thumb { width: 0.875rem; height: 0.875rem; border: 0; border-radius: 50%; background: var(--ink); }
   .gizmo .action {
-    min-width: 9.5rem; padding: 0.5rem 1.1rem; border: 1px solid var(--ink); border-radius: 0.375rem;
+    min-width: 9.5rem; min-height: 2.75rem; padding: 0.5rem 1.1rem; border: 1px solid var(--ink); border-radius: 0.375rem;
     color: var(--ink); font-size: 0.9375rem; transition: background 0.15s, color 0.15s;
   }
   .gizmo .action:hover { background: var(--ink); color: var(--paper); }
@@ -151,8 +146,8 @@ const spoken = Object.fromEntries(dishes.map((d) => [`data-${d.id}`, `${d.name}.
     .note b, .note span { width: auto; }
   }
   @media (max-width: 40rem) {
-    .stage { height: clamp(24rem, 62svh, 32rem); }
-    .surface { margin-inline: 1rem; }
+    .stage { height: clamp(23.75rem, 48svh, 26.25rem); }
+    .surface { margin-inline: 2rem; }
     .dishes { gap: 0.1rem 1.1rem; }
     .gizmo .dishes button { font-size: 0.875rem; }
     .scrub { flex: 1 1 100%; }

@@ -47,35 +47,38 @@ export function fbm(x, y, z = 0, octaves = 4) {
 export const around = (a, freq, seed) => noise(Math.cos(a) * freq + seed, Math.sin(a) * freq + seed * 1.7, seed * 0.31);
 
 // Skin a grid of rows x cols points. `at(row, col, out)` writes [x, y, z].
-export function skin(rows, cols, at, { wrap = true, flip = false, span = 0 } = {}) {
+// With a span, uv is the view from above, turned by `turn` so that one texture can serve several layers.
+export function skin(rows, cols, at, { wrap = true, flip = false, span = 0, turn = 0 } = {}) {
+  const c = Math.cos(turn) / (2 * span), s = Math.sin(turn) / (2 * span);
   const pos = new Float32Array(rows * cols * 3), uv = new Float32Array(rows * cols * 2), out = [0, 0, 0];
   for (let i = 0, k = 0; i < rows; i++) for (let j = 0; j < cols; j++, k++) {
     at(i, j, out);
     pos[k * 3] = out[0]; pos[k * 3 + 1] = out[1]; pos[k * 3 + 2] = out[2];
-    uv[k * 2] = span ? out[0] / (2 * span) + 0.5 : j / (cols - 1);
-    uv[k * 2 + 1] = span ? -out[2] / (2 * span) + 0.5 : i / (rows - 1);
+    uv[k * 2] = span ? out[0] * c + out[2] * s + 0.5 : j / (cols - 1);
+    uv[k * 2 + 1] = span ? out[0] * s - out[2] * c + 0.5 : i / (rows - 1);
   }
-  const idx = [], last = wrap ? cols : cols - 1;
-  for (let i = 0; i < rows - 1; i++) for (let j = 0; j < last; j++) {
-    const a = i * cols + j, b = i * cols + ((j + 1) % cols), c = a + cols, d = b + cols;
-    if (flip) idx.push(a, c, b, b, c, d); else idx.push(a, b, c, b, d, c);
+  const last = wrap ? cols : cols - 1, idx = new (pos.length > 196605 ? Uint32Array : Uint16Array)((rows - 1) * last * 6);
+  for (let i = 0, k = 0; i < rows - 1; i++) for (let j = 0; j < last; j++, k += 6) {
+    const a = i * cols + j, b = i * cols + ((j + 1) % cols), over = a + cols, d = b + cols;
+    idx[k] = a; idx[k + 3] = b;
+    if (flip) { idx[k + 1] = over; idx[k + 2] = b; idx[k + 4] = over; idx[k + 5] = d; } else { idx[k + 1] = b; idx[k + 2] = over; idx[k + 4] = d; idx[k + 5] = over; }
   }
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(pos, 3));
   g.setAttribute('uv', new BufferAttribute(uv, 2));
-  g.setIndex(idx);
+  g.setIndex(new BufferAttribute(idx, 1));
   g.computeVertexNormals();
   return g;
 }
 
 // A surface of revolution whose profile may change with the angle. `at(row, angle, out)` writes [radius, y].
-export function revolve(rows, cols, at, span = 0) {
+export function revolve(rows, cols, at, span = 0, turn = 0) {
   const p = [0, 0];
   return skin(rows, cols, (i, j, out) => {
     const a = (j / cols) * TAU;
     at(i, a, p);
     out[0] = Math.cos(a) * p[0]; out[1] = p[1]; out[2] = Math.sin(a) * p[0];
-  }, { span });
+  }, { span, turn });
 }
 
 // A tapered tube along a curve. `centre(t, out)` writes the spine, `radius(t, angle)` its thickness.

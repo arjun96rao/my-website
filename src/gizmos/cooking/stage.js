@@ -32,7 +32,7 @@ function studio(renderer) {
   return env;
 }
 
-export function createStage(canvas, makers, { onFrame }) {
+export async function createStage(canvas, makers, { onFrame }) {
   const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
   renderer.toneMapping = NeutralToneMapping;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = PCFShadowMap; renderer.shadowMap.autoUpdate = false;
@@ -75,9 +75,9 @@ export function createStage(canvas, makers, { onFrame }) {
   const contact = new Mesh(floorGeo, contactMat); contact.position.y = -0.004; contact.renderOrder = -1;
   scene.add(floor, contact);
 
-  const baker = createBaker(renderer), grain = baker.grain(small ? 512 : 1024);
+  const baker = createBaker(renderer), grain = await baker.grain(small ? 512 : 1024);
   const kit = {
-    baker, ember, grain: grain.texture, small, detail: small ? 1024 : 1536,
+    baker, ember, grain: grain.texture, small, detail: small ? 512 : 1024,
     mask(values, size) {
       const t = new DataTexture(Uint8Array.from(values, (v) => v * 255), size, size, RedFormat, UnsignedByteType);
       t.minFilter = t.magFilter = LinearFilter; t.needsUpdate = true;
@@ -103,8 +103,8 @@ export function createStage(canvas, makers, { onFrame }) {
   scene.add(steam);
 
   const dishes = {};
-  let dish = null, width = 1, height = 1, ratio = Math.min(devicePixelRatio || 1, 2);
-  const state = { explode: 0, target: 0, yaw: 0, yawTarget: 0, focus: -1, lifts: new Float32Array(12), reduced: false };
+  let dish = null, width = 1, height = 1, ratio = Math.min(devicePixelRatio || 1, small ? 1.5 : 2);
+  const state = { explode: 0, target: 0, yaw: 0, yawTarget: 0, focus: -1, lifts: new Float32Array(12), reduced: false, held: false };
 
   // Framing: the smallest distance at which every layer's outline stays inside the frame.
   const up = new Vector3(), back = new Vector3(), centre = new Vector3();
@@ -115,12 +115,12 @@ export function createStage(canvas, makers, { onFrame }) {
     f.need = Math.max(f.need, c + Math.abs(a) / f.kx, c + Math.abs(b) / f.ky);
   }
   function frame() {
-    const e = state.explode, el = lerp(0.66, 0.40, smooth(0, 1, e)), tan = Math.tan((camera.fov * Math.PI) / 360);
+    const e = state.explode, el = lerp(dish.tilt, 0.40, smooth(0, 1, e)), tan = Math.tan((camera.fov * Math.PI) / 360);
     back.set(0, Math.sin(el), Math.cos(el)); up.set(0, Math.cos(el), -Math.sin(el));
     const layers = dish.layers, top = layers[layers.length - 1], reach = dish.reach, rim = layers[0].r;
     // With room to spare, keep a callout's width free to the right of the rim.
     const tip = dish.handle ? Math.max(rim, 3.02 * Math.cos(dish.handle - state.yaw)) : rim;
-    const fill = width < 520 ? 0.91 : width < SIDE_NOTE ? 0.86 : Math.min(0.86, ((tip + rim) * (1 - 480 / width)) / (3 * rim - tip));
+    const fill = width < 520 ? 0.84 : width < SIDE_NOTE ? 0.86 : Math.min(0.86, ((tip + rim) * (1 - 480 / width)) / (3 * rim - tip));
     f.kx = tan * camera.aspect * fill; f.ky = tan * 0.88;
     for (let pass = 0; pass < 6; pass++) {
       f.x0 = f.y0 = 9; f.x1 = f.y1 = -9; f.need = 0;
@@ -209,35 +209,44 @@ export function createStage(canvas, makers, { onFrame }) {
   io.observe(canvas);
   document.addEventListener('visibilitychange', refresh);
 
-  function prepare(name) {
-    if (!dishes[name]) {
-      dishes[name] = makers[name](kit); dishes[name].group.visible = false; turntable.add(dishes[name].group);
-    }
-    return dishes[name];
+  // Cooking a dish ahead of time, in small steps: textures, shapes, then one shader at a time.
+  const cooking = {};
+  let rush = '', closed = false;
+  function* cook(name) {
+    const d = yield* makers[name](kit), seen = new Set(), meshes = [], shaders = [];
+    d.group.visible = false; turntable.add(d.group); dishes[name] = d;
+    d.group.traverse((o) => { if (o.material && !seen.has(o.material)) { seen.add(o.material); meshes.push(o); } });
+    for (const m of meshes) { shaders.push(renderer.compileAsync(m, camera, scene)); yield; }
+    yield Promise.all(shaders);
+  }
+  const idle = () => new Promise((go) => { if (window.requestIdleCallback) requestIdleCallback(go); else setTimeout(go, 60); });
+  // In the background, work only while the stage is still and no finger is on it. Without `later` it is wanted now.
+  function ready(name, later) {
+    if (!later) rush = name;
+    return cooking[name] ??= (async () => {
+      for (const step of cook(name)) {
+        await step;
+        while (!closed && rush !== name) { await idle(); if (!raf && !state.held) break; }
+        if (closed) return;
+      }
+    })();
   }
   return {
     state, refresh, project, pick,
     get dish() { return dish; },
     get width() { return width; },
     get height() { return height; },
-    // Build a dish and its shaders ahead of time, without showing it.
-    async compile(name) {
-      const d = prepare(name), was = d.group.visible;
-      d.group.visible = true;
-      const wait = renderer.compileAsync(scene, camera);
-      d.group.visible = was;
-      await wait;
-    },
+    ready,
     show(name) {
-      const d = prepare(name);
       if (dish) dish.group.visible = false;
-      dish = d; d.group.visible = true; state.lifts.fill(0); state.focus = -1; refresh();
+      dish = dishes[name]; dish.group.visible = true; ember.intensity = 0; state.lifts.fill(0); state.focus = -1; refresh();
     },
     dispose() {
-      cancelAnimationFrame(raf); raf = 0; visible = false;
+      if (closed) return;
+      cancelAnimationFrame(raf); raf = 0; visible = false; closed = true;
       ro.disconnect(); io.disconnect(); document.removeEventListener('visibilitychange', refresh);
       scene.traverse((o) => { if (o.geometry) { o.geometry.dispose(); o.material.dispose(); } if (o.isInstancedMesh) o.dispose(); });
-      Object.values(dishes).forEach((d) => d.dispose()); grain.dispose(); baker.dispose(); env.dispose(); renderer.dispose(); dish = null;
+      Object.values(dishes).forEach((d) => d.dispose()); sun.dispose(); grain.dispose(); baker.dispose(); env.dispose(); renderer.dispose(); dish = null;
     },
   };
 }

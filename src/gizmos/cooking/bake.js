@@ -191,6 +191,18 @@ export function createBaker(renderer) {
   const quad = new Mesh(new PlaneGeometry(2, 2));
   const cam = new OrthographicCamera();
   const programs = new Map();
+  const surfaceCode = (code) => NOISE + code + SURFACE_MAIN;
+
+  function program(frag) {
+    if (!programs.has(frag)) {
+      programs.set(frag, new RawShaderMaterial({
+        glslVersion: GLSL3, vertexShader: VERT, fragmentShader: frag, depthTest: false, depthWrite: false, blending: NoBlending,
+        uniforms: Object.fromEntries(['uSpan', 'uHeight', 'uSeed', 'uBlisters', 'uSource'].map((k) => [k, { value: null }])),
+      }));
+    }
+    return programs.get(frag);
+  }
+  function compile(frag) { quad.material = program(frag); return renderer.compileAsync(quad, cam); }
 
   function run(size, frag, values, { srgb, tile, raw } = {}) {
     const target = new WebGLRenderTarget(size, size, {
@@ -199,13 +211,7 @@ export function createBaker(renderer) {
       colorSpace: srgb ? SRGBColorSpace : NoColorSpace,
       wrapS: tile ? RepeatWrapping : ClampToEdgeWrapping, wrapT: tile ? RepeatWrapping : ClampToEdgeWrapping,
     });
-    if (!programs.has(frag)) {
-      programs.set(frag, new RawShaderMaterial({
-        glslVersion: GLSL3, vertexShader: VERT, fragmentShader: frag, depthTest: false, depthWrite: false, blending: NoBlending,
-        uniforms: Object.fromEntries(Object.keys(values).map((k) => [k, { value: null }])),
-      }));
-    }
-    quad.material = programs.get(frag);
+    quad.material = program(frag);
     for (const k in values) quad.material.uniforms[k].value = values[k];
     renderer.setRenderTarget(target);
     renderer.render(quad, cam);
@@ -214,16 +220,19 @@ export function createBaker(renderer) {
   }
 
   return {
+    // Compiles off the main thread what `surface` will soon need.
+    warm: (...codes) => Promise.all([NORMAL_MAIN, ...codes.map(surfaceCode)].map(compile)),
     // uv covers x and -z from -span to +span.
     surface(code, { size, span, uniforms = {} }) {
-      const frag = NOISE + code + SURFACE_MAIN;
+      const frag = surfaceCode(code);
       const color = run(size, frag, { ...uniforms, uSpan: span, uHeight: false }, { srgb: true });
       const height = run(size, frag, { ...uniforms, uSpan: span, uHeight: true }, { raw: true });
       const normal = run(size, NORMAL_MAIN, { uSpan: span, uSource: height.texture });
       height.dispose();
       return { map: color.texture, normalMap: normal.texture, dispose() { color.dispose(); normal.dispose(); } };
     },
-    grain(size) {
+    async grain(size) {
+      await compile(NOISE + GRAIN_MAIN);
       const t = run(size, NOISE + GRAIN_MAIN, {}, { tile: true });
       return { texture: t.texture, dispose: () => t.dispose() };
     },
