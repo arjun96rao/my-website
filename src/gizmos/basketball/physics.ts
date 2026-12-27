@@ -1,11 +1,13 @@
 import { Vector3 } from 'three';
-import { BALL_R, BOARD, G, NET_LENGTH, RIM, clamp, groundAt } from './constants';
+import { BALL_R, BOARD, G, NECK, NET_LENGTH, RIM, clamp, groundAt } from './constants';
 
 export interface BallBody {
   p: Vector3;
   v: Vector3;
   /** Angular velocity, rad/s, world axes. */
   w: Vector3;
+  /** Came up over the ring from outside it, and has not been below since. Only then can it drop in for a make. */
+  above: boolean;
 }
 
 export const STEP = 1 / 240;
@@ -36,11 +38,23 @@ function bounce(ball: BallBody, restitution: number, friction: number) {
   }
 }
 
+/** Collide with a solid box, by the closest point on it. */
+function hitBox(ball: BallBody, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) {
+  const { p, v } = ball;
+  n.set(p.x - clamp(p.x, x0, x1), p.y - clamp(p.y, y0, y1), p.z - clamp(p.z, z0, z1));
+  const d = n.length();
+  if (d >= BALL_R) return;
+  // Centre already inside: back out the way it came.
+  if (d < 1e-6) n.copy(v).negate().normalize();
+  else n.divideScalar(d);
+  p.addScaledVector(n, BALL_R - d);
+  bounce(ball, 0.68, 0.3);
+}
+
 /** Advance the free ball one fixed step against floor, rim, backboard, and net. True on the step it drops through. */
 export function stepBall(ball: BallBody): boolean {
   const { p, v, w } = ball;
   const dt = STEP;
-  const yBefore = p.y;
 
   // Exact for constant gravity, so a solved shot lands where it was aimed.
   p.addScaledVector(v, dt);
@@ -60,19 +74,8 @@ export function stepBall(ball: BallBody): boolean {
     }
   }
 
-  // Backboard: closest point on a thin box.
-  n.set(
-    p.x - clamp(p.x, -BOARD.halfW, BOARD.halfW),
-    p.y - clamp(p.y, BOARD.y0, BOARD.y1),
-    p.z - clamp(p.z, BOARD.z - BOARD.depth, BOARD.z),
-  );
-  let d = n.length();
-  if (d < BALL_R) {
-    if (d < 1e-6) n.set(0, 0, v.z > 0 ? -1 : 1);
-    else n.divideScalar(d);
-    p.addScaledVector(n, BALL_R - d);
-    bounce(ball, 0.68, 0.3);
-  }
+  hitBox(ball, -BOARD.halfW, BOARD.halfW, BOARD.y0, BOARD.y1, BOARD.z - BOARD.depth, BOARD.z);
+  hitBox(ball, -NECK.halfW, NECK.halfW, NECK.y0, NECK.y1, BOARD.z, NECK.z1);
 
   // Rim: closest point on the ring.
   const dx = p.x - RIM.x;
@@ -81,7 +84,7 @@ export function stepBall(ball: BallBody): boolean {
   const reach = BALL_R + RIM.tube;
   if (Math.abs(p.y - RIM.y) < reach && radial > 1e-5) {
     n.set(dx - (dx / radial) * RIM.r, p.y - RIM.y, dz - (dz / radial) * RIM.r);
-    d = n.length();
+    const d = n.length();
     if (d < reach && d > 1e-6) {
       n.divideScalar(d);
       p.addScaledVector(n, reach - d);
@@ -89,8 +92,12 @@ export function stepBall(ball: BallBody): boolean {
     }
   }
 
-  // Through the ring from above. The net then gathers the ball and lets it drop.
-  if (radial > RIM.r || v.y > 0) return false;
+  if (p.y > RIM.y + 0.05 && radial > RIM.r) ball.above = true;
+  const made = ball.above && p.y < RIM.y - 0.06 && radial <= RIM.r - BALL_R * 0.35;
+  if (p.y < RIM.y - 0.06) ball.above = false;
+
+  // Inside the ring, the net gathers the ball and lets it drop.
+  if (radial > RIM.r || v.y > 0) return made;
   if (p.y < RIM.y && p.y > RIM.y - NET_LENGTH) {
     const hold = Math.exp(-16 * dt);
     v.x *= hold;
@@ -106,7 +113,7 @@ export function stepBall(ball: BallBody): boolean {
     if (v.y < -2.4) v.y += (-2.4 - v.y) * (1 - Math.exp(-11 * dt));
     w.multiplyScalar(Math.exp(-2 * dt));
   }
-  return yBefore >= RIM.y - 0.06 && p.y < RIM.y - 0.06;
+  return made;
 }
 
 /** Launch velocity from `from` that falls through `to`, peaking `rise` above it. Returns flight time. */

@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { BALL_R, G, RIM, SLAB, SPOTS, angleDelta, clamp, ease, flat, lerp, smoothstep, type Spot } from './constants';
+import { BALL_R, G, RIM, SLAB, SPOTS, angleDelta, clamp, ease, flat, groundAt, lerp, smoothstep, type Spot } from './constants';
 import { STEP, solveArc, solveTimed, stepBall, type BallBody } from './physics';
 
 export type Mode =
@@ -48,8 +48,6 @@ export type PassKind = 'chest' | 'bounce' | 'lob';
 export interface GameEvents {
   pass?(): void;
   shot?(): void;
-  /** `shared` is true when the shot came straight off a pass. */
-  make?(shared: boolean): void;
 }
 
 interface Flick {
@@ -64,18 +62,30 @@ const WINDUP = 0.085;
 const DRIBBLE_PERIOD = 0.64;
 /** How far above the ring a shot peaks. */
 const SHOT_RISE = 1.45;
+/** How much of a pass's flight goes by before the defense starts to react to it. */
+const READ = 0.75;
 
 const SIZES = [1.0, 1.04, 0.98, 1.06, 1.05, 1.0, 1.07];
+/** Every way to hand three jobs to three defenders. */
 const ORDERS = [
   [0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0],
 ];
+/** For each spot, the other three from nearest to farthest. */
+const NEIGHBORS = SPOTS.map((from, i) =>
+  [0, 1, 2, 3].filter((j) => j !== i).sort((a, b) => flat(SPOTS[a], from) - flat(SPOTS[b], from)));
 
 const tmp = new Vector3();
 const from = new Vector3();
 const to = new Vector3();
+const jobs: Spot[] = [{ x: 0, z: 0 }, { x: 0, z: 0 }, { x: 0, z: 0 }];
+const post: Spot = { x: 0, z: 0 };
+
+/** Keep a point on the floor, a step in from the edge. */
+const inX = (x: number) => clamp(x, 0.4 - SLAB.x, SLAB.x - 0.4);
+const inZ = (z: number) => clamp(z, 0.2, SLAB.z1 - 0.5);
 
 const gauss = () =>
-  Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
+  Math.sqrt(-2 * Math.log(Math.max(1e-7, 1 - Math.random()))) * Math.cos(2 * Math.PI * Math.random());
 
 /**
  * Four attackers against three defenders. Somebody is always a step late,
@@ -85,7 +95,7 @@ export class Game {
   readonly offense: Player[];
   readonly defense: Player[];
   readonly players: Player[];
-  readonly ball: BallBody = { p: new Vector3(), v: new Vector3(), w: new Vector3() };
+  readonly ball: BallBody = { p: new Vector3(), v: new Vector3(), w: new Vector3(), above: false };
 
   phase: Phase = 'live';
   handler = 0;
@@ -114,7 +124,7 @@ export class Game {
     v1: new Vector3(),
     end: new Vector3(),
   };
-  private readonly shot = { t: 0, live: false, scored: false, shared: false, rebounder: -1, by: 0 };
+  private readonly shot = { t: 0, live: false, scored: false, rebounder: -1, by: 0 };
   private outletIn = 0;
   /** How open the shooter was when they committed to the shot. */
   private look = 1;
@@ -129,7 +139,7 @@ export class Game {
       open: 1, role: id - SPOTS.length, mark: 0, react: 0, jumpIn: -1,
     });
     this.offense = SPOTS.map((spot, i) => make(i, true, spot));
-    this.defense = [0, 1, 2].map((role) => make(SPOTS.length + role, false, this.assignment(role, 0)));
+    this.defense = [0, 1, 2].map((role) => make(SPOTS.length + role, false, this.assignment(role, 0, post)));
     this.players = [...this.offense, ...this.defense];
     this.offense[0].mode = 'dribble';
     for (const p of this.players) {
@@ -384,9 +394,9 @@ export class Game {
     }
     // Everyone on defense has to see it before they can move, and each quick swing
     // of the ball leaves them scrambling a little longer.
-    this.scramble = this.time - this.caughtAt < 1.5 ? Math.min(this.scramble + 0.14, 0.42) : 0;
+    this.scramble = this.time - this.caughtAt < 1.5 ? Math.min(this.scramble + 0.125, 0.25) : 0;
     for (const d of this.defense) {
-      if (d.mark !== f.to) d.react = 0.6 + Math.random() * 0.16 + (d.role === 0 ? 0.1 : 0) + this.scramble;
+      if (d.mark !== f.to) d.react = f.time * READ + 0.28 + Math.random() * 0.12 + (d.role === 0 ? 0.08 : 0) + this.scramble;
     }
   }
 
@@ -488,27 +498,22 @@ export class Game {
     this.focus = p.id;
     this.setMode(p, 'follow');
     this.stepDebt = 0;
-    Object.assign(this.shot, {
-      t: 0, live: true, scored: false, rebounder: -1, by: p.id,
-      shared: this.time - this.caughtAt < 3.2,
-    });
+    Object.assign(this.shot, { t: 0, live: true, scored: false, rebounder: -1, by: p.id });
     this.events.shot?.();
   }
 
   private updateShot(dt: number) {
     const { ball, shot } = this;
-    let through = false;
     shot.t += dt;
     this.stepDebt += dt;
     while (this.stepDebt >= STEP) {
       this.stepDebt -= STEP;
-      through = stepBall(ball) || through;
-    }
-    if (shot.t < 0.4) this.checkTip();
-    if (through && !shot.scored) {
-      shot.scored = true;
-      shot.live = false;
-      this.events.make?.(shot.shared);
+      if (stepBall(ball)) {
+        shot.scored = true;
+        shot.live = false;
+      }
+      // Checked every step, so a quick release cannot skip past a raised hand.
+      if (shot.t < 0.4) this.checkTip();
     }
     if (shot.t > 2.6 || (shot.t > 0.35 && ball.p.y < 1.4)) shot.live = false;
     // A ball balanced between iron and glass needs a nudge.
@@ -529,8 +534,14 @@ export class Game {
     if (shot.rebounder < 0 || shot.live) return;
     const r = this.offense[shot.rebounder];
     this.setMode(r, 'rebound');
+    // Nobody chases it out of bounds. Once it lands out there, it gets tossed back in.
+    const floor = groundAt(ball.p.x, ball.p.z);
+    if ((floor < 0 || ball.p.z < -0.3) && ball.v.y <= 0 && ball.p.y < floor + BALL_R + 0.1) {
+      to.set(inX(ball.p.x), 1.2, inZ(ball.p.z));
+      solveTimed(ball.p, to, 0.45 + flat(ball.p, to) * 0.06, ball.v);
+    }
     // Reach grows if the ball gets away, so play always comes back around.
-    const reach = 0.72 + Math.max(0, shot.t - 3.4) * 1.5;
+    const reach = 0.72 + Math.max(0, shot.t - 4) * 1.5;
     if (flat(r, ball.p) > reach || ball.p.y > (shot.scored ? 1.7 : 2.1)) return;
     this.handler = r.id;
     this.phase = 'outlet';
@@ -602,7 +613,7 @@ export class Game {
         // Crash to the front of the rim, then go and get it.
         const tx = shot.live ? (p.x > 0 ? 0.8 : -0.8) : ball.p.x + ball.v.x * 0.25;
         const tz = shot.live ? 3.1 : ball.p.z + ball.v.z * 0.25;
-        this.move(p, tx, tz, 5.4, 17, dt);
+        this.move(p, inX(tx), inZ(tz), 5.4, 17, dt);
         this.turn(p, ball.p.x, ball.p.z, 9, dt);
         continue;
       }
@@ -658,49 +669,58 @@ export class Game {
   // ---- Defense ----
 
   /** Where each job stands when `anchor` has the ball: on it, one pass away, or splitting the weak side. */
-  private assignment(role: number, anchor: number): Spot {
+  private assignment(role: number, anchor: number, out: Spot): Spot {
     const ball = this.offense[anchor];
     if (role === 0) {
       const len = flat(ball, RIM) || 1;
       const gap = Math.min(1.02, len * 0.6) / len;
-      return { x: lerp(ball.x, RIM.x, gap), z: lerp(ball.z, RIM.z, gap) };
+      out.x = lerp(ball.x, RIM.x, gap);
+      out.z = lerp(ball.z, RIM.z, gap);
+      return out;
     }
-    const [near, mid, far] = this.offense
-      .filter((p) => p.id !== anchor)
-      .sort((a, b) => flat(SPOTS[a.id], SPOTS[anchor]) - flat(SPOTS[b.id], SPOTS[anchor]));
+    // One covers the nearest man, the other splits the two farther away.
+    const a = this.offense[NEIGHBORS[anchor][role - 1]];
+    const b = role === 1 ? a : this.offense[NEIGHBORS[anchor][2]];
     // Sag from the man toward the paint, then shade toward the ball.
-    const [x, z, sag, front] = role === 1
-      ? [near.x, near.z, 0.42, 0.8]
-      : [(mid.x + far.x) / 2, (mid.z + far.z) / 2, 0.5, 1.2];
-    return {
-      x: lerp(lerp(x, RIM.x, sag), ball.x, 0.12),
-      z: lerp(lerp(z, RIM.z + front, sag), ball.z, 0.12),
-    };
+    const sag = role === 1 ? 0.42 : 0.5;
+    const front = role === 1 ? 0.8 : 1.2;
+    out.x = lerp(lerp((a.x + b.x) / 2, RIM.x, sag), ball.x, 0.12);
+    out.z = lerp(lerp((a.z + b.z) / 2, RIM.z + front, sag), ball.z, 0.12);
+    return out;
   }
 
   /** Give each defender the job that costs the group the least running. */
   private rotate(anchor: number, dt: number) {
-    const spots = [0, 1, 2].map((role) => this.assignment(role, anchor));
+    // Until somebody has noticed the ball move, nothing changes.
+    let ready = false;
+    for (const d of this.defense) {
+      d.react -= dt;
+      ready ||= d.react <= 0;
+    }
+    if (!ready) return;
+
+    for (let role = 0; role < 3; role++) this.assignment(role, anchor, jobs[role]);
     let best = ORDERS[0];
     let bestCost = Infinity;
     for (const order of ORDERS) {
       let cost = 0;
-      this.defense.forEach((d, i) => {
+      for (let i = 0; i < 3; i++) {
+        const d = this.defense[i];
         const role = order[i];
-        cost += flat(d, spots[role]) * (role === 0 ? 1.8 : 1);
+        cost += flat(d, jobs[role]) * (role === 0 ? 1.8 : 1);
         if (d.role === role && d.mark === anchor) cost -= 0.7;
-      });
+      }
       if (cost < bestCost) {
         bestCost = cost;
         best = order;
       }
     }
-    this.defense.forEach((d, i) => {
-      d.react -= dt;
-      if (d.react > 0) return;
+    for (let i = 0; i < 3; i++) {
+      const d = this.defense[i];
+      if (d.react > 0) continue;
       d.role = best[i];
       d.mark = anchor;
-    });
+    }
   }
 
   private updateDefense(dt: number) {
@@ -739,11 +759,11 @@ export class Game {
         continue;
       }
 
-      const spot = this.assignment(d.role, d.mark);
+      const spot = this.assignment(d.role, d.mark, post);
       const gap = flat(d, spot);
       const onBall = d.role === 0;
       // Sprint the first part of a closeout, then chop down so as not to fly by.
-      const top = onBall && gap > 1.1 ? 2.35 : 1.9;
+      const top = onBall && gap > 1.1 ? 2.95 : 1.9;
       const sway = onBall && gap < 0.5 ? Math.sin(this.time * 1.9 + d.seed) * 0.13 : 0;
       this.setMode(d, onBall && gap > 0.55 && flat(d, man) < 3.4 ? 'closeout' : 'stance');
       this.move(d, spot.x + Math.cos(d.yaw) * sway, spot.z - Math.sin(d.yaw) * sway, top, 4.2, dt);

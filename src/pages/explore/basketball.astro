@@ -13,7 +13,7 @@ import { site } from '../../site';
     the next pass. A decent shot is usually one pass away from a good one.
   </p>
   <div class="court" id="court"></div>
-  <p class="whisper" id="whisper" role="status"></p>
+  <p class="whisper" id="whisper"></p>
   <noscript><p class="meta">The court needs JavaScript to run.</p></noscript>
 </Layout>
 
@@ -23,23 +23,16 @@ import { site } from '../../site';
   const court = document.getElementById('court')!;
   const line = document.getElementById('whisper')!;
 
-  let fade = 0;
-  const whisper = (text: string) => {
-    clearTimeout(fade);
-    line.classList.toggle('gone', !text);
-    // Let the old words finish fading before they are cleared.
-    if (text) line.textContent = text;
-    else fade = window.setTimeout(() => (line.textContent = ''), 700);
-  };
+  line.textContent = 'Tap a teammate to pass. Flick up to shoot.';
 
   let unmount: (() => void) | undefined;
   const start = () => {
     try {
-      unmount ??= mount(court, whisper);
+      unmount ??= mount(court, () => line.classList.add('gone'));
     } catch (error) {
       console.error(error);
       court.hidden = true;
-      whisper('The court needs WebGL, which this browser has turned off.');
+      line.textContent = 'The court needs WebGL, which this browser has turned off.';
     }
   };
   start();
@@ -54,6 +47,8 @@ import { site } from '../../site';
 
 <style>
   .intro { text-wrap: pretty; }
+  /* The court breaks out of the column. A rounded-off pixel must not make the page scroll sideways. */
+  :global(body) { overflow-x: clip; }
 
   /* Edge to edge on a phone, wider than the text on a desktop. */
   .court {
@@ -79,7 +74,7 @@ import { site } from '../../site';
     cursor: grab;
     outline: none;
   }
-  .court :global(canvas:focus-visible) { outline: 1px solid var(--rule); outline-offset: 4px; }
+  .court :global(canvas:focus-visible) { outline: 2px solid var(--ink); outline-offset: 3px; }
 
   .whisper {
     min-height: 1.65em;

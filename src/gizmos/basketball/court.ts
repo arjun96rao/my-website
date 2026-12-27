@@ -16,7 +16,7 @@ import {
   Texture,
   TorusGeometry,
 } from 'three';
-import { ARC_R, BALL_R, BOARD, RIM, SLAB } from './constants';
+import { ARC_R, BALL_R, BOARD, NECK, RIM, SLAB } from './constants';
 
 const WIDTH = SLAB.x * 2;
 const DEPTH = SLAB.z1 - SLAB.z0;
@@ -50,7 +50,7 @@ function floorTexture(size: number): Texture {
       let y = -rand() * 2 * px;
       while (y < H) {
         const long = (1 + rand() * 1.8) * px;
-        const light = 73 + rand() * 7;
+        const light = 68 + rand() * 7;
         c.fillStyle = `hsl(${31 + rand() * 4} ${50 + rand() * 10}% ${light}%)`;
         c.fillRect(x, y, plank + 1, long + 1);
         // Grain.
@@ -75,7 +75,7 @@ function floorTexture(size: number): Texture {
     c.setTransform(px, 0, 0, px, size / 2, -SLAB.z0 * px);
     const key = 1.83;
     const top = 5.79;
-    c.fillStyle = 'rgba(186, 98, 54, 0.5)';
+    c.fillStyle = 'rgba(186, 98, 54, 0.3)';
     c.fillRect(-key, 0, key * 2, top);
 
     c.strokeStyle = 'rgba(255, 252, 246, 0.95)';
@@ -117,6 +117,13 @@ function boardTexture(): Texture {
     c.scale(px, px);
     c.fillStyle = 'rgba(214, 229, 236, 0.34)';
     c.fillRect(0, 0, w, h);
+    // One diagonal streak of light, so the pane reads as glass.
+    const sheen = c.createLinearGradient(w * 0.2, 0, w * 0.2 + h * 0.75, h * 0.75);
+    sheen.addColorStop(0.2, 'rgba(255, 255, 255, 0)');
+    sheen.addColorStop(0.5, 'rgba(255, 255, 255, 0.28)');
+    sheen.addColorStop(0.8, 'rgba(255, 255, 255, 0)');
+    c.fillStyle = sheen;
+    c.fillRect(0, 0, w, h);
     c.strokeStyle = '#30353c';
     c.lineWidth = 0.07;
     c.strokeRect(0.02, 0.02, w - 0.04, h - 0.04);
@@ -138,10 +145,10 @@ export function blobTexture(): Texture {
   });
 }
 
-export function buildCourt(anisotropy: number, coarse: boolean): Group {
+export function buildCourt(anisotropy: number): Group {
   const group = new Group();
 
-  const floor = floorTexture(coarse ? 1536 : 2048);
+  const floor = floorTexture(1024);
   floor.anisotropy = anisotropy;
   const top = new Mesh(new PlaneGeometry(WIDTH, DEPTH), new MeshStandardMaterial({ map: floor, roughness: 0.62 }));
   top.rotation.x = -Math.PI / 2;
@@ -182,14 +189,17 @@ function buildHoop(): Group {
     new PlaneGeometry(BOARD.halfW * 2, BOARD.y1 - BOARD.y0),
     new MeshBasicMaterial({ map: boardTexture(), transparent: true, side: DoubleSide, depthWrite: false }),
   );
-  add(glass, 0, (BOARD.y0 + BOARD.y1) / 2, BOARD.z);
+  add(glass, 0, (BOARD.y0 + BOARD.y1) / 2, BOARD.z).castShadow = false;
 
   const orange = new MeshLambertMaterial({ color: 0xe8622a, emissive: 0x3a1204 });
   const ring = new Mesh(new TorusGeometry(RIM.r, RIM.tube, 10, 48), orange);
   ring.rotation.x = Math.PI / 2;
   add(ring, RIM.x, RIM.y, RIM.z);
-  const gap = RIM.z - RIM.r - BOARD.z;
-  add(new Mesh(new BoxGeometry(0.16, 0.05, gap), orange), 0, RIM.y - 0.01, BOARD.z + gap / 2);
+  const gap = NECK.z1 - BOARD.z;
+  add(
+    new Mesh(new BoxGeometry(NECK.halfW * 2, NECK.y1 - NECK.y0, gap), orange),
+    0, (NECK.y0 + NECK.y1) / 2, BOARD.z + gap / 2,
+  );
 
   // Stanchion: a padded base, one clean post, one arm reaching over the baseline.
   const baseZ = -0.62;
@@ -219,7 +229,7 @@ export function buildBall(): Mesh {
       const lat = Math.acos(y) / Math.PI;
       const squash = Math.max(Math.sin(lat * Math.PI), 0.04);
       c.beginPath();
-      c.ellipse(lon * 512, lat * 256, 2.6 / squash, 2.6, 0, 0, Math.PI * 2);
+      c.ellipse(lon * 512, lat * 256, 3.4 / squash, 3.4, 0, 0, Math.PI * 2);
       c.fill();
     };
     for (let i = 0; i < 1400; i++) {
@@ -233,7 +243,6 @@ export function buildBall(): Mesh {
     }
   });
   map.wrapS = RepeatWrapping;
-  const ball = new Mesh(new SphereGeometry(BALL_R, 32, 24), new MeshStandardMaterial({ map, roughness: 0.75 }));
-  ball.castShadow = true;
-  return ball;
+  // Casts no sun shadow: the round one straight below it is what tracks the arc.
+  return new Mesh(new SphereGeometry(BALL_R, 32, 24), new MeshStandardMaterial({ map, roughness: 0.75 }));
 }

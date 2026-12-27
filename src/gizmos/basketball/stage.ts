@@ -1,7 +1,8 @@
 import {
-  Color,
+  BufferGeometry,
   DirectionalLight,
   HemisphereLight,
+  InstancedMesh,
   Material,
   Mesh,
   PCFShadowMap,
@@ -13,37 +14,63 @@ import {
   WebGLRenderer,
 } from 'three';
 import { CourtCamera } from './camera';
-import { RIM, clamp } from './constants';
+import { RIM, clamp, smoothstep } from './constants';
 import { buildBall, buildCourt } from './court';
-import { Figures } from './figures';
+import { Figures, type FigureContext } from './figures';
 import { Game } from './game';
 import { Markings } from './markings';
 import { Net } from './net';
 
-/** A press that moves less than this is a tap. */
-const TAP = 12;
+/** A press that travels less than this is a tap. */
+const TAP = 18;
+/** A wobblier press still counts, if it began on a teammate and never went up like a shot. */
+const TAP_LOOSE = 22;
+const TAP_RISE = 16;
 /** How close to a teammate a tap has to land, in CSS pixels. */
 const REACH = 46;
 
+/** How much of the recent past the release speed is read from, in ms. */
+const RECENT = 80;
+
 interface Drag {
   id: number;
+  /** Where the finger landed. */
+  pressX: number;
+  pressY: number;
+  /** Where the flick starts, and when: the press, or the bottom of a wind-up. */
   x0: number;
   y0: number;
+  t0: number;
   x: number;
   y: number;
+  /** Farthest the finger has been from the press. */
+  travel: number;
   moved: boolean;
   target: number;
+  /** Recent heights, for the speed at release. */
+  trail: { y: number; t: number }[];
 }
 
-/** Build the gizmo inside `host`. Returns a function that tears all of it down. */
-export function mount(host: HTMLElement, whisper: (text: string) => void): () => void {
+/**
+ * Power of a flick that rose `up` pixels in `ms`, leaving at `speed` pixels per ms.
+ * A slow drag is exactly its length. A quick thumb flick is short but fast, so its speed
+ * carries it on, up to a true shot and never past one.
+ */
+export function flickPower(up: number, full: number, ms: number, speed: number) {
+  const drawn = Math.max(up, 0) / full;
+  const carried = Math.min((up + Math.max(speed, 0) * 90) / full, 1.06);
+  return drawn + Math.max(carried - drawn, 0) * smoothstep(220, 170, ms);
+}
+
+/**
+ * Build the gizmo inside `host`. `learned` is called once both moves have been tried.
+ * Returns a function that tears all of it down.
+ */
+export function mount(host: HTMLElement, learned: () => void): () => void {
   const canvas = document.createElement('canvas');
   canvas.tabIndex = 0;
-  canvas.setAttribute('role', 'application');
-  canvas.setAttribute(
-    'aria-label',
-    'Half court basketball. Left and right arrows pass to a teammate. Hold space and let go to shoot.',
-  );
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', 'Half court basketball game');
 
   const coarse = matchMedia('(pointer: coarse)').matches;
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -54,33 +81,16 @@ export function mount(host: HTMLElement, whisper: (text: string) => void): () =>
   renderer.shadowMap.type = PCFShadowMap;
   host.append(canvas);
 
-  // ---- Copy: one line that says only what has not been tried yet ----
-
   let passed = false;
   let shot = false;
-  let makes = 0;
-  let shared = 0;
-  const hint = () => {
-    if (!passed && !shot) whisper('Tap a teammate to pass. Flick up to shoot.');
-    else if (!passed) whisper('Tap a teammate to pass.');
-    else if (!shot) whisper('Flick up to shoot.');
-    else if (!makes) whisper('');
-  };
-  hint();
-
   const game = new Game({
     pass() {
       passed = true;
-      hint();
+      if (shot) learned();
     },
     shot() {
       shot = true;
-      hint();
-    },
-    make(offPass) {
-      makes += 1;
-      if (offPass) shared += 1;
-      whisper(`${makes} made${shared ? `, ${shared} off the pass` : ''}`);
+      if (passed) learned();
     },
   });
 
@@ -89,34 +99,33 @@ export function mount(host: HTMLElement, whisper: (text: string) => void): () =>
   const scene = new Scene();
   const camera = new CourtCamera(calm);
   const figures = new Figures(game.players);
-  const markings = new Markings(game);
-  const net = new Net();
+  const markings = new Markings(game, coarse, calm);
+  const net = new Net(coarse);
   const ball = buildBall();
-  const sun = new DirectionalLight(new Color(0xfff1dc), 2.5);
+  const sun = new DirectionalLight(0xfff1dc, 2.1);
   sun.position.set(-7, 13, 9);
   sun.target.position.set(0, 0, 4.4);
   sun.castShadow = true;
-  sun.shadow.mapSize.setScalar(coarse ? 1536 : 2048);
+  sun.shadow.mapSize.setScalar(1024);
   sun.shadow.radius = 3.5;
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.025;
   Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 9, bottom: -9, near: 3, far: 32 });
   scene.add(
-    buildCourt(Math.min(8, renderer.capabilities.getMaxAnisotropy()), coarse),
+    buildCourt(Math.min(8, renderer.capabilities.getMaxAnisotropy())),
     figures, markings, net.mesh, ball,
     sun, sun.target,
-    new HemisphereLight(0xf4f8ff, 0xd9b48c, 1.75),
+    new HemisphereLight(0xf4f8ff, 0xd9b48c, 1.35),
   );
 
   // ---- Size ----
 
   let width = 1;
   let height = 1;
-  let density = Math.min(devicePixelRatio || 1, 2);
   const resize = () => {
     width = Math.max(host.clientWidth, 1);
     height = Math.max(host.clientHeight, 1);
-    renderer.setPixelRatio(density);
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
     renderer.setSize(width, height, false);
     camera.resize(width / height);
     draw();
@@ -154,10 +163,15 @@ export function mount(host: HTMLElement, whisper: (text: string) => void): () =>
   let drag: Drag | null = null;
   let charge = -1;
 
-  /** Read the flick as power and a sideways angle. Straight up and straight at the rim both count as true. */
-  const aimFromDrag = (d: Drag) => {
+  /**
+   * Read the flick as power and a sideways angle. Straight up and straight at the rim both count as true.
+   * `now` is the time of release. While the finger is still down there is none, and only distance counts.
+   */
+  const aimFromDrag = (d: Drag, now = Infinity) => {
     const up = d.y0 - d.y;
-    const power = Math.max(up, 0) / clamp(height * 0.3, 110, 180);
+    const recent = d.trail.find((s) => now - s.t <= RECENT);
+    const speed = recent ? (recent.y - d.y) / Math.max(now - recent.t, 8) : 0;
+    const power = flickPower(up, clamp(height * 0.3, 110, 180), now - d.t0, speed);
     const p = game.offense[game.focus];
     project(screen, p.x, 1.4, p.z);
     project(head, RIM.x, RIM.y, RIM.z);
@@ -175,7 +189,11 @@ export function mount(host: HTMLElement, whisper: (text: string) => void): () =>
   const down = (e: PointerEvent) => {
     if (drag || !e.isPrimary || e.button !== 0) return;
     const [x, y] = at(e);
-    drag = { id: e.pointerId, x0: x, y0: y, x, y, moved: false, target: teammateAt(x, y) };
+    const t = e.timeStamp;
+    drag = {
+      id: e.pointerId, pressX: x, pressY: y, x0: x, y0: y, t0: t, x, y,
+      travel: 0, moved: false, target: teammateAt(x, y), trail: [{ y, t }],
+    };
     markings.hover = drag.target;
     canvas.setPointerCapture(e.pointerId);
   };
@@ -189,14 +207,21 @@ export function mount(host: HTMLElement, whisper: (text: string) => void): () =>
       return;
     }
     if (e.pointerId !== drag.id) return;
+    const t = e.timeStamp;
     drag.x = x;
     drag.y = y;
     // A dip before the flick is a wind-up: measure from the bottom of it.
     if (y > drag.y0) {
       drag.x0 = x;
       drag.y0 = y;
+      drag.t0 = t;
+      drag.trail.length = 0;
     }
-    if (!drag.moved && Math.hypot(x - drag.x0, y - drag.y0) > TAP) {
+    drag.trail.push({ y, t });
+    while (t - drag.trail[0].t > RECENT) drag.trail.shift();
+    // Counted from the press, so a swipe down off a teammate is not mistaken for a tap.
+    drag.travel = Math.max(drag.travel, Math.hypot(x - drag.pressX, y - drag.pressY));
+    if (!drag.moved && drag.travel > TAP) {
       drag.moved = true;
       markings.hover = -1;
       canvas.style.cursor = 'grabbing';
@@ -208,11 +233,13 @@ export function mount(host: HTMLElement, whisper: (text: string) => void): () =>
     drag = null;
     markings.hover = -1;
     canvas.style.cursor = 'grab';
+    const tap = !d.moved || (d.travel < TAP_LOOSE && d.y0 - d.y < TAP_RISE);
     if (e.type === 'pointercancel') game.cancelAim();
-    else if (!d.moved) {
-      if (d.target >= 0) game.pass(d.target);
-    } else {
-      aimFromDrag(d);
+    else if (tap && d.target >= 0) {
+      game.cancelAim();
+      game.pass(d.target);
+    } else if (d.moved) {
+      aimFromDrag(d, e.timeStamp);
       if (game.aim.power < 0.35) game.cancelAim();
       else game.release();
     }
@@ -253,25 +280,30 @@ export function mount(host: HTMLElement, whisper: (text: string) => void): () =>
   const axis = new Vector3();
   const draw = () => renderer.render(scene, camera);
 
+  const held: FigureContext = { ball: game.ball.p, holder: 0, power: 0 };
+
+  /** Uneven frames are split so the simulation stays stable. Everything that only shows it runs once. */
   const advance = (dt: number) => {
     if (drag?.moved) aimFromDrag(drag);
     if (charge >= 0) {
       charge += dt;
       game.aimAt(charge * 1.5, 0);
     }
-    game.update(dt);
-    ball.position.copy(game.ball.p);
-    const turn = game.ball.w.length();
-    if (turn > 0.01) {
-      axis.copy(game.ball.w).divideScalar(turn);
-      ball.quaternion.premultiply(spin.setFromAxisAngle(axis, turn * dt)).normalize();
+    const n = Math.ceil(dt / 0.02);
+    const step = dt / n;
+    for (let i = 0; i < n; i++) {
+      game.update(step);
+      const turn = game.ball.w.length();
+      if (turn > 0.01) {
+        axis.copy(game.ball.w).divideScalar(turn);
+        ball.quaternion.premultiply(spin.setFromAxisAngle(axis, turn * step)).normalize();
+      }
+      net.update(step, game.ball.p);
     }
-    net.update(dt, game.ball.p);
-    figures.update(dt, game.time, {
-      ball: game.ball.p,
-      holder: game.phase === 'shot' ? -1 : game.handler,
-      power: game.aim.active ? game.aim.power : 0.8,
-    });
+    ball.position.copy(game.ball.p);
+    held.holder = game.phase === 'shot' ? -1 : game.handler;
+    held.power = game.aim.active ? game.aim.power : 0.8;
+    figures.update(dt, game.time, held);
     markings.update(dt);
     camera.update(dt, game.focus, game.phase === 'shot');
   };
@@ -279,22 +311,13 @@ export function mount(host: HTMLElement, whisper: (text: string) => void): () =>
   let frame = 0;
   let last = 0;
   let onScreen = true;
-  let slow = 0;
   const tick = (now: number) => {
     frame = requestAnimationFrame(tick);
     const elapsed = last ? (now - last) / 1000 : 1 / 60;
     last = now;
-    // Long stalls are skipped, not replayed. Uneven frames are split so motion stays stable.
-    let dt = Math.min(elapsed, 0.066);
-    for (const n = Math.ceil(dt / 0.02), step = dt / n; dt > 1e-6; dt -= step) advance(step);
+    // Long stalls are skipped, not replayed.
+    advance(Math.min(elapsed, 0.066));
     draw();
-    // Trade sharpness for smoothness when a device cannot keep up.
-    slow = elapsed > 0.021 && elapsed < 0.2 ? slow + 1 : Math.max(0, slow - 0.5);
-    if (slow > 50 && density > 1) {
-      density = Math.max(1, density - 0.5);
-      slow = 0;
-      resize();
-    }
   };
   const sync = () => {
     const run = onScreen && !document.hidden;
@@ -337,15 +360,17 @@ export function mount(host: HTMLElement, whisper: (text: string) => void): () =>
     ears.abort();
     sizes.disconnect();
     sight.disconnect();
+    // Several meshes share a geometry, material, or texture. Let each go exactly once.
+    const owned = new Set<BufferGeometry | Material | Texture | InstancedMesh>();
     scene.traverse((o) => {
       if (!(o instanceof Mesh)) return;
-      o.geometry.dispose();
-      for (const mat of [o.material].flat() as Material[]) {
-        for (const value of Object.values(mat)) if (value instanceof Texture) value.dispose();
-        mat.dispose();
-      }
-      if ('isInstancedMesh' in o) (o as unknown as { dispose(): void }).dispose();
+      if (o instanceof InstancedMesh) owned.add(o);
+      owned.add(o.geometry);
+      const material = o.material as Material;
+      owned.add(material);
+      for (const value of Object.values(material)) if (value instanceof Texture) owned.add(value);
     });
+    for (const resource of owned) resource.dispose();
     sun.dispose();
     renderer.dispose();
     renderer.forceContextLoss();

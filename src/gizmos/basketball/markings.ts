@@ -14,6 +14,8 @@ import { blobTexture } from './court';
 import type { Game } from './game';
 
 const DOTS = 11;
+/** Seconds the ring swells for when a player comes open. */
+const PULSE = 0.15;
 const m = new Matrix4();
 
 /**
@@ -28,10 +30,14 @@ export class Markings extends Group {
   private readonly feet: InstancedMesh;
   private readonly ballShadow: Mesh<PlaneGeometry, MeshBasicMaterial>;
   private readonly dots: InstancedMesh<SphereGeometry, MeshBasicMaterial>;
+  /** Per player: seconds since they last came open, or -1 while covered. */
+  private readonly since: number[];
+  private readonly sizes = [1, 1, 1, 1];
   private readonly path = Array.from({ length: DOTS }, () => new Vector3());
 
-  constructor(private readonly game: Game) {
+  constructor(private readonly game: Game, coarse: boolean, private readonly calm: boolean) {
     super();
+    this.since = game.offense.map(() => PULSE);
     const flat = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     const blob = blobTexture();
 
@@ -39,7 +45,7 @@ export class Markings extends Group {
       const ring = new Mesh(flat, new ShaderMaterial({
         transparent: true,
         depthWrite: false,
-        uniforms: { sweep: { value: 0 }, alpha: { value: 0 }, turn: { value: 0 } },
+        uniforms: { sweep: { value: 0 }, alpha: { value: 0 }, turn: { value: 0 }, wide: { value: coarse ? 0.07 : 0.05 } },
         vertexShader: `
           varying vec2 at;
           void main() {
@@ -48,14 +54,14 @@ export class Markings extends Group {
           }`,
         fragmentShader: `
           varying vec2 at;
-          uniform float sweep, alpha, turn;
+          uniform float sweep, alpha, turn, wide;
           void main() {
             float r = length(at);
             float w = fwidth(r);
-            float line = smoothstep(0.045 + w, 0.045, abs(r - 0.9));
+            float line = 1.0 - smoothstep(wide, wide + w, abs(r - 0.88));
             float a = abs(mod(atan(at.x, at.y) - turn + 9.42478, 6.28319) - 3.14159) / 3.14159;
             float on = smoothstep(sweep + 0.02, sweep, a) * smoothstep(0.0, 0.04, sweep);
-            gl_FragColor = vec4(0.1, 0.09, 0.08, line * alpha * mix(0.16, 1.0, on));
+            gl_FragColor = vec4(0.1, 0.09, 0.08, line * alpha * mix(0.22, 1.0, on));
           }`,
       }));
       ring.renderOrder = 2;
@@ -93,11 +99,17 @@ export class Markings extends Group {
       const size = 1.16 + (this.hover === i ? 0.14 : 0);
       const at = this.rings[i];
       at.position.set(p.x, groundAt(p.x, p.z) + 0.012, p.z);
-      at.scale.setScalar(at.scale.x + (size - at.scale.x) * ease(16, dt));
+      // One small beat, right as they come open.
+      if (p.open < 0.7) this.since[i] = -1;
+      else if (this.since[i] >= 0) this.since[i] = Math.min(this.since[i] + dt, PULSE);
+      else if (p.open > 0.85) this.since[i] = 0;
+      const beat = this.calm ? 0 : 0.09 * Math.sin((Math.max(this.since[i], 0) / PULSE) * Math.PI);
+      this.sizes[i] += (size - this.sizes[i]) * ease(16, dt);
+      at.scale.setScalar(this.sizes[i] * (1 + beat));
       sweep.value = p.open;
       turn.value = -Math.PI + Math.atan2(p.x, p.z - 1.6);
       const calm = game.phase === 'shot' || p.y > 0.02 ? 0 : 1;
-      const want = calm * (this.hover === i ? 0.95 : i === game.focus ? 0.62 : 0.22 + 0.3 * p.open);
+      const want = calm * (this.hover === i ? 0.95 : i === game.focus ? 0.62 : 0.18 + 0.52 * p.open);
       alpha.value += (want - alpha.value) * ease(9, dt);
     });
 
@@ -113,7 +125,7 @@ export class Markings extends Group {
     const height = clamp((ball.p.y - floor - BALL_R) / 4.4, 0, 1);
     this.ballShadow.position.set(ball.p.x, floor + 0.015, ball.p.z);
     this.ballShadow.scale.setScalar(BALL_R * (2.7 + height * 3.4));
-    this.ballShadow.material.opacity = 0.75 - 0.42 * Math.sqrt(height);
+    this.ballShadow.material.opacity = 0.55 - 0.3 * Math.sqrt(height);
 
     // Aiming trail: firms up when the flick is about right, thins out under pressure.
     const shooter = game.offense[game.handler];

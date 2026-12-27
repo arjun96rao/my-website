@@ -11,7 +11,7 @@ import {
   Vector3,
 } from 'three';
 import { BALL_R, clamp, ease, groundAt, lerp, smoothstep, angleDelta } from './constants';
-import type { Player } from './game';
+import type { Mode, Player } from './game';
 
 // Proportions of a player of size 1, in metres.
 const UPPER_ARM = 0.3;
@@ -23,11 +23,14 @@ const SPINE = 0.53;
 
 const UP = new Vector3(0, 1, 0);
 
-const JERSEY = { offense: 0x23272e, defense: 0x9db4c0 };
-const SHORTS = { offense: 0x1b1e24, defense: 0x8aa3b1 };
+const JERSEY = { offense: 0x23272e, defense: 0x6f8a9b };
+const SHORTS = { offense: 0x1b1e24, defense: 0x5d7686 };
 const SHOES = { offense: 0xf6f3ee, defense: 0x4c5a63 };
 const SKIN = [0x8d5a3c, 0xc68f65, 0x6b4430, 0xb27a52, 0xd3a07a, 0x7a4d35, 0xa56e49];
 const HAIR = [0x1d1713, 0x2b1d14, 0x15110f, 0x1a1512, 0x3a2719, 0x17120f, 0x211812];
+
+/** Modes where the hands have a job, so the arms do not swing with the stride. */
+const HANDS_BUSY = new Set<Mode>(['closeout', 'rebound', 'catch', 'hold', 'gather', 'shoot', 'pass']);
 
 /** A rounded, tapered limb running from y = 0 to y = length. */
 function limb(length: number, r0: number, r1: number, rounds = 5, sides = 12): BufferGeometry {
@@ -170,7 +173,7 @@ export class Figures extends Object3D {
   }
 
   update(dt: number, time: number, ctx: FigureContext) {
-    this.players.forEach((p, i) => this.pose(p, this.rigs[i], i, dt, time, ctx));
+    for (let i = 0; i < this.players.length; i++) this.pose(this.players[i], this.rigs[i], i, dt, time, ctx);
     for (const name in this.parts) this.parts[name].instanceMatrix.needsUpdate = true;
   }
 
@@ -198,7 +201,7 @@ export class Figures extends Object3D {
       case 'pass': crouch = 0.13; lean = 0.32; break;
       case 'rebound': crouch = 0.08; lean = 0.08; break;
     }
-    crouch += run * 0.03 + breath * 0.008;
+    crouch += run * 0.03 + breath * 0.014;
     const fwd = p.vx * ahead.x + p.vz * ahead.z;
     const lat = p.vx * right.x + p.vz * right.z;
     // Bodies tip into acceleration, which is most of what makes movement look weighty.
@@ -357,12 +360,6 @@ export class Figures extends Object3D {
     const r = BALL_R / s;
     let rate = 11;
 
-    const cup = () => {
-      L.set(b.x - r * 0.95, b.y + 0.01, b.z + 0.01);
-      R.set(b.x + r * 0.85, b.y - 0.02, b.z - r * 0.45);
-      rate = 45;
-    };
-
     switch (p.mode) {
       case 'dribble': {
         // Ride the ball down, wait, and meet it on the way up.
@@ -376,7 +373,8 @@ export class Figures extends Object3D {
       }
       case 'catch':
       case 'hold':
-        cup();
+        this.cup(b, r, L, R);
+        rate = 45;
         break;
       case 'gather':
       case 'shoot':
@@ -393,8 +391,10 @@ export class Figures extends Object3D {
         break;
       }
       case 'pass':
-        if (ctx.holder === p.id) cup();
-        else {
+        if (ctx.holder === p.id) {
+          this.cup(b, r, L, R);
+          rate = 45;
+        } else {
           const drop = smoothstep(0.18, 0.4, p.t);
           L.set(-0.13, lerp(1.3, 1.05, drop), lerp(0.62, 0.3, drop));
           R.set(0.13, lerp(1.3, 1.05, drop), lerp(0.62, 0.3, drop));
@@ -451,7 +451,7 @@ export class Figures extends Object3D {
         break;
     }
 
-    if (run > 0.01 && !['closeout', 'rebound', 'catch', 'hold', 'gather', 'shoot', 'pass'].includes(p.mode)) {
+    if (run > 0.01 && !HANDS_BUSY.has(p.mode)) {
       // Arms swing against the legs.
       const swing = clamp(v[0].subVectors(rig.feet[0].p, rig.feet[1].p).dot(ahead), -0.6, 0.6);
       L.lerp(v[1].set(-0.24, 1.06 - swing * 0.3, 0.12 - swing * 0.6), run);
@@ -459,6 +459,12 @@ export class Figures extends Object3D {
     }
     left.lerp(L, ease(rate, dt));
     hand.lerp(R, ease(rate, dt));
+  }
+
+  /** Both hands around a ball at `b`. */
+  private cup(b: Vector3, r: number, L: Vector3, R: Vector3) {
+    L.set(b.x - r * 0.95, b.y + 0.01, b.z + 0.01);
+    R.set(b.x + r * 0.85, b.y - 0.02, b.z - r * 0.45);
   }
 
   /**

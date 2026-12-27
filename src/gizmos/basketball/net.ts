@@ -28,7 +28,8 @@ export class Net {
   /** Seconds of motion left worth simulating. */
   private awake = 1;
 
-  constructor() {
+  /** `thick` cords stay legible on a phone. */
+  constructor(thick: boolean) {
     const at = (row: number, col: number) => row * COLS + ((col + COLS) % COLS);
     for (let row = 0; row < ROWS; row++) {
       const t = row / (ROWS - 1);
@@ -49,12 +50,12 @@ export class Net {
         }
       }
     }
+    const radius = thick ? 0.008 : 0.0062;
     this.mesh = new InstancedMesh(
-      new CylinderGeometry(0.0062, 0.0062, 1, 5, 1, true),
+      new CylinderGeometry(radius, radius, 1, 5, 1, true),
       new MeshLambertMaterial({ color: 0xcfcac2 }),
       this.cords.length,
     );
-    this.mesh.castShadow = true;
     this.mesh.frustumCulled = false;
     this.draw();
   }
