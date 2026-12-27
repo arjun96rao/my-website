@@ -1,0 +1,149 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { site } from '../../site';
+---
+<Layout
+  title={`Volleyball | ${site.name}`}
+  description="A small 2D volleyball rally about timing, spacing, and winning together."
+  showBackNav={true}
+>
+  <article class="volley">
+    <h1>Volleyball</h1>
+    <p>I played competitive school and intraschool volleyball. You win rallies together.</p>
+    <p class="how how-fine">You are in clay. Move with the pointer or A and D. Click or press Space to jump and spike.</p>
+    <p class="how how-coarse">You are in clay. Drag to move, tap Jump to spike.</p>
+
+    <div class="stage" id="volley-stage">
+      <canvas
+        id="court"
+        tabindex="0"
+        role="img"
+        aria-label="Side view volleyball court. Move your player and jump to spike. Your teammate covers the space you leave."
+      ></canvas>
+      <div class="steer" data-steer aria-hidden="true"></div>
+      <button type="button" class="jump" data-jump aria-label="Jump and spike">Jump</button>
+    </div>
+  </article>
+</Layout>
+
+<script>
+  import { mountVolleyball } from '../../gizmos/volleyball';
+  const stage = document.getElementById('volley-stage');
+  if (stage) mountVolleyball(stage);
+</script>
+
+<style>
+  .volley h1 {
+    margin-bottom: 0.7rem;
+  }
+  .how {
+    color: var(--quiet);
+    font-size: 0.9375rem;
+  }
+  .how-fine { display: block; }
+  .how-coarse { display: none; }
+  @media (pointer: coarse) {
+    .how-fine { display: none; }
+    .how-coarse { display: block; }
+  }
+  .stage {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-rows: auto auto;
+    gap: 0.5rem 0.65rem;
+    margin: 8px 0 0.7rem;
+    width: 100%;
+    max-width: 100%;
+    background: var(--paper);
+  }
+  canvas {
+    display: block;
+    grid-column: 1 / -1;
+    width: 100%;
+    aspect-ratio: 2.45 / 1;
+    height: auto;
+    max-height: min(48svh, 22rem);
+    min-height: 12.5rem;
+    touch-action: none;
+    outline: none;
+    cursor: crosshair;
+    border-top: 1px solid var(--rule);
+    border-bottom: 1px solid var(--rule);
+    background: var(--paper);
+  }
+  canvas:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 3px;
+  }
+  .steer {
+    display: none;
+    grid-column: 1;
+    min-height: 3.25rem;
+    touch-action: none;
+  }
+  .jump {
+    display: none;
+    grid-column: 2;
+    justify-self: end;
+    align-self: center;
+    width: 3.1rem;
+    height: 3.1rem;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 50%;
+    border: 1px solid var(--rule);
+    background: #ffffff;
+    color: var(--quiet);
+    font: inherit;
+    font-size: 0.75rem;
+    letter-spacing: 0.01em;
+    cursor: pointer;
+    appearance: none;
+    -webkit-appearance: none;
+    touch-action: none;
+  }
+  .jump:hover,
+  .jump:focus-visible {
+    color: var(--ink);
+    border-color: var(--ink);
+  }
+  .jump:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 3px;
+  }
+  @media (pointer: coarse) {
+    .jump { display: grid; place-items: center; }
+    .steer { display: block; }
+    canvas { cursor: default; }
+  }
+  @media (max-width: 42rem) {
+    canvas {
+      aspect-ratio: 1.72 / 1;
+      min-height: 13.75rem;
+      max-height: min(56svh, 24rem);
+    }
+  }
+  @media (orientation: landscape) and (max-height: 30rem) {
+    :global(.bar) { padding-block: 0.45rem; }
+    :global(main) { padding-block: 0.4rem 0.6rem; }
+    .volley h1 { margin-bottom: 0.15rem; font-size: 1.2rem; }
+    .volley p { margin-bottom: 0.15rem; font-size: 0.8125rem; }
+    .stage { margin-top: 4px; gap: 0.35rem; }
+    canvas {
+      grid-column: 1;
+      max-height: calc(100svh - 8.4rem);
+      aspect-ratio: 2.45 / 1;
+      width: 100%;
+    }
+    .steer {
+      grid-column: 1;
+      min-height: 2.75rem;
+    }
+    .jump {
+      grid-column: 2;
+      grid-row: 1;
+      align-self: center;
+    }
+  }
+</style>
