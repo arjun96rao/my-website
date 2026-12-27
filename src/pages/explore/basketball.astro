@@ -1,0 +1,124 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { site } from '../../site';
+---
+<Layout
+  title={`Basketball | ${site.name}`}
+  description="Interactive 3D half-court basketball built around passing, defensive rotation, and creating the open look."
+  showBackNav={true}
+>
+  <article class="bball-page">
+    <header class="bball-copy">
+      <p class="meta">Basketball · School and intraschool</p>
+      <h1>Half-court rhythm</h1>
+      <p>
+        The cleanest shot rarely belongs to the first player with the ball. Swing the pass, pull the help defense across the paint, and take the open look.
+      </p>
+    </header>
+
+    <div class="court-shell">
+      <div id="basketball-stage" class="court-stage">
+        <noscript>
+          <p class="court-fallback">Enable JavaScript to play the interactive 3D half-court.</p>
+        </noscript>
+      </div>
+      <p id="basketball-hint" class="court-hint">
+        Tap a teammate to pass. Flick up to shoot.
+      </p>
+    </div>
+  </article>
+</Layout>
+
+<style>
+  .bball-page {
+    display: flex;
+    flex-direction: column;
+    gap: 1.35rem;
+  }
+
+  .bball-copy p:last-child {
+    margin-bottom: 0;
+  }
+
+  .court-shell {
+    width: 100%;
+    margin-top: 0.25rem;
+  }
+
+  .court-stage {
+    position: relative;
+    width: 100%;
+    height: clamp(390px, 58vh, 520px);
+    background: var(--paper);
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .court-stage :global(canvas) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    outline: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .court-hint {
+    margin: 0.65rem 0 0;
+    color: var(--quiet);
+    font-size: 0.875rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+
+  .court-fallback {
+    margin: 0;
+    padding: 3rem 1rem;
+    color: var(--quiet);
+    font-size: 0.9375rem;
+  }
+
+  @media (max-width: 480px) {
+    .court-stage {
+      height: clamp(380px, 54svh, 460px);
+    }
+  }
+</style>
+
+<script>
+  import { BasketballGizmo, WebGLUnavailableError } from '../../lib/basketball/engine';
+
+  const stage = document.getElementById('basketball-stage');
+  const hint = document.getElementById('basketball-hint');
+
+  if (stage) {
+    let gizmo: BasketballGizmo | null = null;
+
+    const mount = () => {
+      if (gizmo) return;
+      try {
+        gizmo = new BasketballGizmo({ container: stage });
+      } catch (err) {
+        if (err instanceof WebGLUnavailableError) {
+          if (hint) hint.textContent = 'WebGL is unavailable in this browser.';
+        } else {
+          throw err;
+        }
+      }
+    };
+
+    const cleanup = () => {
+      if (!gizmo) return;
+      gizmo.dispose();
+      gizmo = null;
+    };
+
+    mount();
+    window.addEventListener('pagehide', cleanup);
+    window.addEventListener('pageshow', (e) => {
+      if (e.persisted) mount();
+    });
+  }
+</script>
