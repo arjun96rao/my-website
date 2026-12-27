@@ -39,4 +39,52 @@ const icons = {
       <a href={`/stories/${story.slug}/`} aria-label={`Read more: ${story.title}`}>Read more →</a>
     </section>
   ))}
+
+  <section class="explore">
+    <p class="meta">Explore other parts of my experience</p>
+    <a
+      class="gizmo-glyph"
+      href="/explore/basketball/"
+      aria-label="Play 3D teamwork basketball"
+      title="Play 3D teamwork basketball"
+    >
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.35"></circle>
+        <path
+          d="M12 3v18M3 12h18M5.6 5.7c3 3.4 3 9.2 0 12.6M18.4 5.7c-3 3.4-3 9.2 0 12.6"
+          stroke="currentColor"
+          stroke-width="1.35"
+        ></path>
+      </svg>
+    </a>
+  </section>
 </Layout>
+
+<style>
+  .explore {
+    margin-top: 4.5rem;
+  }
+
+  .gizmo-glyph {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border: 1px solid var(--rule);
+    border-radius: 50%;
+    color: var(--quiet);
+    text-decoration: none;
+    transition: color 160ms ease, border-color 160ms ease;
+  }
+
+  .gizmo-glyph:hover,
+  .gizmo-glyph:focus-visible {
+    color: var(--ink);
+    border-color: var(--ink);
+  }
+
+  .gizmo-glyph svg {
+    display: block;
+  }
+</style>

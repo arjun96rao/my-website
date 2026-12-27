@@ -1,0 +1,114 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { site } from '../../site';
+---
+<Layout
+  title={`Teamwork basketball | ${site.name}`}
+  description="A quiet 3D half-court about school basketball: spacing, the extra pass, and the open look that appears when everyone does their job."
+  showBackNav={true}
+>
+  <article class="court-page">
+    <h1>The open look is a team play.</h1>
+    <p>
+      I played competitive school and intraschool basketball, and the lesson that stuck was spacing. Move the ball until the help defense slides, then trust the teammate on the weak side.
+    </p>
+
+    <div class="court-wrap">
+      <canvas
+        id="court"
+        aria-label="Interactive 3D half-court. Tap a teammate to pass, flick upward to shoot."
+      ></canvas>
+    </div>
+    <p class="whisper" id="whisper">Tap a teammate to pass. Flick up to shoot.</p>
+  </article>
+</Layout>
+
+<style>
+  .court-page {
+    overflow-x: clip;
+  }
+
+  .court-page h1,
+  .court-page p {
+    max-width: min(40rem, 100%);
+  }
+
+  .court-wrap {
+    --wide: min(100vw - 1.5rem, 56rem);
+    width: var(--wide);
+    max-width: var(--wide);
+    margin-top: 1.4rem;
+    margin-left: calc(50% - var(--wide) / 2);
+    background: var(--paper);
+    overflow: hidden;
+  }
+
+  #court {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    height: min(68svh, 620px);
+    touch-action: none;
+    cursor: pointer;
+    outline: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  #court:active {
+    cursor: default;
+  }
+
+  #court:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 3px;
+  }
+
+  .whisper {
+    margin: 0.7rem 0 0;
+    min-height: 1.4em;
+    color: var(--quiet);
+    font-size: 0.875rem;
+    transition: opacity 420ms ease;
+  }
+
+  .whisper.is-faded {
+    opacity: 0;
+  }
+
+  @media (max-width: 430px) {
+    #court {
+      height: min(58svh, 500px);
+    }
+  }
+</style>
+
+<script>
+  import { mountBasketball } from '../../scripts/basketball/game';
+
+  let canvas = document.getElementById('court');
+  const whisper = document.getElementById('whisper');
+  let dispose: (() => void) | null = null;
+
+  function mount() {
+    if (!(canvas instanceof HTMLCanvasElement)) return;
+    dispose?.();
+    dispose = mountBasketball(canvas, whisper);
+  }
+
+  mount();
+  window.addEventListener('pagehide', () => {
+    dispose?.();
+    dispose = null;
+  });
+  window.addEventListener('pageshow', (event) => {
+    if (!event.persisted) return;
+    const court = document.getElementById('court');
+    if (!(court instanceof HTMLCanvasElement)) return;
+    const fresh = court.cloneNode(false) as HTMLCanvasElement;
+    court.replaceWith(fresh);
+    canvas = fresh;
+    mount();
+  });
+</script>
