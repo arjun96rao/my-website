@@ -42,10 +42,27 @@ const icons = {
 
   <nav class="explore" aria-label="Explore other parts of my experience">
     <p class="meta">Explore other parts of my experience</p>
-    <a class="glyph" href="/explore/systems/" aria-label="Spinning top sandbox" title="Spinning top sandbox">
-      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
-        <path d="M10 1.75v3M7.25 4.75h5.5M1.75 8.25l2-2h12.5l2 2-2 2H3.75ZM5 10.25l1 2.25h8l1-2.25M8 12.5l2 5.5 2-5.5" />
+    <a class="explore-glyph" href="/explore/systems/" aria-label="Spinning top sandbox" title="Spinning top sandbox">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+        <path d="M8.5 6.5v-4h3v4M1.5 8.5l2-2h13l2 2-2 2h-13ZM5 10.5l1 2h8l1-2M8 12.5l2 5.5 2-5.5" />
       </svg>
     </a>
   </nav>
 </Layout>
+
+<style>
+  .explore { margin-top: 5rem; }
+  .explore .meta { margin-bottom: 0.75rem; }
+  .explore-glyph {
+    display: grid;
+    place-items: center;
+    width: 2.375rem;
+    height: 2.375rem;
+    border: 1px solid var(--rule);
+    border-radius: 50%;
+    color: var(--quiet);
+    text-decoration: none;
+    transition: color 0.15s, border-color 0.15s;
+  }
+  .explore-glyph:hover { color: var(--ink); border-color: var(--ink); }
+</style>

@@ -16,6 +16,8 @@ export interface Arena {
   curve: number;
   wall: number;
   friction: number;
+  /** Whether a tip can plant itself here: 1 on textured plastic, 0 on slick steel. */
+  foothold: number;
   /** Center angles of knockout pockets. */
   pockets: number[];
   pocketHalf: number;
@@ -29,10 +31,11 @@ export const arenas: Record<ArenaId, Arena> = {
     curve: 0.0034,
     wall: 0,
     friction: 0.18,
+    foothold: 1,
     pockets: [Math.PI / 2, Math.PI / 2 + TAU / 3, Math.PI / 2 + (2 * TAU) / 3],
     pocketHalf: 0.44,
   },
-  kadai: { id: 'kadai', radius: 15, curve: 0.01, wall: 0.000045, friction: 0.08, pockets: [], pocketHalf: 0 },
+  kadai: { id: 'kadai', radius: 15, curve: 0.01, wall: 0.000045, friction: 0.08, foothold: 0, pockets: [], pocketHalf: 0 },
 };
 
 export const height = (arena: Arena, r: number) => arena.curve * r * r + arena.wall * r ** 4;
@@ -49,9 +52,17 @@ const G = 981;
 const HUB_MASS = 9;
 const HUB_INERTIA = 9;
 const CG = 1.6;
+/** Height of the ring's lower face, which sets how far over a fallen top leans. */
+const UNDERSIDE = 1.86;
 const AIR = 0.0047;
 const BEARING = 88;
 const STEP = 1 / 480;
+/** Below this spin (rad/s) a fallen top is lying still. */
+const REST = 0.6;
+/** How much a planted tip counts when locked teeth shove both tops apart. */
+const BRACE = 120;
+/** Outward speed (cm/s) that carries a top over the lip of a pocket. */
+const LIP = 30;
 
 export interface Top {
   build: Build;
@@ -95,10 +106,9 @@ export function launchSpin(b: Build, quality: number) {
 
 export const toRpm = (spin: number) => (spin * 60) / TAU;
 
-function makeTop(b: Build, quality: number, side: number, wobble: number): Top {
+function makeTop(b: Build, quality: number, from: number, phase: number, tilt: number): Top {
   const { mass, inertia, critical } = massOf(b);
   const launch = launchSpin(b, quality);
-  const from = Math.PI * (side > 0 ? 0 : 1) + 0.35;
   return {
     build: b,
     mass,
@@ -112,8 +122,8 @@ function makeTop(b: Build, quality: number, side: number, wobble: number): Top {
     vy: Math.cos(from) * 34,
     spin: launch,
     angle: 0,
-    tilt: 0.03 + wobble * 0.12,
-    phase: side,
+    tilt,
+    phase,
     state: 'spinning',
     fall: 0,
   };
@@ -137,19 +147,28 @@ export class Battle {
   rival: Top;
   time = 0;
   hits: Hit[] = [];
-  hitCount = 0;
   outcome: Outcome | null = null;
   private seed: number;
   private debt = 0;
 
   constructor(arena: Arena, yours: Build, theirs: Build, quality: number, wobble = 0, seed = 1) {
     this.arena = arena;
-    this.you = makeTop(yours, quality, 1, wobble);
-    this.rival = makeTop(theirs, 0.88, -1, 0);
     this.seed = Math.floor(seed * 4294967295);
+    // Opposite sides of the dish, at any angle to the pockets, so neither top
+    // owns the better seat. No two hands let go at quite the same lean.
+    const base = this.random() * TAU;
+    const phase = this.random() * TAU;
+    const lean = () => 0.02 + this.random() * 0.02;
+    this.you = makeTop(yours, quality, base, phase, lean() + wobble * 0.12);
+    this.rival = makeTop(theirs, 0.88, base + Math.PI, phase + Math.PI, lean());
   }
 
-  /** Tooth position at the moment of contact. Repeatable for a given seed. */
+  /** Both tops are lying still. */
+  get settled() {
+    return this.you.spin === 0 && this.rival.spin === 0;
+  }
+
+  /** Repeatable for a given seed. */
   private random() {
     this.seed = (this.seed * 1664525 + 1013904223) >>> 0;
     return this.seed / 4294967296;
@@ -158,6 +177,7 @@ export class Battle {
   /** Advance by a frame. New hits are left in `hits` for the renderer. */
   advance(dt: number) {
     this.hits.length = 0;
+    if (this.settled) return;
     this.debt += Math.min(dt, 0.05);
     while (this.debt >= STEP) {
       this.debt -= STEP;
@@ -171,6 +191,10 @@ export class Battle {
 
   private move(top: Top) {
     const { arena } = this;
+    if (top.state !== 'spinning' && top.spin < REST) {
+      top.spin = top.vx = top.vy = 0;
+      return;
+    }
     top.angle = (top.angle + top.spin * STEP) % TAU;
 
     if (top.state === 'out') {
@@ -209,6 +233,10 @@ export class Battle {
     const fy = slip > 0 ? (-mu * G * slipY) / slip : 0;
     ax += fx;
     ay += fy;
+    // A fallen top digs its ring in: it slides and rolls only while it turns.
+    const alive = top.state === 'toppled' ? Math.min(1, top.spin / 25) : 1;
+    ax *= alive;
+    ay *= alive;
     // The same force that drives the top around the dish brakes its spin.
     let spinLoss = (-(cx * fy - cy * fx) * top.mass) / top.inertia;
     // Pivot rub over the patch, bearing loss and air drag on the ring.
@@ -223,19 +251,17 @@ export class Battle {
 
     // Precession speeds up as spin drops, then the lean runs away.
     const rate = (top.mass * G * CG) / (top.inertia * Math.max(top.spin, 25));
-    top.phase = (top.phase + Math.min(rate, 26) * STEP) % TAU;
+    top.phase = (top.phase + Math.min(rate, 26) * alive * STEP) % TAU;
     const margin = top.critical / Math.max(top.spin, 8) - 1;
     if (margin > 0) top.tilt += (top.tilt + 0.03) * Math.min(margin * 5, 5) * STEP;
     else top.tilt += (0.022 - top.tilt) * Math.min(3, -margin * 6) * STEP;
 
-    if (top.tilt > 0.46) {
-      top.tilt = Math.min(top.tilt, 0.5);
-      top.state = 'toppled';
-    }
+    if (top.tilt > 0.46) top.state = 'toppled';
     if (top.state === 'toppled') {
       // Ring edge scraping the floor.
       top.spin *= Math.exp(-2.6 * STEP);
-      const scrape = Math.exp(-2.2 * STEP);
+      top.tilt += (Math.atan(UNDERSIDE / top.reach) - top.tilt) * 9 * STEP;
+      const scrape = Math.exp(-(2.2 + 8 * (1 - alive)) * STEP);
       top.vx *= scrape;
       top.vy *= scrape;
     }
@@ -246,14 +272,20 @@ export class Battle {
     const { arena } = this;
     const r = Math.hypot(top.x, top.y);
     if (r < arena.radius - top.reach) return;
-    const angle = Math.atan2(top.y, top.x);
-    if (arena.pockets.length && inPocket(arena, angle)) {
-      if (r > arena.radius) top.state = 'out';
-      return;
-    }
     const ux = top.x / r;
     const uy = top.y / r;
     const out = top.vx * ux + top.vy * uy;
+    if (inPocket(arena, Math.atan2(top.y, top.x))) {
+      if (r <= arena.radius || out <= 0) return;
+      if (out > LIP) {
+        top.state = 'out';
+        return;
+      }
+      // Wandering is not enough. A low lip turns it back.
+      top.vx -= 1.45 * out * ux;
+      top.vy -= 1.45 * out * uy;
+      return;
+    }
     const limit = arena.radius - top.reach;
     top.x = ux * limit;
     top.y = uy * limit;
@@ -267,17 +299,24 @@ export class Battle {
     top.spin = Math.max(0, top.spin - (kick * top.mass * top.reach) / top.inertia);
   }
 
+  /** A wide, grippy tip digs in and holds its ground. */
+  private footing(top: Top) {
+    const { grip, patch } = top.build.tip;
+    return 1 + BRACE * this.arena.foothold * (grip * patch) ** 2;
+  }
+
   private collide() {
     const a = this.you;
     const b = this.rival;
     if (a.state === 'out' || b.state === 'out') return;
     const dx = b.x - a.x;
     const dy = b.y - a.y;
-    const d = Math.hypot(dx, dy) || 1e-4;
+    const d = Math.hypot(dx, dy);
     const gap = d - a.reach - b.reach;
     if (gap > 0) return;
-    const nx = dx / d;
-    const ny = dy / d;
+    const stacked = d < 1e-4;
+    const nx = stacked ? 1 : dx / d;
+    const ny = stacked ? 0 : dy / d;
 
     const total = a.mass + b.mass;
     a.x += (nx * gap * b.mass) / total;
@@ -286,27 +325,33 @@ export class Battle {
     b.y -= (ny * gap * a.mass) / total;
 
     // Both tops spin the same way, so their edges meet head on. A tooth tilts
-    // the contact normal, turning some of that surface speed into a shove.
+    // the contact normal, turning some of that surface speed into a shove. It
+    // can throw them off to either side, but it always costs both of them spin.
     const bite = a.build.ring.bite + b.build.ring.bite;
     const tooth = bite * (0.15 + 0.85 * this.random() ** 2);
     const c = Math.cos(tooth);
     const s = Math.sin(tooth);
-    const mx = nx * c - ny * s;
-    const my = ny * c + nx * s;
+    const side = this.random() < 0.5 ? -s : s;
+    const mx = nx * c - ny * side;
+    const my = ny * c + nx * side;
     const surface = a.spin * a.reach + b.spin * b.reach;
-    const vx = a.vx - b.vx - ny * surface;
-    const vy = a.vy - b.vy + nx * surface;
-    const approach = vx * mx + vy * my;
+    const approach = (a.vx - b.vx) * mx + (a.vy - b.vy) * my + surface * s;
     if (approach <= 0) return;
 
     const armA = a.reach * s;
     const armB = b.reach * s;
     const inverse = 1 / a.mass + 1 / b.mass + (armA * armA) / a.inertia + (armB * armB) / b.inertia;
     const j = (1.28 * approach) / inverse;
-    a.vx -= (j * mx) / a.mass;
-    a.vy -= (j * my) / a.mass;
-    b.vx += (j * mx) / b.mass;
-    b.vy += (j * my) / b.mass;
+    // Locked teeth lever against whichever tip has the better footing, so the
+    // top on its toes takes the larger share of the shove.
+    const footA = this.footing(a);
+    const footB = this.footing(b);
+    const pushA = (2 * j * footB) / (footA + footB) / a.mass;
+    const pushB = (2 * j * footA) / (footA + footB) / b.mass;
+    a.vx -= pushA * mx;
+    a.vy -= pushA * my;
+    b.vx += pushB * mx;
+    b.vy += pushB * my;
     // Glancing rub between the rings, on top of the tooth itself.
     const rub = j * 0.0067;
     a.spin = Math.max(0, a.spin - (j * armA + rub * a.reach) / a.inertia);
@@ -315,14 +360,17 @@ export class Battle {
     const force = j / Math.min(a.mass, b.mass);
     a.tilt = Math.min(a.tilt + (force / a.mass) * 0.012, 0.3 + a.tilt * 0.35);
     b.tilt = Math.min(b.tilt + (force / b.mass) * 0.012, 0.3 + b.tilt * 0.35);
-    this.hitCount++;
     this.hits.push({ x: a.x + nx * a.reach, y: a.y + ny * a.reach, nx, ny, force });
   }
 
   private judge() {
     if (this.outcome) return;
-    const lost = this.you.state !== 'spinning' ? this.you : this.rival.state !== 'spinning' ? this.rival : null;
-    if (!lost) return;
+    const { you, rival } = this;
+    const down = you.state !== 'spinning';
+    if (!down && rival.state === 'spinning') return;
+    // If both go in the same instant, the one with more spin left takes it.
+    const both = down && rival.state !== 'spinning';
+    const lost = both ? (you.spin < rival.spin ? you : rival) : down ? you : rival;
     this.outcome = {
       winner: lost === this.you ? 'rival' : 'you',
       by: lost.state === 'out' ? 'knockout' : 'outspin',

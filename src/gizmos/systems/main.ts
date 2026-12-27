@@ -1,11 +1,9 @@
 /** Wires the parts bin, the ripcord, the battle and the graph to one stage. */
-import { bins, build, rival, type Build, type Slot } from './parts.ts';
+import { bins, build, LOCK, rival, type Build, type Slot } from './parts.ts';
 import { arenas, Battle, toRpm, type ArenaId, type Top } from './physics.ts';
 import { Ripcord, type PullResult } from './ripcord.ts';
-import { floorAt, Scene, type Spark, type TopPose } from './scene.ts';
+import { floorAt, MAX_SPARKS, Scene, type Frame, type Spark, type TopPose } from './scene.ts';
 
-const WARM: [number, number, number] = [0.78, 0.36, 0.21];
-const COOL: [number, number, number] = [0.25, 0.42, 0.55];
 const DROP = 0.55;
 /** How much larger the top is drawn on the workbench. */
 const BENCH = 3.2;
@@ -22,13 +20,17 @@ export function start(root: HTMLElement) {
   const canvas = $<HTMLCanvasElement>('canvas');
   const verdict = $('[data-verdict]');
   const pullNote = $('[data-pull-note]');
-  const openButton = $<HTMLButtonElement>('[data-open]');
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const scene = Scene.create(canvas);
+  // Without WebGL2 the top becomes a still drawing. Everything else still runs.
+  const scene = Scene.create(canvas, () => wake());
+  const still = $<SVGSVGElement>('[data-still]');
+  const drawStill = () => {
+    for (const slot of SLOTS) still.querySelector(`[data-layer="${slot}"]`)?.setAttribute('href', `#part-${chosen[slot]}`);
+  };
   if (!scene) {
-    verdict.textContent = 'This toy needs WebGL, which this browser has turned off.';
-    return;
+    canvas.hidden = true;
+    for (const element of root.querySelectorAll('[data-flat]')) element.removeAttribute('hidden');
   }
 
   const chosen = Object.fromEntries(
@@ -49,21 +51,23 @@ export function start(root: HTMLElement) {
   let turnSpeed = 0;
   let dragTurn = 0;
   let slowUntil = 0;
-  let sparks: (Spark & { v: [number, number, number]; fade: number })[] = [];
-  const drawn = [{ angle: 0 }, { angle: 1 }];
+  const sparks = Array.from({ length: MAX_SPARKS }, (): Spark => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, fade: 1 }));
+  let nextSpark = 0;
+  const douse = () => { for (const s of sparks) s.life = 0; };
+
+  // One pose per top and one frame, rewritten in place.
+  const pose = (mine: boolean): TopPose => ({
+    build: rival, mine, position: [0, 0, 0], scale: 1, tilt: 0, phase: 0, angle: mine ? 0 : 1,
+    blur: 0, apart: 0, slide: { ring: 0, disk: 0, tip: 0 }, twist: 0,
+  });
+  const yours = pose(true);
+  const theirs = pose(false);
+  const picture: Frame = { arena, presence: 0, view: 0, tops: [yours, theirs], count: 1, sparks };
 
   /* The layered top: one number for how far apart it is, one swap at a time. */
   let apart = calm ? 0 : 1;
-  let open = !calm;
-  let motion: { at: number; from: number; to: number } | null = null;
+  let closing: { at: number; from: number } | null = null;
   let swap: { at: number; from: number; slot: Slot; old: Build } | null = null;
-
-  const setOpen = (next: boolean) => {
-    if (open !== next || swap) motion = { at: clock, from: apart, to: next ? 1 : 0 };
-    open = next;
-    swap = null;
-    openButton.textContent = next ? 'Clip together' : 'Take apart';
-  };
 
   /** Falling shut accelerates, hits, and rattles once. */
   const clip = (t: number, from: number) => {
@@ -71,39 +75,45 @@ export function start(root: HTMLElement) {
     const s = t - 0.17;
     return 0.07 * Math.exp(-s * 16) * Math.abs(Math.sin(s * 24));
   };
+  /** The lock turns until the lugs hit their stops, then kicks back a hair. */
+  const lock = (t: number) => {
+    if (t < 0) return -LOCK;
+    if (t < 0.11) return -LOCK * (1 - (t / 0.11) ** 1.8);
+    const s = t - 0.11;
+    return -0.07 * Math.exp(-s * 20) * Math.abs(Math.sin(s * 28));
+  };
 
-  function assembly() {
-    const slide: TopPose['slide'] = { ring: { x: 0, size: 1 }, disk: { x: 0, size: 1 }, tip: { x: 0, size: 1 } };
-    let shown = current();
-    let twist = 0;
+  /** Pose the top on the workbench. Laid open, the ring's slots line up with the lugs. */
+  function assemble() {
+    const { slide } = yours;
+    yours.build = current();
+    slide.ring = slide.disk = slide.tip = 0;
+    yours.twist = -LOCK * apart;
     if (swap) {
       const t = clock - swap.at;
-      apart = t < 0.44 ? mix(swap.from, 1, smooth(t / 0.22)) : clip(t - 0.44, 1);
-      if (t < 0.31) {
-        shown = swap.old;
-        const k = span(0.14, 0.31, t) ** 2;
-        slide[swap.slot] = { x: -7 * k, size: 1 - 0.85 * k };
-      } else {
-        const k = (1 - span(0.31, 0.45, t)) ** 2;
-        slide[swap.slot] = { x: 7 * k, size: 1 - 0.85 * k };
-      }
-      twist = -0.6 * (1 - smooth(span(0.6, 0.74, t)));
-      if (t > 0.95) { swap = null; apart = 0; }
-    } else if (motion) {
-      const t = clock - motion.at;
-      apart = motion.to ? mix(motion.from, 1, 1 - (1 - clamp(t / 0.36)) ** 3) : clip(t, motion.from);
-      twist = motion.to ? 0 : -0.6 * motion.from * (1 - smooth(span(0.15, 0.29, t)));
-      if (t > 0.5) { apart = motion.to; motion = null; }
+      // Far enough to carry the widest ring clean off the stage.
+      const away = scene ? scene.span / BENCH + 3 : 0;
+      apart = t < 0.48 ? mix(swap.from, 1, smooth(span(0.05, 0.24, t))) : clip(t - 0.48, 1);
+      if (t < 0.32) {
+        yours.build = swap.old;
+        slide[swap.slot] = -away * span(0.14, 0.32, t) ** 2;
+      } else slide[swap.slot] = away * (1 - span(0.32, 0.48, t)) ** 2;
+      yours.twist = t < 0.48 ? -LOCK * Math.max(swap.from, smooth(t / 0.09)) : lock(t - 0.68);
+      if (t > 1) { swap = null; apart = yours.twist = 0; }
+    } else if (closing) {
+      const t = clock - closing.at;
+      apart = clip(t, closing.from);
+      yours.twist = lock(t - 0.2);
+      if (t > 0.52) { closing = null; apart = yours.twist = 0; }
     }
-    return { shown, slide, twist };
   }
 
   /* Stage changes */
   const toBench = () => {
     mode = 'bench';
     battle = null;
-    sparks = [];
-    root.dataset.mode = mode;
+    douse();
+    wake();
   };
 
   function choose(slot: Slot, id: string) {
@@ -113,26 +123,24 @@ export function start(root: HTMLElement) {
     if (mode !== 'bench') toBench();
     if (calm) apart = 0;
     else swap = { at: clock, from: apart, slot, old };
-    motion = null;
-    open = false;
-    openButton.textContent = 'Take apart';
+    closing = null;
     const part = bins[slot].find((p) => p.id === id)!;
-    $(`[data-name="${slot}"]`).textContent = part.name;
-    $(`[data-note="${slot}"]`).textContent = part.note;
+    verdict.textContent = `${part.name}. ${part.note}.`;
+    drawStill();
+    wake();
   }
 
   function launch(result: PullResult) {
     battle = new Battle(arenas[arena], current(), rival, result.quality, result.slips * 0.25, Math.random());
     mode = 'drop';
-    root.dataset.mode = mode;
     droppedAt = clock;
-    sparks = [];
+    douse();
     graph.begin(battle);
     const speed = `${rpm(battle.you.launch)} rpm`;
     pullNote.textContent = result.slips
       ? `${speed}, ${result.slips === 1 ? 'one slip' : `${result.slips} slips`}`
       : `${speed}, clean pull`;
-    verdict.textContent = 'Same rival every time: notched ring, heavy disk, ball tip.';
+    verdict.textContent = '';
   }
 
   /** Say what happened, and which part did it. */
@@ -141,22 +149,24 @@ export function start(root: HTMLElement) {
     const { ring, disk, tip } = b.you.build;
     const at = `${time.toFixed(1)} s`;
     if (winner === 'you' && by === 'knockout')
-      return `Ring-out at ${at}. ${tip.id === 'flat' ? 'The flat tip dug in, hunted, and shoved the rival into a pocket.' : 'One good hit found an open pocket.'} The kadai has none.`;
+      return `Ring-out at ${at}: ${tip.id === 'flat' ? 'the flat tip dug in and shoved the rival into a pocket.' : 'one good hit found an open pocket.'}`;
     if (winner === 'you')
-      return `Outspun the rival at ${at} with ${rpm(b.you.spin)} rpm left. ${
-        disk.id === 'rim' ? 'Weight at the rim held on to its spin.' : tip.id === 'sharp' ? 'The sharp tip wasted almost nothing.' : 'You simply lost less along the way.'
+      return `Outspun the rival at ${at}: ${
+        disk.id === 'rim' ? 'weight at the rim holds on to its spin.'
+        : tip.id === 'sharp' ? 'the sharp tip wastes almost nothing.'
+        : `you had ${rpm(b.you.spin)} rpm to spare.`
       }`;
     if (by === 'knockout')
-      return `Knocked out at ${at} with ${rpm(b.you.spin)} rpm unused. ${
-        tip.id === 'flat' ? 'Close quarters cut both ways.' : 'Endurance means little next to an open pocket and no grip.'
+      return `Knocked out at ${at}: ${
+        tip.id === 'flat' ? 'a tip that hunts can also find the pockets.' : 'endurance means little beside an open pocket.'
       }`;
-    if (b.you.launch < b.rival.launch * 0.82) return `Outspun at ${at}. That pull left you short of spin from the start.`;
-    return `Outspun at ${at}. ${
+    if (b.you.launch < b.rival.launch * 0.82) return `Outspun at ${at}: that pull left you short of spin from the start.`;
+    return `Outspun at ${at}: ${
       tip.id === 'flat'
-        ? b.arena.id === 'kadai' ? 'With no pockets to aim for, the flat tip only burned its own spin.' : 'The flat tip spent its spin before it landed the hit it needed.'
-        : ring.id === 'notched' ? 'Every bite the ring took cost you spin too.'
-        : disk.id === 'core' ? 'The light core started fast but had little to keep it going.'
-        : 'The rival simply had more spin in hand.'
+        ? b.arena.id === 'kadai' ? 'with no pockets to aim for, the flat tip only burned its own spin.' : 'the flat tip spent its spin before it landed the hit it needed.'
+        : ring.id === 'notched' ? 'every bite the ring took cost you spin too.'
+        : disk.id === 'core' ? 'the light core started fast but had little to keep it going.'
+        : 'the rival had more spin in hand.'
     }`;
   }
 
@@ -165,28 +175,28 @@ export function start(root: HTMLElement) {
     const svg = $<SVGSVGElement>('[data-graph]');
     const line = (name: string) => svg.querySelector<SVGPathElement>(`[data-line="${name}"]`)!;
     const label = (name: string) => $(`[data-label="${name}"]`);
-    const seconds = $('[data-seconds]');
     // A line stops, rather than falls, when its top is knocked out.
     let points: [number, number | null, number | null][] = [];
     const reading = (top: Top) => (top.state === 'out' ? null : top.spin);
-    let last: [number, number][] = [];
     let top = 1;
+    let critical = 0;
     let next = 0;
-    let done = false;
+    let done = true;
 
     function draw() {
       const { clientWidth: w, clientHeight: h } = svg;
       const end = points.length ? points[points.length - 1][0] : 0;
-      const range = Math.max(6, end, last.length ? last[last.length - 1][0] : 0) * 1.02;
+      const range = Math.max(6, end) * 1.02;
       const x = (t: number) => ((t / range) * (w - 44)).toFixed(1);
       const y = (v: number) => (h - 2 - (v / top) * (h - 10)).toFixed(1);
       const path = (list: (number | null)[][], i: number) =>
         list.filter((p) => p[i] !== null).map((p, k) => `${k ? 'L' : 'M'}${x(p[0]!)} ${y(p[i]!)}`).join('');
       line('you').setAttribute('d', path(points, 1));
       line('rival').setAttribute('d', path(points, 2));
-      line('last').setAttribute('d', path(last, 1));
-      seconds.textContent = `${Math.round(range)} s`;
       if (!points.length) return;
+      const wobble = Math.round(Number(y(critical))) + 0.5;
+      line('wobble').setAttribute('d', `M0 ${wobble}H${w - 44}`);
+      label('wobble').style.transform = `translate(0, ${wobble - 16}px)`;
       const tail = (i: 1 | 2) => {
         let k = points.length - 1;
         while (k > 0 && points[k][i] === null) k--;
@@ -209,9 +219,9 @@ export function start(root: HTMLElement) {
 
     return {
       begin(b: Battle) {
-        last = points.filter((p) => p[1] !== null).map(([t, you]) => [t, you!]);
         points = [[0, b.you.spin, b.rival.spin]];
-        top = Math.max(b.you.launch, b.rival.launch, ...last.map((p) => p[1])) * 1.02;
+        top = Math.max(b.you.launch, b.rival.launch) * 1.02;
+        critical = b.you.critical;
         next = 0;
         done = false;
         svg.parentElement!.dataset.live = '';
@@ -241,84 +251,96 @@ export function start(root: HTMLElement) {
       verdict.textContent =
         arena === 'kadai'
           ? 'Slick steel, steep sides, no pockets. Nobody gets knocked out of a wok.'
-          : 'Grippy plastic, a shallow dish and three open pockets.';
+          : 'Grippy plastic, a shallow dish, and three open pockets.';
+      wake();
     }),
   );
-  openButton.addEventListener('click', () => {
-    if (mode !== 'bench') toBench();
-    setOpen(!open);
-  });
 
   // Tap a layer to swap it. Drag sideways to turn the top; vertical swipes still scroll.
-  let press: { x: number; y: number; moved: boolean; last: number } | null = null;
-  const local = (event: PointerEvent) => {
+  let press: { id: number; x: number; y: number; last: number; tap: boolean; turning: boolean } | null = null;
+  const layerAt = (event: PointerEvent) => {
+    if (!scene || mode !== 'bench' || swap || closing) return null;
     const box = canvas.getBoundingClientRect();
-    return [event.clientX - box.left, event.clientY - box.top] as const;
+    return scene.pick(yours, event.clientX - box.left, event.clientY - box.top);
   };
   canvas.addEventListener('pointerdown', (event) => {
-    press = { x: event.clientX, y: event.clientY, moved: false, last: event.clientX };
+    if (press || event.button !== 0) return;
+    press = { id: event.pointerId, x: event.clientX, y: event.clientY, last: event.clientX, tap: true, turning: false };
   });
   canvas.addEventListener('pointermove', (event) => {
-    if (press) {
-      if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 6) press.moved = true;
-      dragTurn += (press.last - event.clientX) * 0.012;
-      press.last = event.clientX;
-    } else if (mode === 'bench' && event.pointerType === 'mouse') {
-      canvas.style.cursor = scene.pick(benchPose(), ...local(event)) ? 'pointer' : '';
+    if (!press) {
+      if (event.pointerType === 'mouse') canvas.style.cursor = layerAt(event) ? 'pointer' : '';
+      return;
     }
+    if (event.pointerId !== press.id) return;
+    const dx = Math.abs(event.clientX - press.x);
+    const dy = Math.abs(event.clientY - press.y);
+    if (dx > 6 || dy > 6) press.tap = false;
+    if (!press.turning && dx > 6 && dx > dy) {
+      press.turning = true;
+      press.last = event.clientX;
+      canvas.setPointerCapture(event.pointerId);
+    }
+    if (!press.turning) return;
+    if (!battle) dragTurn += (press.last - event.clientX) * 0.012;
+    press.last = event.clientX;
+    wake();
   });
   canvas.addEventListener('pointerup', (event) => {
-    const tapped = press && !press.moved;
+    if (event.pointerId !== press?.id) return;
+    const { tap } = press;
     press = null;
-    if (!tapped || mode !== 'bench') return;
-    const slot = scene.pick(benchPose(), ...local(event));
+    if (!tap) return;
+    if (battle?.outcome) return toBench();
+    const slot = layerAt(event);
     if (!slot) return;
     const list = bins[slot];
     const next = list[(list.findIndex((p) => p.id === chosen[slot]) + 1) % list.length];
-    const input = $<HTMLInputElement>(`input[name="${slot}"][value="${next.id}"]`);
-    input.checked = true;
+    $<HTMLInputElement>(`input[name="${slot}"][value="${next.id}"]`).checked = true;
     choose(slot, next.id);
   });
-  for (const type of ['pointercancel', 'pointerleave'] as const) canvas.addEventListener(type, () => { press = null; });
+  const letGo = (event: PointerEvent) => { if (event.pointerId === press?.id) press = null; };
+  canvas.addEventListener('pointercancel', letGo);
+  canvas.addEventListener('pointerleave', letGo);
 
   const ripcord = new Ripcord($('[data-rip]'), {
     onGrab() {
       if (mode !== 'bench') toBench();
-      if (open || swap || motion) setOpen(false);
+      if (swap || (apart && !closing)) closing = { at: clock, from: apart };
+      swap = null;
       pullNote.textContent = 'Keep it steady';
+      wake();
     },
     onPull(speed) { turnSpeed = Math.min(speed * 9, 60); },
-    onSlip(count) { pullNote.textContent = count === 1 ? 'Slip! The gear skipped a tooth' : `Slip! ${count} so far`; },
+    onSlip(count) { pullNote.textContent = count === 1 ? 'Slip. The gear skipped a tooth.' : `Slip. ${count} so far.`; },
     onLaunch: launch,
     onCancel() { pullNote.textContent = 'Pull right to the end'; },
   });
-  $('[data-steady]').addEventListener('click', () => ripcord.steady());
 
   /* Drawing */
-  function benchPose(parts = { shown: current(), slide: { ring: { x: 0, size: 1 }, disk: { x: 0, size: 1 }, tip: { x: 0, size: 1 } }, twist: 0 }): TopPose {
-    return {
-      build: parts.shown, slide: parts.slide, twist: parts.twist, apart,
-      color: WARM, scale: BENCH, position: [0, mix(9.5, 5, clamp(apart)), 0],
-      tilt: 0, phase: 0, angle: turn, blur: smooth(span(20, 60, turnSpeed)),
-    };
+  function poseBench() {
+    assemble();
+    yours.apart = apart;
+    yours.scale = BENCH;
+    yours.position[0] = yours.position[2] = 0;
+    yours.position[1] = mix(9.5, 5, clamp(apart));
+    yours.tilt = yours.phase = 0;
+    yours.angle = turn;
+    yours.blur = smooth(span(20, 60, turnSpeed));
   }
 
-  function battlePose(top: Top, i: number, drop: number, dt: number): TopPose {
-    drawn[i].angle += Math.min(top.spin, 27) * dt;
-    const floor = floorAt(battle!.arena.id, top.x, top.y) - top.fall;
-    const fall = 1 - drop * drop;
-    const mine = i === 0;
-    return {
-      build: top.build, color: mine ? WARM : COOL, apart: 0, twist: 0,
-      slide: { ring: { x: 0, size: 1 }, disk: { x: 0, size: 1 }, tip: { x: 0, size: 1 } },
-      scale: mine ? mix(BENCH, 1, smooth(drop)) : 1,
-      position: [
-        mine ? top.x * smooth(drop) : top.x,
-        floor + (mine ? 9.5 : 16) * fall,
-        mine ? top.y * smooth(drop) : top.y,
-      ],
-      tilt: top.tilt, phase: top.phase, angle: drawn[i].angle, blur: smooth(span(18, 62, top.spin)),
-    };
+  function poseBattle(pose: TopPose, top: Top, drop: number, dt: number) {
+    const landed = pose.mine ? smooth(drop) : 1;
+    pose.build = top.build;
+    pose.apart = pose.twist = pose.slide.ring = pose.slide.disk = pose.slide.tip = 0;
+    pose.scale = mix(BENCH, 1, landed);
+    pose.position[0] = top.x * landed;
+    pose.position[1] = floorAt(battle!.arena.id, top.x, top.y) - top.fall + (pose.mine ? 9.5 : 16) * (1 - drop * drop);
+    pose.position[2] = top.y * landed;
+    pose.tilt = top.tilt;
+    pose.phase = top.phase;
+    pose.angle += Math.min(top.spin, 27) * dt;
+    pose.blur = smooth(span(18, 62, top.spin));
   }
 
   function strike(b: Battle) {
@@ -330,30 +352,38 @@ export function start(root: HTMLElement) {
         const side = Math.random() < 0.5 ? 1 : -1;
         const out = (0.4 + Math.random()) * (16 + hit.force * 0.35);
         const spread = (Math.random() - 0.5) * out * 0.7;
-        sparks.push({
-          a: [hit.x, y, hit.y], b: [hit.x, y, hit.y], life: 1, fade: 2 + Math.random() * 2.4,
-          v: [-hit.ny * side * out + hit.nx * spread, 6 + Math.random() * 22, hit.nx * side * out + hit.ny * spread],
-        });
+        const s = sparks[nextSpark];
+        nextSpark = (nextSpark + 1) % MAX_SPARKS;
+        s.x = hit.x; s.y = y; s.z = hit.y;
+        s.vx = -hit.ny * side * out + hit.nx * spread;
+        s.vy = 6 + Math.random() * 22;
+        s.vz = hit.nx * side * out + hit.ny * spread;
+        s.life = 1;
+        s.fade = 2 + Math.random() * 2.4;
       }
     }
-    if (sparks.length > 140) sparks.splice(0, sparks.length - 140);
   }
 
+  /** Draw one frame. Returns whether anything will still be moving in the next. */
   function frame(dt: number) {
     clock += dt;
     // Swap arenas behind a quick fade to paper.
-    presence += ((arena === shownArena ? 1 : 0) - presence) * Math.min(1, dt * (arena === shownArena ? 7 : 22));
-    if (arena !== shownArena && presence < 0.06) shownArena = arena;
+    const settled = arena === shownArena;
+    presence += ((settled ? 1 : 0) - presence) * Math.min(1, dt * (settled ? 7 : 22));
+    if (!settled && presence < 0.06) shownArena = arena;
+    if (settled && presence > 0.995) presence = 1;
     const goal = mode === 'bench' ? 0 : 1;
     view = calm ? goal : view + (goal - view) * (1 - Math.exp(-dt * (goal ? 5.5 : 7)));
+    if (Math.abs(goal - view) < 0.001) view = goal;
+    let moving = presence < 1 || view !== goal;
 
-    const tops: TopPose[] = [];
-    if (mode === 'bench') {
-      if (!root.querySelector('[data-pulling]')) turnSpeed *= Math.exp(-dt * 3);
+    if (!battle) {
+      if (!ripcord.pulling) turnSpeed = turnSpeed < 0.02 ? 0 : turnSpeed * Math.exp(-dt * 3);
       turn += (Math.min(turnSpeed, 27) + (calm ? 0 : 0.22)) * dt + dragTurn;
       dragTurn = 0;
-      tops.push(benchPose(assembly()));
-    } else if (battle) {
+      poseBench();
+      moving ||= !calm || turnSpeed > 0 || !!swap || !!closing;
+    } else {
       const drop = calm ? 1 : clamp((clock - droppedAt) / DROP);
       if (drop >= 1) {
         mode = 'battle';
@@ -364,40 +394,53 @@ export function start(root: HTMLElement) {
         if (battle.outcome && !had) {
           if (battle.outcome.by === 'knockout' && !calm) slowUntil = clock + 0.7;
           verdict.textContent = explain(battle);
-          root.dataset.mode = 'done';
         }
       }
-      tops.push(battlePose(battle.you, 0, drop, dt), battlePose(battle.rival, 1, drop, dt));
+      poseBattle(yours, battle.you, drop, dt);
+      poseBattle(theirs, battle.rival, drop, dt);
+      moving ||= !battle.settled;
     }
 
-    sparks = sparks.filter((s) => (s.life -= s.fade * dt) > 0);
     for (const s of sparks) {
-      s.v[1] -= 70 * dt;
-      s.a = [s.a[0] + s.v[0] * dt, s.a[1] + s.v[1] * dt, s.a[2] + s.v[2] * dt];
-      s.b = [s.a[0] - s.v[0] * 0.05, s.a[1] - s.v[1] * 0.05, s.a[2] - s.v[2] * 0.05];
+      if (s.life <= 0) continue;
+      s.life -= s.fade * dt;
+      s.vy -= 70 * dt;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.z += s.vz * dt;
+      moving = true;
     }
-    scene!.render({ arena: shownArena, presence: presence * mix(0.62, 1, view), view, tops, sparks });
+    picture.arena = shownArena;
+    picture.presence = presence * mix(0.62, 1, view);
+    picture.view = view;
+    picture.count = battle ? 2 : 1;
+    scene?.render(picture);
+    return moving;
   }
 
-  /* Only run while the toy is on screen. */
+  /* Run only while something moves, on screen, in a tab someone is looking at. */
   let visible = false;
+  let running = false;
   let before = 0;
   const loop = (now: number) => {
-    if (!visible) return;
+    running = visible && !document.hidden;
+    if (!running) return;
     const dt = Math.min(0.05, Math.max(0, (now - before) / 1000));
     before = now;
     ripcord.tick(now, dt);
-    frame(dt);
-    requestAnimationFrame(loop);
+    running = frame(dt) || !ripcord.idle;
+    if (running) requestAnimationFrame(loop);
   };
+  function wake() {
+    if (running || !visible || document.hidden) return;
+    running = true;
+    before = performance.now();
+    requestAnimationFrame(loop);
+  }
+  document.addEventListener('visibilitychange', wake);
   new IntersectionObserver((list) => {
-    const { isIntersecting } = list[list.length - 1];
-    if (isIntersecting && !visible) {
-      visible = true;
-      before = performance.now();
-      requestAnimationFrame(loop);
-    } else if (!isIntersecting) visible = false;
+    visible = list[list.length - 1].isIntersecting;
+    wake();
   }).observe(root);
-  openButton.textContent = open ? 'Clip together' : 'Take apart';
-  root.dataset.ready = '';
+  if (!scene) drawStill();
 }

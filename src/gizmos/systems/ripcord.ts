@@ -9,6 +9,13 @@ const BINS = 16;
 const STALL_MS = 110;
 /** Travel per second of the built-in steady pull. */
 const STEADY = 5;
+/** Sliding back this far lets the gear drop a tooth. */
+const BACK = 0.03;
+/** More teeth than this in one step means the strip jumped the gear. */
+const JUMP = 6;
+/** Seconds and pixels the handle runs past the end before it slides home. */
+const FOLLOW = 0.13;
+const OVERSHOOT = 5;
 
 export interface PullResult {
   /** 0 to 1, drives launch spin. */
@@ -30,6 +37,8 @@ export class Pull {
   private speeds: number[] = [];
   private pace = 0;
   private slipping = false;
+  /** Distinct moments at which the strip was seen moving. */
+  private seen = 0;
 
   constructor(time: number) {
     this.lastTime = time;
@@ -38,9 +47,14 @@ export class Pull {
 
   /** Feed a position (1 is the end stop, overshoot is fine). Returns true when the gear skips a tooth. */
   move(travel: number, time: number) {
-    let slipped = false;
     const from = this.travel;
+    // The strip only feeds one way. Pushing back drops a tooth, and the clock
+    // keeps running until the hand has made up the lost ground.
+    if (travel < from) return travel < from - BACK && this.skip();
+    let slipped = false;
     if (travel > from) {
+      if (time > this.lastTime) this.seen++;
+      const before = this.crossed;
       while (this.crossed < BINS && (this.crossed + 1) / BINS <= travel + 1e-6) {
         const mark = (this.crossed + 1) / BINS;
         const at = this.lastTime + ((time - this.lastTime) * (mark - from)) / (travel - from);
@@ -48,6 +62,7 @@ export class Pull {
         this.crossed++;
         this.crossedAt = at;
       }
+      if (this.crossed - before > JUMP) slipped = this.skip(true) || slipped;
       this.travel = Math.min(1, travel);
     }
     this.lastTime = time;
@@ -56,7 +71,12 @@ export class Pull {
 
   /** Call while the hand is still. A stop lets the strip ride off the gear. */
   stall(time: number) {
-    if (this.slipping || this.crossed < 2 || this.crossed >= BINS - 1 || time - this.crossedAt < STALL_MS) return false;
+    return time - this.crossedAt >= STALL_MS && this.skip();
+  }
+
+  /** One skipped tooth per stumble, and only while the strip is properly engaged. */
+  private skip(anywhere = false) {
+    if (this.slipping || (!anywhere && (this.crossed < 2 || this.crossed >= BINS - 1))) return false;
     this.slipping = true;
     this.slips++;
     return true;
@@ -84,7 +104,8 @@ export class Pull {
   result(): PullResult {
     // The first and last teeth are the hand starting and stopping.
     const run = this.speeds.slice(3, Math.max(4, BINS - 1));
-    if (!run.length) return { quality: 0.25, slips: this.slips };
+    // Too few sightings to call it a pull: the strip never really met the gear.
+    if (!run.length || this.seen < 3) return { quality: 0.25, slips: this.slips };
     const seconds = run.reduce((sum, v) => sum + 1 / (v * BINS), 0);
     const speed = run.length / BINS / seconds;
     const mean = run.reduce((sum, v) => sum + v, 0) / run.length;
@@ -123,10 +144,17 @@ export class Ripcord {
   private gearAngle = 0;
   private gearSpeed = 0;
   private pull: Pull | null = null;
-  private auto = 0;
+  /** Milliseconds into the built-in pull, or null when a hand is pulling. */
+  private auto: number | null = null;
   private grabX = 0;
+  private dragged = false;
   private returning = false;
+  /** Seconds since the strip left the gear with some speed behind it. */
+  private follow = FOLLOW;
   private speed = 0;
+  private drawnAt = NaN;
+  private drawnAngle = NaN;
+  private calm = matchMedia('(prefers-reduced-motion: reduce)');
 
   constructor(root: HTMLElement, handlers: Handlers) {
     this.root = root;
@@ -144,35 +172,50 @@ export class Ripcord {
       event.preventDefault();
       this.grip.setPointerCapture(event.pointerId);
       this.grabX = event.clientX;
+      this.dragged = false;
       this.begin(event.timeStamp);
     });
     this.grip.addEventListener('pointermove', (event) => {
-      if (!this.pull || this.auto || !this.grip.hasPointerCapture(event.pointerId)) return;
+      if (!this.pull || this.auto !== null || !this.grip.hasPointerCapture(event.pointerId)) return;
       const coalesced = event.getCoalescedEvents?.() ?? [];
       for (const e of coalesced.length ? coalesced : [event]) {
+        if (Math.abs(e.clientX - this.grabX) > 4) this.dragged = true;
         this.advance((e.clientX - this.grabX) / this.length, e.timeStamp);
         if (!this.pull) return;
       }
     });
-    const release = () => {
-      if (!this.pull || this.auto) return;
+    const release = (event: PointerEvent) => {
+      if (!this.pull || this.auto !== null || !this.grip.hasPointerCapture(event.pointerId)) return;
       if (this.travel > 0.4) this.launch();
       else this.cancel();
     };
     this.grip.addEventListener('pointerup', release);
     this.grip.addEventListener('pointercancel', release);
+    // Enter, Space, or a plain tap does the pull for hands that cannot drag.
+    this.grip.addEventListener('click', (event) => { if (!event.detail || !this.dragged) this.steady(); });
+    this.grip.addEventListener('keydown', (event) => { if (event.repeat) event.preventDefault(); });
   }
 
-  /** The no-drag alternative: a decent, perfectly even pull. */
-  steady() {
+  get pulling() {
+    return this.pull !== null;
+  }
+
+  /** Nothing is moving, so there is nothing to tick or draw. */
+  get idle() {
+    return !this.pull && !this.returning && this.gearSpeed <= 0.05;
+  }
+
+  /** A decent, perfectly even pull. */
+  private steady() {
     if (this.pull) return;
-    this.begin(performance.now());
-    this.auto = performance.now();
+    this.begin(0);
+    this.auto = 0;
   }
 
   private begin(time: number) {
     this.travel = 0;
     this.returning = false;
+    this.follow = FOLLOW;
     this.marks.replaceChildren();
     this.pull = new Pull(time);
     this.root.dataset.pulling = '';
@@ -198,9 +241,16 @@ export class Ripcord {
     const x = this.gearX - this.travel * this.length;
     mark.setAttribute('d', `M${x - 4} 17 L${x} 11 L${x + 4} 17`);
     this.marks.append(mark);
-    this.gear.classList.remove('skip');
-    void this.root.offsetWidth;
-    this.gear.classList.add('skip');
+    if (!this.calm.matches)
+      this.gear.firstElementChild!.animate(
+        [
+          { transform: 'none' },
+          { transform: 'translateY(3px) rotate(-7deg)', offset: 0.25 },
+          { transform: 'translateY(-1px) rotate(4deg)', offset: 0.6 },
+          { transform: 'none' },
+        ],
+        { duration: 180, easing: 'ease' },
+      );
     navigator.vibrate?.(12);
     this.handlers.onSlip(pull.slips);
   }
@@ -209,6 +259,7 @@ export class Ripcord {
     const result = this.pull!.result();
     this.gearSpeed = 26 * result.quality;
     this.finish();
+    if (!this.calm.matches) this.follow = 0;
     this.handlers.onLaunch(result);
   }
 
@@ -219,7 +270,7 @@ export class Ripcord {
 
   private finish() {
     this.pull = null;
-    this.auto = 0;
+    this.auto = null;
     this.speed = 0;
     this.returning = true;
     delete this.root.dataset.pulling;
@@ -231,7 +282,6 @@ export class Ripcord {
     this.gearX = Math.min(160, Math.max(64, width - 430));
     this.length = Math.min(320, width - this.gearX - REACH - 56);
     this.svg.setAttribute('viewBox', `0 0 ${width} 92`);
-    this.root.style.setProperty('--gear-x', `${this.gearX}px`);
 
     // Rack teeth hang off the strip exactly one gear pitch apart.
     const right = this.gearX + REACH;
@@ -251,11 +301,16 @@ export class Ripcord {
         gear += `${gear ? 'L' : 'M'}${(Math.cos(a + off) * r).toFixed(2)} ${(Math.sin(a + off) * r).toFixed(2)}`;
     }
     this.root.querySelector('[data-cog]')!.setAttribute('d', `${gear}Z`);
+    this.drawnAt = NaN;
     this.draw();
   }
 
   private draw() {
-    const x = this.travel * this.length;
+    const past = this.follow < FOLLOW ? Math.sin((Math.PI * this.follow) / FOLLOW) * OVERSHOOT : 0;
+    const x = this.travel * this.length + past;
+    if (x === this.drawnAt && this.gearAngle === this.drawnAngle) return;
+    this.drawnAt = x;
+    this.drawnAngle = this.gearAngle;
     this.strip.setAttribute('transform', `translate(${x.toFixed(2)} 0)`);
     this.grip.style.transform = `translateX(${(this.gearX + REACH - 14 + x).toFixed(2)}px)`;
     this.gear.setAttribute('transform', `translate(${this.gearX} ${GEAR_Y}) rotate(${((this.gearAngle * 180) / Math.PI).toFixed(2)})`);
@@ -264,13 +319,17 @@ export class Ripcord {
   /** Once per animation frame. */
   tick(now: number, dt: number) {
     const before = this.travel;
-    if (this.pull && this.auto) this.advance(((now - this.auto) / 1000) * STEADY, now);
-    else if (this.pull?.stall(now)) this.slip();
+    if (this.auto !== null) {
+      this.auto += dt * 1000;
+      this.advance((this.auto / 1000) * STEADY, this.auto);
+    } else if (this.pull?.stall(now)) this.slip();
 
     if (this.pull) {
       const speed = (this.travel - before) / Math.max(dt, 1e-3);
       this.speed += (Math.max(speed, 0) - this.speed) * Math.min(1, dt * 14);
       this.handlers.onPull(this.speed);
+    } else if (this.follow < FOLLOW) {
+      this.follow += dt;
     } else if (this.returning) {
       // Free of the gear, the strip slides home while the gear coasts.
       this.travel *= Math.exp(-dt * 9);

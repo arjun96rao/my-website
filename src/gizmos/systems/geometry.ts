@@ -1,6 +1,6 @@
 /** Mesh builders. Every mesh is a bent grid, so one function makes all of them. */
-import { arenas, height, type Arena } from './physics.ts';
-import type { Disk, Outline, Ring, Tip } from './parts.ts';
+import { arenas, height, inPocket, type Arena, type ArenaId } from './physics.ts';
+import { ringHole, type Disk, type Outline, type Ring, type Tip } from './parts.ts';
 
 type Point = [number, number, number];
 /** Interleaved triangles: position (3), normal (3), shade or coverage (1). */
@@ -79,141 +79,150 @@ const join = (...meshes: MeshData[]) => {
   return out;
 };
 
-/** Spin a [radius, height] profile around the axis. */
-export const lathe = (profile: [number, number][], cols = 72, closed = false) => {
-  const rows = closed ? profile.length : profile.length - 1;
-  return grid(rows, cols, (i, j) => {
-    const [r, y] = profile[i % profile.length];
-    const a = (j / cols) * TAU;
-    return [Math.cos(a) * r, y, Math.sin(a) * r];
-  }, undefined, closed);
-};
+/** [radius, height], and optionally how much light reaches it. */
+type Section = [r: number, y: number, light?: number][];
 
-/** Extrude an outline into a bevelled ring with a round hole. */
-function band(outline: Outline, hole: number, low: number, top: (a: number) => number, cols: number, bevel = 0.07) {
-  return grid(6, cols, (i, j) => {
-    const a = (j / cols) * TAU;
-    const R = outline(a);
-    const t = top(a);
-    const section: [number, number][] = [
-      [hole, low], [hole, t - 0.1], [R - bevel * 1.6, t], [R, t - bevel], [R, low + bevel], [R - bevel, low],
-    ];
-    const [r, y] = section[i % 6];
+/** Carry a cross-section around the axis. Outlines give it a new shape at every angle. */
+function loft(angles: number[], section: (a: number) => Section, closed = true): MeshData {
+  const cols = angles.length;
+  const cuts = angles.map(section);
+  const n = cuts[0].length;
+  const at = (i: number, j: number) => cuts[j % cols][i % n];
+  return grid(closed ? n : n - 1, cols, (i, j) => {
+    const [r, y] = at(i, j);
+    const a = angles[j % cols];
     return [Math.cos(a) * r, y, Math.sin(a) * r];
-  }, undefined, true);
+  }, (i, j) => at(i, j)[2] ?? 1, closed);
 }
 
+const around = (count: number) => Array.from({ length: count }, (_, i) => (i / count) * TAU);
+
+/**
+ * Spend a fixed number of columns where an outline needs them: start fine and
+ * keep dropping the point that matters least, so notches and corners stay
+ * exact while long arcs get by on very few.
+ */
+function columns(outline: Outline, count: number) {
+  const gap = (1.7 * TAU) / count;
+  const points = around(720).map((a) => ({ a, x: Math.cos(a) * outline(a), y: Math.sin(a) * outline(a) }));
+  while (points.length > count) {
+    let least = Infinity;
+    let drop = 0;
+    for (let i = 0; i < points.length; i++) {
+      const p = points[(i || points.length) - 1], q = points[i], r = points[(i + 1) % points.length];
+      if ((r.a - p.a + TAU) % TAU > gap) continue;
+      const area = Math.abs((q.x - p.x) * (r.y - p.y) - (r.x - p.x) * (q.y - p.y));
+      if (area < least) { least = area; drop = i; }
+    }
+    points.splice(drop, 1);
+  }
+  return points.map((p) => p.a);
+}
+
+/** Spin a profile around the axis. */
+export const lathe = (profile: Section, cols = 48, closed = false) => loft(around(cols), () => profile, closed);
+
+/** What a part smears into: its solid core, then blades fading by how often they pass. */
 function sweep(outline: Outline, hole: number, low: number, high: number): MeshData {
-  const samples = Array.from({ length: 360 }, (_, i) => outline((i / 360) * TAU));
+  const samples = around(360).map(outline);
   const min = Math.min(...samples);
   const max = Math.max(...samples);
-  const solid = lathe([[hole, low], [hole, high - 0.1], [min - 0.06, high], [min, high - 0.06], [min, low]], 72, true);
-  // Outside the solid core you see each radius for as long as a blade covers it.
+  const solid = lathe([[hole, low], [hole, high - 0.1], [min - 0.06, high], [min, high - 0.06], [min, low]], 48, true);
+  const steps = Math.min(4, Math.ceil((max - min) / 0.16));
   const fins = [low + 0.05, (low + high) / 2, high - 0.07].map((y) =>
-    grid(8, 72, (i, j) => {
-      const r = min + ((max - min) * i) / 8;
-      const a = -(j / 72) * TAU;
-      return [Math.cos(a) * r, y, Math.sin(a) * r];
-    }, (i) => {
-      const r = min + ((max - min) * i) / 8;
-      return (samples.filter((s) => s >= r - 1e-6).length / samples.length) * 0.62;
-    }),
+    lathe(Array.from({ length: steps + 1 }, (_, i) => {
+      const r = min + ((max - min) * i) / steps;
+      return [r, y, (samples.filter((s) => s >= r - 1e-6).length / samples.length) * 0.62];
+    })),
   );
   return join(solid, ...fins);
 }
 
+/** A capped bar lying along the radius at `turn`. */
 const box = (cx: number, half: number, low: number, high: number, wide: number, turn: number): MeshData => {
   const c = Math.cos(turn), s = Math.sin(turn);
-  const loop: [number, number][] = [[-wide, low], [-wide, high], [wide, high], [wide, low]];
-  return grid(4, 1, (i, j) => {
-    const [z, y] = loop[i % 4];
-    const x = cx + (j ? half : -half);
-    return [x * c - z * s, y, x * s + z * c];
+  const y = (low + high) / 2, tall = (high - low) / 2;
+  const loop = [[-1, -1], [-1, 1], [1, 1], [1, -1]];
+  return grid(4, 3, (i, j) => {
+    const [z, v] = loop[i % 4];
+    const x = cx + (j < 2 ? -half : half);
+    const open = j === 1 || j === 2 ? 1 : 0;
+    return [x * c - z * wide * open * s, y + v * tall * open, x * s + z * wide * open * c];
   }, undefined, true);
 };
 
 export function ringMesh(ring: Ring): SpunMesh {
-  const top =
-    ring.id === 'round'
-      ? () => 2.4
-      : (a: number) => 2.26 + 0.38 * clamp((ring.outline(a) - 2.1) / 0.6);
+  const { outline } = ring;
+  const round = ring.id === 'round';
   const low = 1.86;
   // A flat collar around the axle, then blades that climb toward the edge.
-  const solid = grid(8, 360, (i, j) => {
-    const a = (j / 360) * TAU;
-    const R = ring.outline(a);
-    const t = top(a);
-    const section: [number, number][] = [
-      [1, low], [1, 2.2], [1.05, 2.24], [1.4, 2.24], [1.56, t], [R - 0.1, t], [R, t - 0.08], [R - 0.02, low],
+  const solid = loft(columns((a) => outline(a) + ringHole(a), 96), (a) => {
+    const R = outline(a);
+    const hole = ringHole(a);
+    const top = round ? 2.4 : 2.26 + 0.38 * clamp((R - 2.1) / 0.6);
+    return [
+      [hole, low, 0.6], [hole, 2.2], [hole + 0.05, 2.24], [1.4, 2.24, 0.9], [1.56, top],
+      [R - 0.1, top], [R, top - 0.08], [R - 0.02, low, 0.72],
     ];
-    const [r, y] = section[i % 8];
-    return [Math.cos(a) * r, y, Math.sin(a) * r];
-  }, undefined, true);
-  return {
-    solid,
-    swept: sweep(ring.outline, 1, low, ring.id === 'round' ? 2.4 : 2.5),
-  };
+  });
+  return { solid, swept: sweep(outline, 1, low, round ? 2.4 : 2.5) };
 }
 
 export function diskMesh(disk: Disk): SpunMesh {
-  const { outline } = disk;
-  if (disk.id === 'rim') {
+  const { outline, hole, boss, hoop } = disk;
+  if (hoop) {
     // A heavy hoop on thin spokes: the mass is where it counts.
-    const hoop = grid(4, 240, (i, j) => {
-      const a = (j / 240) * TAU;
-      const section: [number, number][] = [[1.86, 1.28], [1.86, 1.8], [outline(a), 1.8], [outline(a), 1.28]];
-      const [r, y] = section[i % 4];
-      return [Math.cos(a) * r, y, Math.sin(a) * r];
-    }, undefined, true);
-    const spokes = Array.from({ length: 4 }, (_, i) => box(1.4, 0.52, 1.46, 1.62, 0.17, (i / 4) * TAU + TAU / 16));
-    return {
-      solid: join(hoop, lathe([[0.86, 1.42], [0.86, 1.66], [1.08, 1.66], [1.08, 1.42]], 48, true), ...spokes),
-      swept: sweep(outline, 0.86, 1.28, 1.8),
-    };
+    const rim = loft(columns(outline, 56), (a) => {
+      const R = outline(a);
+      return [
+        [hoop, 1.33, 0.8], [hoop, 1.75], [hoop + 0.05, 1.8, 0.78], [R - 0.05, 1.8, 0.92],
+        [R, 1.75], [R, 1.33], [R - 0.05, 1.28], [hoop + 0.05, 1.28],
+      ];
+    });
+    const hub = lathe([[1.28, 1.42], [1.28, 1.66, 0.8], [1.46, 1.66, 0.8], [1.46, 1.42]], 32, true);
+    const spokes = [0, 1, 2, 3].map((i) => box(1.68, 0.27, 1.46, 1.62, 0.17, (i / 4) * TAU + TAU / 16));
+    return { solid: join(rim, hub, ...spokes), swept: sweep(outline, hoop, 1.28, 1.8) };
   }
-  const thick = disk.id === 'core' ? 0.42 : 0.5;
-  return {
-    solid: band(outline, 0.86, 1.3, () => 1.3 + thick, 240, 0.05),
-    swept: sweep(outline, 0.86, 1.3, 1.3 + thick),
-  };
+  // The faces the ring covers sit in its shade.
+  const solid = loft(columns((a) => outline(a) + hole(a), 56), (a) => {
+    const R = outline(a);
+    const h = hole(a);
+    return boss
+      ? [
+          [h, 1.24], [h, 1.84, 0.8], [boss - 0.06, 1.84, 0.8], [boss, 1.78, 0.86], [boss, 1.6, 0.62],
+          [R - 0.05, 1.6, 0.95], [R, 1.55], [R, 1.45], [R - 0.05, 1.4],
+        ]
+      : [
+          [h, 1.3], [h, 1.7, 0.7], [h + 0.1, 1.8, 0.7], [R - 0.3, 1.8, 0.74], [R - 0.05, 1.8, 0.96], [R, 1.75], [R, 1.35], [R - 0.05, 1.3],
+        ];
+  });
+  return { solid, swept: boss ? sweep(outline, 0.86, 1.4, 1.6) : sweep(outline, 0.86, 1.3, 1.8) };
 }
 
 export function chipMesh(): SpunMesh {
-  const outline: Outline = (a) => {
+  const hex: Outline = (a) => {
     const step = TAU / 6;
     return (0.92 * Math.cos(step / 2)) / Math.cos((((a % step) + step) % step) - step / 2);
   };
-  const low = 2.34, high = 2.54;
-  const flat = (o: Outline) =>
-    grid(3, 144, (i, j) => {
-      const a = (j / 144) * TAU;
-      const R = o(a);
-      const [r, y] = ([[R, low], [R, high - 0.04], [R - 0.05, high], [0, high]] as [number, number][])[i];
-      return [Math.cos(a) * r, y, Math.sin(a) * r];
-    });
-  return { solid: flat(outline), swept: flat(() => 0.88) };
+  const cap = (outline: Outline) =>
+    loft(around(48), (a) => {
+      const R = outline(a);
+      return [[0, 2.54], [R - 0.05, 2.54], [R, 2.5], [R, 2.34, 0.8]];
+    }, false);
+  return { solid: cap(hex), swept: cap(() => 0.88) };
 }
 
-/** The spin gear the ripcord bites into. It is also the axle the layers clip to. */
-export const gearMesh = () =>
-  band((a) => 0.7 + 0.13 * ease(0.3, 0.7, 0.5 + 0.5 * Math.cos(a * 12)), 0.3, 1.15, () => 2.36, 288, 0.04);
-
-export function baseMesh(tip: Tip): { body: MeshData; foot: MeshData } {
-  const bodies: Record<string, [number, number][]> = {
-    flat: [[0, 0.42], [0.74, 0.42], [0.86, 0.52], [1.02, 0.74], [1.72, 0.92], [1.84, 1.0], [1.84, 1.16], [1.76, 1.22], [0, 1.22]],
-    ball: [[0, 0.4], [0.44, 0.4], [0.62, 0.62], [0.9, 0.8], [1.72, 0.96], [1.84, 1.02], [1.84, 1.16], [1.76, 1.22], [0, 1.22]],
-    sharp: [[0, 0.5], [0.34, 0.5], [0.42, 0.74], [0.66, 0.9], [1.72, 1.0], [1.84, 1.05], [1.84, 1.16], [1.76, 1.22], [0, 1.22]],
-  };
-  const feet: Record<string, [number, number][]> = {
-    flat: [[0, 0], [0.5, 0], [0.56, 0.06], [0.56, 0.44]],
-    ball: Array.from({ length: 9 }, (_, i): [number, number] => {
-      const a = (i / 8) * (TAU / 3.4);
-      return [Math.sin(a) * 0.27, 0.27 - Math.cos(a) * 0.27];
-    }),
-    sharp: [[0, 0], [0.05, 0.015], [0.26, 0.52]],
-  };
-  return { body: lathe(bodies[tip.id] ?? bodies.ball), foot: lathe(feet[tip.id] ?? feet.ball, 40) };
+/** The spin gear the ripcord bites into, topped by the two lugs that hold the ring down. */
+export function gearMesh() {
+  const teeth = loft(around(48), (a) => {
+    const R = 0.7 + 0.13 * ease(0.3, 0.7, 0.5 + 0.5 * Math.cos(a * 12));
+    return [[0.3, 1.15], [0.3, 2.26], [R - 0.06, 2.36], [R, 2.32], [R, 1.19], [R - 0.04, 1.15]];
+  });
+  const lug = (turn: number) => box(1, 0.24, 2.25, 2.34, 0.16, turn);
+  return join(teeth, lug(0), lug(TAU / 2));
 }
+
+export const baseMesh = (tip: Tip) => ({ body: lathe(tip.body), foot: lathe(tip.foot, 32) });
 
 /* Arenas */
 
@@ -222,15 +231,11 @@ const DEPTH = { stadium: 3.2, kadai: 8.5 };
 export const drawnHeight = (arena: Arena, r: number) =>
   (DEPTH[arena.id] * height(arena, Math.min(r, arena.radius))) / height(arena, arena.radius);
 
-/** How open the rim is at this angle: 1 in the middle of a pocket. */
-const opening = (arena: Arena, a: number, soft: number) =>
-  Math.max(
-    0,
-    ...arena.pockets.map((center) => {
-      const d = Math.abs(((((a - center) % TAU) + TAU * 1.5) % TAU) - Math.PI);
-      return 1 - ease(arena.pocketHalf - soft, arena.pocketHalf + soft, d);
-    }),
-  );
+/** The molded edge bulges out around each pocket. */
+const stadiumEdge = (a: number) => {
+  const { pockets, radius } = arenas.stadium;
+  return radius + 1.5 + 4.6 * ease(0.62, 1, Math.max(...pockets.map((c) => 0.5 + 0.5 * Math.cos(a - c))));
+};
 
 export function stadiumMesh(): MeshData {
   const arena = arenas.stadium;
@@ -238,72 +243,83 @@ export function stadiumMesh(): MeshData {
   const edge = drawnHeight(arena, R);
   const rim = edge + 1.7;
   const well = edge - 2.4;
-  const cols = 360;
-  const outer = (a: number) => {
-    const swell = Math.max(...arena.pockets.map((c) => 0.5 + 0.5 * Math.cos(a - c)));
-    return R + 1.5 + 4.6 * ease(0.62, 1, swell);
-  };
-  // Radius as a parameter: dish, wall, pocket floor, rim, then the outer skirt.
-  const dish = Array.from({ length: 25 }, (_, i) => (i / 24) * R);
-  const beyond = [0.08, 0.16, 0.3, 0.8, 0.84, 0.94, 1];
-  const rows = dish.length + beyond.length + 2;
-  const point = (i: number, a: number): [number, number, number] => {
-    if (i < dish.length) return [dish[i], drawnHeight(arena, dish[i]), 1];
-    const out = outer(a);
-    const open = opening(arena, a, 0.012);
-    const k = i - dish.length;
-    if (k < beyond.length) {
-      const t = beyond[k];
-      const r = R + (out - R) * t;
-      const inWell = t > 0.1 && t < 0.82;
-      const y = open > 0.5 && inWell ? well : open > 0.5 && t < 0.1 ? edge : rim;
-      return [k === 0 ? R + 0.12 : r, y, open > 0.5 && inWell ? 0.5 : 1];
-    }
-    return k === beyond.length ? [out + 0.25, rim - 0.3, 1] : [out + 0.6, -0.6, 0.92];
-  };
-  return grid(rows - 1, cols, (i, j) => {
-    const a = (j / cols) * TAU;
-    const [r, y] = point(i, a);
-    return [Math.cos(a) * r, y, Math.sin(a) * r];
-  }, (i, j) => point(i, (j / cols) * TAU)[2]);
+  // Dish, wall, pocket floor, rim, then the outer skirt.
+  const dish = Array.from({ length: 10 }, (_, i): [number, number] => {
+    const r = (i / 9) * R;
+    return [r, drawnHeight(arena, r)];
+  });
+  const open = (a: number) => inPocket(arena, a);
+  return loft(columns((a) => stadiumEdge(a) + (open(a) ? 3 : 0), 96), (a) => {
+    const out = stadiumEdge(a);
+    const beyond = [0.08, 0.16, 0.3, 0.8, 0.84, 0.94, 1].map((t, k): [number, number, number] => {
+      const inWell = open(a) && t > 0.1 && t < 0.82;
+      return [k ? R + (out - R) * t : R + 0.12, inWell ? well : open(a) && !k ? edge : rim, inWell ? 0.5 : 1];
+    });
+    return [...dish, ...beyond, [out + 0.25, rim - 0.3], [out + 0.6, -0.6, 0.92]];
+  }, false);
 }
 
 export function kadaiMesh(): MeshData {
   const arena = arenas.kadai;
   const R = arena.radius;
-  const inside = Array.from({ length: 33 }, (_, i): [number, number] => {
-    const r = (i / 32) * R;
+  const inside = Array.from({ length: 15 }, (_, i): [number, number] => {
+    const r = (i / 14) * R;
     return [r, drawnHeight(arena, r)];
   });
   const lip = drawnHeight(arena, R);
   const outside = inside
-    .filter((_, i) => i % 2 === 0)
+    .filter((_, i) => i % 3 === 2)
     .reverse()
     .map(([r, y]): [number, number] => [r + 0.25, y - 0.45]);
-  return lathe([...inside, [R + 0.55, lip + 0.12], [R + 0.7, lip - 0.05], [R + 0.5, lip - 0.25], ...outside], 144);
+  return lathe([...inside, [R + 0.55, lip + 0.12], [R + 0.7, lip - 0.05], [R + 0.5, lip - 0.25], ...outside], 96);
 }
 
-/** Two looped handles riveted under the lip. */
+/** Two looped handles, each held under the lip by a pair of rivets. */
 export function handlesMesh(): MeshData {
   const lip = drawnHeight(arenas.kadai, arenas.kadai.radius) - 0.35;
   const R = arenas.kadai.radius + 0.1;
   const tube = 0.42;
-  return join(
-    ...[1, -1].map((side) =>
-      grid(36, 12, (i, j) => {
-        const t = (i / 36) * Math.PI;
-        const b = (j / 12) * TAU;
-        // A squared-off loop in plan, lifting slightly away from the bowl.
-        const px = 3.3 * Math.pow(Math.sin(t), 0.6);
-        const pz = -4 * Math.sign(Math.cos(t)) * Math.pow(Math.abs(Math.cos(t)), 0.75);
-        const l = Math.hypot(Math.sin(t), Math.cos(t));
-        const nx = Math.sin(t) / l, nz = -Math.cos(t) / l;
-        return [
-          side * (R + px + nx * Math.cos(b) * tube),
-          lip + px * 0.22 + Math.sin(b) * tube,
-          pz + nz * Math.cos(b) * tube,
-        ];
-      }),
-    ),
+  // A squared-off loop in plan, lifting slightly away from the bowl.
+  const path = (t: number) => {
+    const px = 3.3 * Math.sin(t) ** 0.6;
+    return [px, lip + px * 0.22, -4 * Math.sign(Math.cos(t)) * Math.abs(Math.cos(t)) ** 0.75];
+  };
+  const loops = [1, -1].map((side) =>
+    grid(20, 8, (i, j) => {
+      const t = (i / 20) * Math.PI;
+      const b = (j / 8) * TAU;
+      const [px, y, pz] = path(t);
+      return [
+        side * (R + px + Math.sin(t) * Math.cos(b) * tube),
+        y + Math.sin(b) * tube,
+        pz - Math.cos(t) * Math.cos(b) * tube,
+      ];
+    }),
   );
+  const dome = lathe([[0.62, 0], [0.56, 0.2], [0.36, 0.36], [0, 0.42]], 12);
+  const rivets = [[1, 0.13], [1, Math.PI - 0.13], [-1, 0.13], [-1, Math.PI - 0.13]].map(([side, t]) => {
+    const [px, y, pz] = path(t);
+    const rivet = dome.slice();
+    for (let i = 0; i < rivet.length; i += 7) {
+      rivet[i] += side * (R + px);
+      rivet[i + 1] += y + tube * 0.72;
+      rivet[i + 2] += pz;
+    }
+    return rivet;
+  });
+  return join(...loops, ...rivets);
+}
+
+/** Soft contact shadows on the paper. Shade is coverage here, as on a swept blade. */
+export function groundMesh(id: ArenaId): MeshData {
+  const stadium = id === 'stadium';
+  const edge = (a: number) => (stadium ? stadiumEdge(a) + 0.6 : 11);
+  const [x, y, z] = stadium ? [0.5, -0.62, -0.3] : [1.6, -0.5, -1.2];
+  const soft = stadium ? 2.2 : 5;
+  const mesh = loft(around(48), (a) => {
+    const R = edge(a);
+    return [[0, y, 1], [R - soft, y, 1], [R - soft * 0.4, y, 0.74], [R + soft * 0.2, y, 0.3], [R + soft * 0.6, y, 0.08], [R + soft, y, 0]];
+  }, false);
+  for (let i = 0; i < mesh.length; i += 7) { mesh[i] += x; mesh[i + 2] += z; }
+  return mesh;
 }
