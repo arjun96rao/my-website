@@ -39,4 +39,25 @@ const icons = {
       <a href={`/stories/${story.slug}/`} aria-label={`Read more: ${story.title}`}>Read more →</a>
     </section>
   ))}
+
+  <section class="story explore">
+    <h2>Explore other parts of my experience</h2>
+    <a href="/explore/cooking/" aria-label="Fusion cooking" title="Fusion cooking">
+      <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M2 11.5h12.5l-.9 3.6a1.8 1.8 0 0 1-1.75 1.4h-7.2a1.8 1.8 0 0 1-1.75-1.4L2 11.5Z" />
+        <path d="M14.3 12.6 20 10.9" />
+        <path d="M6.1 8.6c-1-1.1 1-1.9 0-3.1M10.2 8.6c-1.2-1.4 1.2-2.6 0-4.3" />
+      </svg>
+    </a>
+  </section>
 </Layout>
+
+<style>
+  .explore h2 { color: var(--quiet); font-size: 0.9375rem; font-weight: 500; }
+  .explore a {
+    display: inline-grid; place-items: center; width: 2.5rem; height: 2.5rem;
+    border: 1px solid var(--rule); border-radius: 50%; color: var(--quiet);
+    transition: color 0.15s, border-color 0.15s;
+  }
+  .explore a:hover, .explore a:focus-visible { color: var(--ink); border-color: var(--ink); }
+</style>
