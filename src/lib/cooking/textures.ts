@@ -82,7 +82,7 @@ function bakeCanvas(size: number, isColor: boolean, repeat: boolean, fill: (ctx:
   const ctx = c.getContext('2d')!;
   const img = ctx.createImageData(size, size);
   fill(ctx, img.data);
-  if (img.data[3] !== 0 || img.data[size * size * 2 + 3] !== 0) ctx.putImageData(img, 0, 0);
+  ctx.putImageData(img, 0, 0);
   const tex = new CanvasTexture(c);
   tex.wrapS = tex.wrapT = repeat ? RepeatWrapping : ClampToEdgeWrapping;
   if (isColor) tex.colorSpace = SRGBColorSpace;
@@ -139,6 +139,7 @@ function makePair(size: number, fn: (u: number, v: number, x: number, y: number,
 export interface SharedTextures {
   shadowMap: CanvasTexture;
   steamMap: CanvasTexture;
+  whiteMap: CanvasTexture;
   dispose(): void;
 }
 
@@ -150,7 +151,6 @@ export interface LasagnaTextures {
   makhaniBump: CanvasTexture;
   makhaniRough: CanvasTexture;
   paneerFreshMap: CanvasTexture;
-  paneerBroiledMap: CanvasTexture;
   paneerBump: CanvasTexture;
   ceramicMap: CanvasTexture;
   ceramicBump: CanvasTexture;
@@ -172,18 +172,18 @@ export function createSharedTextures(): SharedTextures {
   const shC = document.createElement('canvas');
   shC.width = shC.height = 128;
   const shCtx = shC.getContext('2d')!;
-  const grad = shCtx.createRadialGradient(64, 64, 6, 64, 64, 54);
-  grad.addColorStop(0, 'rgba(30, 22, 16, 0.22)');
-  grad.addColorStop(0.45, 'rgba(30, 22, 16, 0.09)');
-  grad.addColorStop(0.78, 'rgba(30, 22, 16, 0.02)');
-  grad.addColorStop(1, 'rgba(30, 22, 16, 0)');
+  const grad = shCtx.createRadialGradient(64, 64, 10, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(22, 16, 12, 0.54)');
+  grad.addColorStop(0.56, 'rgba(22, 16, 12, 0.42)');
+  grad.addColorStop(0.76, 'rgba(22, 16, 12, 0.22)');
+  grad.addColorStop(0.9, 'rgba(22, 16, 12, 0.06)');
+  grad.addColorStop(1, 'rgba(22, 16, 12, 0)');
   shCtx.fillStyle = grad;
   shCtx.fillRect(0, 0, 128, 128);
   const shadowMap = new CanvasTexture(shC);
   shadowMap.wrapS = shadowMap.wrapT = ClampToEdgeWrapping;
   shadowMap.needsUpdate = true;
 
-  // Soft steam puff with guaranteed zero-alpha border (r >= 0.74 -> 0)
   const stSize = 96;
   const steamMap = bakeCanvas(stSize, true, false, (_ctx, d) => {
     for (let y = 0; y < stSize; y++) {
@@ -193,31 +193,36 @@ export function createSharedTextures(): SharedTextures {
         const u = (x + 0.5) / stSize;
         const r = Math.hypot((u - 0.5) * 2, dy);
         const i = (y * stSize + x) * 4;
-        d[i] = 248;
-        d[i + 1] = 246;
-        d[i + 2] = 242;
+        d[i] = 246;
+        d[i + 1] = 242;
+        d[i + 2] = 236;
         if (r >= 0.74) {
           d[i + 3] = 0;
         } else {
-          const f = smoothstep(0.74, 0, r);
-          d[i + 3] = clampB(f * f * f * smoothstep(0.24, 0.86, fbm2D(u, v, 3, 2, 709)) * 0.5 * 255);
+          const f = smoothstep(0.74, 0.04, r);
+          const wisp = smoothstep(0.18, 0.76, fbm2D(u, v, 3, 2, 709) * 0.7 + fbm2D(u + 0.2, v - 0.1, 6, 2, 727) * 0.3);
+          d[i + 3] = clampB(f * f * wisp * 0.94 * 255);
         }
       }
     }
   });
 
+  const whiteMap = bakeCanvas(2, false, true, (_ctx, d) => { d.fill(255); });
+
   return {
     shadowMap,
     steamMap,
+    whiteMap,
     dispose() {
       shadowMap.dispose();
       steamMap.dispose();
+      whiteMap.dispose();
     },
   };
 }
 
 export function createLasagnaTextures(): LasagnaTextures {
-  const [rotiMap, rotiBump, rotiRough] = makeTriplet(144, (u, v, _x, _y, i, c, b, rOut) => {
+  const [rotiMap, rotiBump, rotiRough] = makeTriplet(128, (u, v, _x, _y, i, c, b, rOut) => {
     const baseN = fbm2D(u, v, 6, 3, 11);
     const bran = fbm2D(u, v, 24, 2, 23);
     const w1 = worley2D(u, v, 7, 37);
@@ -255,59 +260,51 @@ export function createLasagnaTextures(): LasagnaTextures {
     rOut[i + 3] = 255;
   });
 
-  // Creamy orange paneer butter masala (never candy red)
   const [makhaniMap, makhaniBump, makhaniRough] = makeTriplet(128, (u, v, _x, _y, i, c, b, rOut) => {
-    const swirl = fbm2D(u + fbm2D(u, v, 4, 2, 101) * 0.14, v + fbm2D(u, v, 4, 2, 107) * 0.14, 5, 3, 113);
-    const cream = smoothstep(0.62, 0.84, swirl);
-    const butter = smoothstep(0.68, 0.88, fbm2D(u, v, 9, 2, 127));
+    const wx = fbm2D(u, v, 3, 2, 101);
+    const wy = fbm2D(u, v, 3, 2, 107);
+    const swirl = fbm2D(u + wx * 0.22, v + wy * 0.22, 4, 3, 113);
+    const ribbon = Math.abs(Math.sin((swirl * 2.8 + u * 0.7 - v * 0.5) * Math.PI));
+    const cream = smoothstep(0.9, 0.985, ribbon) * smoothstep(0.32, 0.78, wx);
+    const butter = smoothstep(0.64, 0.88, fbm2D(u, v, 8, 2, 127));
     const methi = fbm2D(u, v, 28, 2, 139);
-    let r = mix(196, 226, swirl);
-    let g = mix(92, 128, swirl);
-    let bCol = mix(38, 60, swirl);
-    r = mix(mix(r, 244, cream * 0.45), 236, butter * 0.24);
-    g = mix(mix(g, 176, cream * 0.45), 138, butter * 0.22);
-    bCol = mix(mix(bCol, 104, cream * 0.42), 48, butter * 0.2);
-    if (methi > 0.82) {
-      const m = Math.min(0.65, (methi - 0.82) * 4);
-      r = mix(r, 64, m);
-      g = mix(g, 72, m);
-      bCol = mix(bCol, 34, m);
+    let r = mix(208, 236, swirl);
+    let g = mix(86, 118, swirl);
+    let bCol = mix(20, 38, swirl);
+    r = mix(mix(r, 250, cream * 0.72), 244, butter * 0.2);
+    g = mix(mix(g, 224, cream * 0.72), 142, butter * 0.2);
+    bCol = mix(mix(bCol, 178, cream * 0.68), 36, butter * 0.16);
+    if (methi > 0.86) {
+      const m = Math.min(0.55, (methi - 0.86) * 4.5);
+      r = mix(r, 62, m);
+      g = mix(g, 74, m);
+      bCol = mix(bCol, 32, m);
     }
     c[i] = clampB(r);
     c[i + 1] = clampB(g);
     c[i + 2] = clampB(bCol);
     c[i + 3] = 255;
-    const bv = clampB((0.42 + swirl * 0.36 + cream * 0.14) * 255);
+    const bv = clampB((0.42 + swirl * 0.34 + cream * 0.18) * 255);
     b[i] = b[i + 1] = b[i + 2] = bv;
     b[i + 3] = 255;
-    const rv = clampB(mix(0.48, 0.26, butter) * 255);
+    const rv = clampB(mix(0.38, 0.18, Math.max(butter, cream * 0.7)) * 255);
     rOut[i] = rOut[i + 1] = rOut[i + 2] = rv;
     rOut[i + 3] = 255;
   });
 
-  // Warm paneer blanket: fresh ivory -> melted cream-gold broil bed
-  const [paneerFreshMap, paneerBroiledMap, paneerBump] = makeTriplet(128, (u, v, _x, _y, i, f, br, bm) => {
+  const [paneerFreshMap, paneerBump] = makePair(128, (u, v, _x, _y, i, f, bm) => {
     const curd = fbm2D(u, v, 10, 3, 211);
     const fine = fbm2D(u, v, 22, 2, 223);
     const t = curd * 0.7 + fine * 0.3;
-    f[i] = clampB(mix(240, 250, t));
-    f[i + 1] = clampB(mix(230, 244, t));
-    f[i + 2] = clampB(mix(208, 226, t));
+    f[i] = clampB(mix(244, 252, t));
+    f[i + 1] = clampB(mix(236, 246, t));
+    f[i + 2] = clampB(mix(216, 232, t));
     f[i + 3] = 255;
-
-    const gold = smoothstep(0.38, 0.82, curd * 0.75 + fine * 0.25);
-    const toast = smoothstep(0.76, 0.94, curd) * 0.5;
-    br[i] = clampB(mix(mix(238, 199, gold), 122, toast));
-    br[i + 1] = clampB(mix(mix(210, 134, gold), 60, toast));
-    br[i + 2] = clampB(mix(mix(152, 46, gold), 18, toast));
-    br[i + 3] = 255;
-
     const bv = clampB((0.36 + curd * 0.4 + fine * 0.2) * 255);
     bm[i] = bm[i + 1] = bm[i + 2] = bv;
     bm[i + 3] = 255;
-  }, true);
+  });
 
-  // Silky stoneware ceramic with soft subtle clay flecks (no harsh streaks on beveled rim)
   const [ceramicMap, ceramicBump] = makePair(128, (u, v, _x, _y, i, c, b) => {
     const glaze = fbm2D(u, v, 5, 2, 503);
     const fleck = smoothstep(0.84, 0.95, fbm2D(u, v, 28, 2, 509)) * 0.35;
@@ -320,57 +317,63 @@ export function createLasagnaTextures(): LasagnaTextures {
     b[i + 3] = 255;
   });
 
-  const all = [rotiMap, rotiBump, rotiRough, makhaniMap, makhaniBump, makhaniRough, paneerFreshMap, paneerBroiledMap, paneerBump, ceramicMap, ceramicBump];
+  const all = [rotiMap, rotiBump, rotiRough, makhaniMap, makhaniBump, makhaniRough, paneerFreshMap, paneerBump, ceramicMap, ceramicBump];
   return {
     rotiMap, rotiBump, rotiRough, makhaniMap, makhaniBump, makhaniRough,
-    paneerFreshMap, paneerBroiledMap, paneerBump, ceramicMap, ceramicBump,
+    paneerFreshMap, paneerBump, ceramicMap, ceramicBump,
     dispose() { for (const t of all) t.dispose(); },
   };
 }
 
 export function createShakshukaTextures(): ShakshukaTextures {
-  // Opaque chunky brick-orange tomato-onion sauce (zero polka dots)
-  const [rajmaSauceMap, rajmaSauceBump, rajmaSauceRough] = makeTriplet(128, (u, v, _x, _y, i, c, b, rOut) => {
-    const chunk = fbm2D(u, v, 8, 3, 307);
-    const pulp = fbm2D(u, v, 18, 2, 313);
-    const grain = fbm2D(u, v, 32, 2, 331);
-    const onion = smoothstep(0.73, 0.88, pulp);
-    const tomatoChunk = smoothstep(0.58, 0.82, grain);
-    let r = mix(132, 176, chunk);
-    let g = mix(40, 66, chunk);
-    let bCol = mix(16, 26, chunk);
-    r = mix(mix(r, 186, tomatoChunk * 0.28), 198, onion * 0.42);
-    g = mix(mix(g, 62, tomatoChunk * 0.25), 128, onion * 0.42);
-    bCol = mix(mix(bCol, 24, tomatoChunk * 0.22), 64, onion * 0.38);
-    if (pulp < 0.24) {
-      const sp = Math.min(0.55, (0.24 - pulp) * 2.8);
-      r = mix(r, 82, sp);
-      g = mix(g, 28, sp);
-      bCol = mix(bCol, 14, sp);
+  const [rajmaSauceMap, rajmaSauceBump, rajmaSauceRough] = makeTriplet(160, (u, v, _x, _y, i, c, b, rOut) => {
+    const base = fbm2D(u, v, 6, 3, 307);
+    const pulp = fbm2D(u, v, 14, 2, 313);
+    const wTom = worley2D(u + (base - 0.5) * 0.06, v + (pulp - 0.5) * 0.06, 11, 337);
+    const wOni = worley2D(u + (pulp - 0.5) * 0.05, v + (base - 0.5) * 0.05, 14, 349);
+    const tomChunk = smoothstep(0.36, 0.14, wTom) * smoothstep(0.38, 0.72, base);
+    const oniChunk = smoothstep(0.28, 0.09, wOni) * smoothstep(0.5, 0.8, pulp);
+    let r = mix(142, 184, base);
+    let g = mix(42, 66, base);
+    let bCol = mix(16, 26, base);
+    r = mix(r, 214, tomChunk * 0.65);
+    g = mix(g, 68, tomChunk * 0.55);
+    bCol = mix(bCol, 28, tomChunk * 0.45);
+    r = mix(r, 226, oniChunk * 0.72);
+    g = mix(g, 174, oniChunk * 0.72);
+    bCol = mix(bCol, 112, oniChunk * 0.68);
+    if (pulp < 0.22) {
+      const sp = Math.min(0.6, (0.22 - pulp) * 3.0);
+      r = mix(r, 76, sp);
+      g = mix(g, 24, sp);
+      bCol = mix(bCol, 12, sp);
     }
     c[i] = clampB(r);
     c[i + 1] = clampB(g);
     c[i + 2] = clampB(bCol);
     c[i + 3] = 255;
-    const bv = clampB((0.24 + chunk * 0.42 + pulp * 0.24 + grain * 0.1) * 255);
+    const bv = clampB((0.2 + base * 0.3 + tomChunk * 0.32 + oniChunk * 0.28) * 255);
     b[i] = b[i + 1] = b[i + 2] = bv;
     b[i + 3] = 255;
-    const rv = clampB(mix(0.74, 0.48, chunk) * 255);
+    const rv = clampB(mix(0.66, 0.32, Math.max(tomChunk * 0.7, oniChunk * 0.85)) * 255);
     rOut[i] = rOut[i + 1] = rOut[i + 2] = rv;
     rOut[i + 3] = 255;
   });
 
-  const [castIronMap, castIronBump] = makePair(128, (u, v, _x, _y, i, c, b) => {
-    const pebble = fbm2D(u, v, 32, 2, 401);
-    const val = mix(28, 48, pebble * 0.55 + fbm2D(u, v, 6, 2, 409) * 0.45);
-    c[i] = clampB(val);
-    c[i + 1] = clampB(val * 0.98);
-    c[i + 2] = clampB(val * 1.02);
+  const [castIronMap, castIronBump] = makePair(160, (u, v, x, y, i, c, b) => {
+    const pebble = fbm2D(u, v, 36, 2, 401);
+    const grain = hash2(x, y, 419);
+    const tone = mix(208, 250, pebble * 0.55 + fbm2D(u, v, 8, 2, 409) * 0.35 + grain * 0.1);
+    c[i] = clampB(tone);
+    c[i + 1] = clampB(tone * 0.985);
+    c[i + 2] = clampB(tone * 0.96);
     c[i + 3] = 255;
-    const bv = clampB((0.25 + pebble * 0.75) * 255);
+    const bv = clampB((0.18 + pebble * 0.62 + grain * 0.2) * 255);
     b[i] = b[i + 1] = b[i + 2] = bv;
     b[i + 3] = 255;
   });
+  castIronMap.repeat.set(4, 2);
+  castIronBump.repeat.set(4, 2);
 
   const [eggshellMap, eggshellBump] = makePair(96, (u, v, x, y, i, c, b) => {
     const tone = fbm2D(u, v, 8, 2, 601);

@@ -87,28 +87,37 @@ import { site } from '../../site';
   const calloutNameEl = document.querySelector<HTMLElement>('[data-callout-name]');
   const calloutTradEl = document.querySelector<HTMLElement>('[data-callout-tradition]');
   const announcer = document.querySelector<HTMLElement>('[data-announcer]');
-  const controls = document.querySelector<HTMLElement>('[data-controls]');
+  const actionBar = document.querySelector<HTMLElement>('.action-bar');
   const dishBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-dish]'));
   const slider = document.querySelector<HTMLInputElement>('[data-explode-slider]');
   const momentBtn = document.querySelector<HTMLButtonElement>('[data-moment-btn]');
 
+  const FALLBACK_COPY: Record<DishId, string> = {
+    lasagna:
+      'Whole-wheat roti sheets layered with creamy paneer butter masala, paneer cubes, broiled shredded paneer, cilantro, and dried rose petals on stoneware.',
+    shakshuka:
+      'Chunky tomato-onion sauce and rajma kidney beans simmered in cast iron with chili-ghee tadka, poached eggs, cilantro, and crushed chili.',
+  };
+
   if (frame && canvas && calloutEl && calloutNameEl && calloutTradEl && slider && momentBtn) {
     let api: CookingStageApi | null = null;
+    let fallbackCopyEl: HTMLParagraphElement | null = null;
     let currentDish: DishId = 'lasagna';
     let currentExplode = 0;
     let actionBusy = false;
 
     const showFallback = () => {
       api = null;
+      actionBusy = false;
       canvas.remove();
       calloutBar?.remove();
-      controls?.remove();
+      actionBar?.remove();
+      for (const b of dishBtns) b.disabled = false;
       frame.classList.add('is-fallback');
-      const p = document.createElement('p');
-      p.className = 'fallback-copy';
-      p.textContent =
-        'Paneer butter masala lasagna layers a stoneware platter, blistered whole-wheat roti sheets, paneer butter masala with paneer cubes, shredded paneer, cilantro, and dried rose petals. Rajma shakshuka layers a cast-iron skillet, tomato-onion sauce, rajma kidney beans, chili-ghee tadka, poached eggs, cilantro, and crushed chili.';
-      frame.replaceChildren(p);
+      fallbackCopyEl = document.createElement('p');
+      fallbackCopyEl.className = 'fallback-copy';
+      fallbackCopyEl.textContent = FALLBACK_COPY[currentDish];
+      frame.replaceChildren(fallbackCopyEl);
     };
 
     const updateCanvasLabel = () => {
@@ -171,6 +180,8 @@ import { site } from '../../site';
           onAnnounce: announce,
           onContextLost: showFallback,
         });
+        if (currentDish !== 'lasagna') api.setDish(currentDish);
+        if (Number(slider.value) > 0) api.setExplode(Number(slider.value) / 100);
       } catch {
         showFallback();
       }
@@ -182,6 +193,7 @@ import { site } from '../../site';
         if (!next || next === currentDish || actionBusy) return;
         currentDish = next;
         for (const b of dishBtns) b.setAttribute('aria-pressed', b.dataset.dish === next ? 'true' : 'false');
+        if (fallbackCopyEl) fallbackCopyEl.textContent = FALLBACK_COPY[next];
         api?.setDish(next);
         updateCanvasLabel();
         announce(next === 'lasagna' ? 'Showing Paneer Butter Masala Lasagna.' : 'Showing Rajma Shakshuka.');
@@ -210,16 +222,18 @@ import { site } from '../../site';
 </script>
 
 <style>
-  :global(main) { width: min(100% - 2.5rem, 56rem); padding-block: 1.5rem 4.5rem; }
+  :global(main) { width: min(100% - 2.5rem, 56rem); padding-block: 0.75rem 2.5rem; }
   .editorial, .controls { max-width: 40rem; margin-inline: auto; }
-  .stage-section { margin-top: 1rem; }
-  .stage-frame { position: relative; width: 100%; height: clamp(23rem, 48vw, 27.5rem); background: var(--paper); }
+  .editorial h1 { margin-bottom: 0.6rem; }
+  .editorial p { margin-bottom: 0; }
+  .stage-section { margin-top: 0.5rem; }
+  .stage-frame { position: relative; width: 100%; height: clamp(20.5rem, 45vh, 26.5rem); background: var(--paper); }
   .stage-frame.is-fallback { height: auto; max-width: 40rem; margin-inline: auto; padding-top: 1rem; border-top: 1px solid var(--rule); }
   .fallback-copy { margin: 0; color: var(--quiet); }
   .stage-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; outline: none; }
   .stage-canvas:focus-visible { outline: 1.5px solid var(--ink); outline-offset: -2px; border-radius: 4px; }
 
-  .callout-bar { max-width: 40rem; margin-inline: auto; min-height: 1.5rem; display: flex; align-items: center; justify-content: center; }
+  .callout-bar { max-width: 40rem; margin-inline: auto; min-height: 1.4rem; display: flex; align-items: center; justify-content: center; }
   .callout {
     margin: 0; display: inline-flex; align-items: baseline; gap: 0.45rem; max-width: 100%;
     font-size: 0.875rem; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -229,7 +243,7 @@ import { site } from '../../site';
   .callout-name { color: var(--ink); font-weight: 500; }
   .callout-sep, .callout-tradition { color: var(--quiet); }
 
-  .controls { margin-top: 0.5rem; padding-top: 0.9rem; border-top: 1px solid var(--rule); }
+  .controls { margin-top: 0.35rem; padding-top: 0.65rem; border-top: 1px solid var(--rule); }
   .dish-toggle { display: flex; flex-wrap: wrap; gap: 0.25rem 1.75rem; }
   .dish-btn {
     appearance: none; background: none; border: 0; padding: 0; min-height: 44px;
@@ -242,7 +256,7 @@ import { site } from '../../site';
   .dish-btn:disabled, .moment-btn:disabled, .scrub-slider:disabled { cursor: default; opacity: 0.55; }
   .dish-btn:focus-visible, .moment-btn:focus-visible, .scrub-slider:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 
-  .action-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.5rem; margin-top: 0.5rem; }
+  .action-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.5rem; margin-top: 0.35rem; }
   .scrub-group { display: flex; align-items: center; gap: 0.75rem; flex: 1 1 15rem; max-width: 23rem; }
   .scrub-end { font-size: 0.875rem; color: var(--quiet); user-select: none; }
   .scrub-slider {
@@ -277,7 +291,7 @@ import { site } from '../../site';
 
   @media (max-width: 560px) {
     :global(main) { width: min(100% - 2.5rem, 40rem); }
-    .stage-frame { height: 24rem; }
+    .stage-frame { height: clamp(14.5rem, 62vw, 18rem); }
     .action-bar { flex-direction: column; align-items: stretch; }
     .scrub-group { flex: 0 0 auto; width: 100%; max-width: none; }
     .moment-btn { align-self: flex-start; }

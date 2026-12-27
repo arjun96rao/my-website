@@ -1,6 +1,6 @@
 import {
-  ACESFilmicToneMapping, Camera, Material, Mesh, Object3D, PCFSoftShadowMap,
-  PerspectiveCamera, Raycaster, Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderer,
+  ACESFilmicToneMapping, Object3D, PCFSoftShadowMap, PerspectiveCamera,
+  Raycaster, Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import { createLasagnaDish } from './lasagna';
 import { createShakshukaDish } from './shakshuka';
@@ -34,55 +34,6 @@ const waitIdle = (): Promise<void> =>
     else setTimeout(resolve, 24);
   });
 
-/** Compile and optionally warm up one unique material per slice so no single task stalls the main thread */
-async function compileIncrementally(
-  roots: Object3D[],
-  camera: Camera,
-  scene: Scene,
-  renderer: WebGLRenderer,
-  isDisposed: () => boolean,
-  idle = false,
-  warmupDraw = false,
-): Promise<void> {
-  const seen = new Set<Material>();
-  const targets: Object3D[] = [];
-  const allMeshes: Object3D[] = [];
-  for (const root of roots) {
-    root.traverse((obj) => {
-      const mat = (obj as Mesh).material as Material | undefined;
-      if (mat) {
-        allMeshes.push(obj);
-        if (!seen.has(mat)) {
-          seen.add(mat);
-          targets.push(obj);
-        }
-      }
-    });
-  }
-  const savedVis = warmupDraw ? allMeshes.map((o) => o.visible) : [];
-  if (warmupDraw) {
-    for (const o of allMeshes) o.visible = false;
-    renderer.setScissorTest(true);
-    renderer.setScissor(0, 0, 1, 1);
-  }
-  for (const obj of targets) {
-    if (isDisposed()) break;
-    await renderer.compileAsync(obj, camera, scene);
-    if (warmupDraw) {
-      obj.visible = true;
-      renderer.render(scene, camera);
-      obj.visible = false;
-      renderer.clear();
-    }
-    await (idle ? waitIdle() : yieldSlice());
-  }
-  if (warmupDraw) {
-    renderer.setScissorTest(false);
-    allMeshes.forEach((o, i) => (o.visible = savedVis[i]));
-    renderer.clear();
-  }
-}
-
 export async function mountCookingScene(
   canvas: HTMLCanvasElement,
   callbacks: CookingStageCallbacks,
@@ -91,6 +42,7 @@ export async function mountCookingScene(
     canvas.getContext('webgl2', { alpha: true, antialias: true }) ||
     canvas.getContext('webgl', { alpha: true, antialias: true });
   if (!glTest) throw new Error('WebGL unavailable');
+  await yieldSlice();
 
   const renderer = new WebGLRenderer({
     canvas,
@@ -99,6 +51,7 @@ export async function mountCookingScene(
     alpha: true,
     powerPreference: 'high-performance',
   });
+  renderer.debug.checkShaderErrors = false;
   renderer.setClearColor(0xffffff, 0);
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.toneMapping = ACESFilmicToneMapping;
@@ -126,10 +79,12 @@ export async function mountCookingScene(
   const getDishController = (id: DishId) => (id === 'lasagna' ? lasagna : shakshuka);
 
   let activeDishId: DishId = 'lasagna';
+  let desiredDishId: DishId = 'lasagna';
   let explode = 0;
   let targetExplode = 0;
   let yaw = -0.44;
   let targetYaw = -0.44;
+  let actionZoom = 0;
   let hoveredLayerId: string | null = null;
   let keyboardLayerIndex = -1;
   let lastReportedCalloutId: string | null = null;
@@ -178,28 +133,31 @@ export async function mountCookingScene(
   };
 
   const syncActionState = (force = false) => {
-    const dish = getDishController(activeDishId);
+    const uiDish = desiredDishId;
+    const dish = getDishController(uiDish);
     const act = dish?.isActionActive() ?? false;
     const comp = dish?.isActionComplete() ?? false;
-    if (force || act !== lastActionActive || comp !== lastActionComplete || activeDishId !== lastActionDish) {
+    if (force || act !== lastActionActive || comp !== lastActionComplete || uiDish !== lastActionDish) {
       lastActionActive = act;
       lastActionComplete = comp;
-      lastActionDish = activeDishId;
-      callbacks.onActionStateChange(activeDishId, act, comp);
+      lastActionDish = uiDish;
+      callbacks.onActionStateChange(uiDish, act, comp);
     }
   };
 
   const updateCamera = () => {
     const aspect = viewWidth / Math.max(1, viewHeight);
-    const narrowFactor = aspect < 1.48 ? 1.48 / Math.max(0.72, aspect) : 1.0;
     const isSkillet = activeDishId === 'shakshuka';
-    const baseDist = isSkillet
-      ? 7.9 * (0.52 + 0.48 * narrowFactor)
-      : 7.2 * (0.55 + 0.45 * narrowFactor);
-    const explodeAdd = (isSkillet ? 2.15 : 2.1) * (0.72 + 0.28 * narrowFactor);
-    const dist = baseDist + explode * explodeAdd;
-    const pitch = (isSkillet ? 0.56 : 0.45) + ((isSkillet ? 0.34 : 0.3) - (isSkillet ? 0.56 : 0.45)) * explode;
-    const lookY = (isSkillet ? 0.46 : 0.34) + explode * (isSkillet ? 1.08 : 1.05);
+    const yawPad = isSkillet ? Math.abs(Math.sin(yaw)) * 1.4 : Math.abs(Math.sin(yaw * 2)) * 0.24;
+    const platedDist = isSkillet
+      ? Math.max(6.15 + yawPad, 11.4 / Math.max(0.65, aspect))
+      : Math.max(4.65 + yawPad, 8.2 / Math.max(0.65, aspect));
+    const explodedDist = isSkillet
+      ? Math.max(9.05, 11.9 / Math.max(0.65, aspect))
+      : Math.max(8.25, 8.6 / Math.max(0.65, aspect));
+    const dist = platedDist + (explodedDist - platedDist) * explode + actionZoom * 1.9;
+    const pitch = (isSkillet ? 0.56 : 0.45) + ((isSkillet ? 0.34 : 0.29) - (isSkillet ? 0.56 : 0.45)) * explode;
+    const lookY = (isSkillet ? 0.16 : 0.12) + explode * (isSkillet ? 1.38 : 1.28) + actionZoom * 0.54;
     lookTarget.set(0, lookY, 0);
     const horiz = Math.cos(pitch) * dist;
     camera.position.set(Math.sin(yaw) * horiz, lookY + Math.sin(pitch) * dist, Math.cos(yaw) * horiz);
@@ -216,10 +174,14 @@ export async function mountCookingScene(
     const dish = getDishController(activeDishId);
     const dishWantsLoop = dish ? dish.update(dt, elapsed, explode, hoveredLayerId, reducedMotion) : false;
 
-    const shScale = (activeDishId === 'shakshuka' ? 1.12 : 0.96) * (1 + explode * 0.12);
-    studio.contactShadow.scale.set(shScale, shScale, 1);
-    studio.contactShadow.position.x = activeDishId === 'shakshuka' ? -0.22 : 0;
-    (studio.contactShadow.material as { opacity: number }).opacity = 0.8 - explode * 0.28;
+    const targetZoom = activeDishId === 'shakshuka' && dish?.isActionActive() && !reducedMotion ? 1 : 0;
+    actionZoom += (targetZoom - actionZoom) * (reducedMotion ? 1 : Math.min(1, dt * 7.5));
+    if (Math.abs(targetZoom - actionZoom) < 0.001) actionZoom = targetZoom;
+
+    const isSkillet = activeDishId === 'shakshuka';
+    studio.contactShadow.scale.set((isSkillet ? 1.06 : 1.02) + explode * 0.04, (isSkillet ? 1.24 : 1.02) + explode * 0.04, 1);
+    studio.contactShadow.position.set(isSkillet ? -0.48 : 0.06, -0.002, 0.06);
+    (studio.contactShadow.material as { opacity: number }).opacity = 0.96 - explode * 0.2;
 
     updateCamera();
     syncActionState();
@@ -232,7 +194,12 @@ export async function mountCookingScene(
     }
     renderer.render(scene, camera);
 
-    return dishWantsLoop || Math.abs(targetExplode - explode) > 0.0005 || Math.abs(targetYaw - yaw) > 0.0005;
+    return (
+      dishWantsLoop ||
+      Math.abs(targetExplode - explode) > 0.0005 ||
+      Math.abs(targetYaw - yaw) > 0.0005 ||
+      Math.abs(targetZoom - actionZoom) > 0.001
+    );
   };
 
   const tick = (now: number) => {
@@ -253,38 +220,75 @@ export async function mountCookingScene(
     rafId = requestAnimationFrame(tick);
   };
 
+  const applyDishSwap = (dishId: DishId) => {
+    const next = getDishController(dishId);
+    if (!next || dishId === activeDishId) return;
+    const prev = getDishController(activeDishId);
+    if (prev) prev.root.visible = false;
+    activeDishId = dishId;
+    next.root.visible = true;
+    studio.broilLight.intensity = 0;
+    hoveredLayerId = null;
+    keyboardLayerIndex = -1;
+    actionZoom = 0;
+    emitCallout(null);
+    targetYaw = dishId === 'shakshuka' ? -0.34 : -0.44;
+    shadowDirty = true;
+    syncActionState(true);
+    requestLoop();
+  };
+
+  let shakshukaUrgent = false;
+  let wakeShakshuka: (() => void) | null = null;
+  const waitShakshukaSlice = (): Promise<void> =>
+    shakshukaUrgent
+      ? yieldSlice()
+      : new Promise<void>((resolve) => {
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            wakeShakshuka = null;
+            resolve();
+          };
+          wakeShakshuka = finish;
+          const ric = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+          if (ric) ric(finish, { timeout: 500 });
+          else setTimeout(finish, 24);
+        });
+
   const ensureShakshuka = (urgent = false): Promise<DishController | null> => {
+    if (urgent) {
+      shakshukaUrgent = true;
+      wakeShakshuka?.();
+    }
     if (shakshuka) return Promise.resolve(shakshuka);
     if (shakshukaPromise) return shakshukaPromise;
     shakshukaPromise = (async () => {
-      if (!urgent) await waitIdle();
+      await waitShakshukaSlice();
       if (disposed) return null;
       shakshukaTextures = createShakshukaTextures();
-      await (urgent ? yieldSlice() : waitIdle());
+      await waitShakshukaSlice();
       if (disposed) return null;
       const built = createShakshukaDish(shakshukaTextures, sharedTextures);
-      built.root.position.set(-0.28, 0, 0);
-      await (urgent ? yieldSlice() : waitIdle());
+      built.root.position.set(-0.52, 0, 0);
+      await waitShakshukaSlice();
       if (disposed) {
         built.dispose();
         return null;
       }
       const restore = built.prepareForCompile();
       built.root.visible = true;
-      await compileIncrementally([built.root], camera, scene, renderer, () => disposed, !urgent);
+      await renderer.compileAsync(built.root, camera, scene);
       restore();
       if (disposed) {
         built.dispose();
         return null;
       }
-      built.root.visible = activeDishId === 'shakshuka';
+      built.root.visible = false;
       scene.add(built.root);
       shakshuka = built;
-      if (activeDishId === 'shakshuka') {
-        shadowDirty = true;
-        syncActionState(true);
-        requestLoop();
-      }
+      if (desiredDishId === 'shakshuka') applyDishSwap('shakshuka');
       return built;
     })();
     return shakshukaPromise;
@@ -448,40 +452,37 @@ export async function mountCookingScene(
   };
   reducedMotionQuery.addEventListener('change', onReducedMotionChange);
 
-  // Incremental precompile + 1x1 shader warmup per material, then first frame + idle shakshuka build
+  // Render first full frame immediately (2 shared PBR shaders), then compileAsync hidden lasagna meshes and shakshuka
   updateSize();
   updateCamera();
-  const restoreLasagna = lasagna.prepareForCompile();
-  await compileIncrementally([lasagna.root, studio.shadowPlane, studio.contactShadow], camera, scene, renderer, () => disposed, false, true);
-  restoreLasagna();
   if (disposed) return { setDish() {}, setExplode() {}, triggerAction() {}, stepLayer() {}, rotateBy() {}, dispose };
 
   await yieldSlice();
   shadowDirty = true;
   renderFrame(0.016);
-  void ensureShakshuka(false);
+  void (async () => {
+    await waitIdle();
+    if (disposed) return;
+    const restoreLasagna = lasagna.prepareForCompile();
+    await renderer.compileAsync(lasagna.root, camera, scene);
+    restoreLasagna();
+    if (!disposed) void ensureShakshuka(false);
+  })();
 
   return {
     setDish(dishId: DishId) {
-      if (dishId === activeDishId || getDishController(activeDishId)?.isActionActive()) return;
-      const prev = getDishController(activeDishId);
-      if (prev) prev.root.visible = false;
-      activeDishId = dishId;
-      studio.broilLight.intensity = 0;
-      hoveredLayerId = null;
-      keyboardLayerIndex = -1;
-      emitCallout(null);
-      targetYaw = dishId === 'shakshuka' ? -0.34 : -0.44;
-      shadowDirty = true;
+      if (getDishController(activeDishId)?.isActionActive()) return;
+      desiredDishId = dishId;
+      if (dishId === activeDishId) {
+        syncActionState(true);
+        return;
+      }
       if (dishId === 'shakshuka' && !shakshuka) {
         syncActionState(true);
         void ensureShakshuka(true);
         return;
       }
-      const next = getDishController(dishId);
-      if (next) next.root.visible = true;
-      syncActionState(true);
-      requestLoop();
+      applyDishSwap(dishId);
     },
     setExplode(value: number) {
       if (getDishController(activeDishId)?.isActionActive()) return;
@@ -491,6 +492,7 @@ export async function mountCookingScene(
       requestLoop();
     },
     triggerAction() {
+      if (desiredDishId !== activeDishId) return;
       const dish = getDishController(activeDishId);
       if (!dish || dish.isActionActive()) return;
       const wasComplete = dish.isActionComplete();

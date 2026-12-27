@@ -1,5 +1,5 @@
 import {
-  BufferAttribute, BufferGeometry, CatmullRomCurve3, Color, DoubleSide, Euler,
+  BoxGeometry, BufferAttribute, BufferGeometry, CatmullRomCurve3, Color, DoubleSide, Euler,
   ExtrudeGeometry, Group, InstancedMesh, LatheGeometry, Matrix4, Mesh,
   MeshPhysicalMaterial, MeshStandardMaterial, Object3D, Path, Quaternion, Shape,
   SphereGeometry, Sprite, SpriteMaterial, SRGBColorSpace, TubeGeometry, Vector2, Vector3,
@@ -10,8 +10,8 @@ import { DishController, LayerInfo } from './types';
 
 function createSkilletBodyGeometry(): BufferGeometry {
   const pts = [
-    [0, 0.1], [1.42, 0.1], [1.56, 0.12], [1.66, 0.2], [1.86, 0.52], [1.94, 0.6],
-    [2.02, 0.6], [2.05, 0.54], [1.81, 0.12], [1.68, 0.03], [1.48, 0], [0, 0],
+    [0, 0.1], [1.4, 0.1], [1.56, 0.13], [1.66, 0.22], [1.82, 0.48], [1.89, 0.61],
+    [1.92, 0.64], [1.98, 0.645], [2.03, 0.635], [2.06, 0.58], [1.84, 0.14], [1.7, 0.04], [1.48, 0], [0, 0],
   ].map(([x, y]) => new Vector2(x, y));
 
   const geo = new LatheGeometry(pts, 56);
@@ -20,13 +20,13 @@ function createSkilletBodyGeometry(): BufferGeometry {
     const x = pos.getX(i);
     const y = pos.getY(i);
     const z = pos.getZ(i);
-    if (y > 0.34) {
+    if (y > 0.36) {
       const a = Math.atan2(z, x);
       const r = Math.hypot(x, z);
-      const spout = (Math.exp(-((a - Math.PI / 2) ** 2) / 0.045) + Math.exp(-((a + Math.PI / 2) ** 2) / 0.045)) * smoothstep(0.36, 0.58, y);
+      const spout = (Math.exp(-((a - Math.PI / 2) ** 2) / 0.045) + Math.exp(-((a + Math.PI / 2) ** 2) / 0.045)) * smoothstep(0.38, 0.62, y);
       if (spout > 0.001) {
         const nr = r + spout * 0.14;
-        pos.setXYZ(i, (x / r) * nr, y + spout * 0.025, (z / r) * nr);
+        pos.setXYZ(i, (x / r) * nr, y + spout * 0.024, (z / r) * nr);
       }
     }
   }
@@ -34,40 +34,34 @@ function createSkilletBodyGeometry(): BufferGeometry {
   return geo;
 }
 
+function scaleUvs(geo: BufferGeometry, sx: number, sy: number): BufferGeometry {
+  const uv = geo.attributes.uv;
+  if (uv) for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * sx, uv.getY(i) * sy);
+  return geo;
+}
+
 function createSkilletHandleGeometry(): BufferGeometry {
   const s = new Shape();
-  s.moveTo(0, -0.22);
-  s.lineTo(1.32, -0.17);
-  s.quadraticCurveTo(1.56, -0.15, 1.56, 0);
-  s.quadraticCurveTo(1.56, 0.15, 1.32, 0.17);
-  s.lineTo(0, 0.22);
-  s.closePath();
+  s.moveTo(0, -0.22); s.lineTo(1.32, -0.17); s.quadraticCurveTo(1.56, -0.15, 1.56, 0);
+  s.quadraticCurveTo(1.56, 0.15, 1.32, 0.17); s.lineTo(0, 0.22); s.closePath();
   const h = new Path();
-  h.moveTo(1.06, 0);
-  h.quadraticCurveTo(1.22, -0.075, 1.36, -0.06);
-  h.quadraticCurveTo(1.44, 0, 1.36, 0.06);
-  h.quadraticCurveTo(1.22, 0.075, 1.06, 0);
+  h.moveTo(1.06, 0); h.quadraticCurveTo(1.22, -0.075, 1.36, -0.06);
+  h.quadraticCurveTo(1.44, 0, 1.36, 0.06); h.quadraticCurveTo(1.22, 0.075, 1.06, 0);
   s.holes.push(h);
   const geo = new ExtrudeGeometry(s, { depth: 0.075, bevelEnabled: true, bevelThickness: 0.022, bevelSize: 0.024, bevelSegments: 3, curveSegments: 10 });
   geo.rotateX(-Math.PI / 2);
-  return geo;
+  return scaleUvs(geo, 0.22, 0.22);
 }
 
 function createHelperTabGeometry(): BufferGeometry {
   const s = new Shape();
-  s.moveTo(0, -0.32);
-  s.quadraticCurveTo(-0.34, -0.3, -0.36, 0);
-  s.quadraticCurveTo(-0.34, 0.3, 0, 0.32);
-  s.closePath();
+  s.moveTo(0, -0.32); s.quadraticCurveTo(-0.34, -0.3, -0.36, 0); s.quadraticCurveTo(-0.34, 0.3, 0, 0.32); s.closePath();
   const h = new Path();
-  h.moveTo(-0.08, -0.17);
-  h.quadraticCurveTo(-0.23, -0.15, -0.24, 0);
-  h.quadraticCurveTo(-0.23, 0.15, -0.08, 0.17);
-  h.closePath();
+  h.moveTo(-0.08, -0.17); h.quadraticCurveTo(-0.23, -0.15, -0.24, 0); h.quadraticCurveTo(-0.23, 0.15, -0.08, 0.17); h.closePath();
   s.holes.push(h);
   const geo = new ExtrudeGeometry(s, { depth: 0.065, bevelEnabled: true, bevelThickness: 0.018, bevelSize: 0.02, bevelSegments: 3, curveSegments: 10 });
   geo.rotateX(-Math.PI / 2);
-  return geo;
+  return scaleUvs(geo, 0.22, 0.22);
 }
 
 function createKidneyBeanGeometry(): BufferGeometry {
@@ -252,9 +246,8 @@ function createEggshellHalfGeometry(side: -1 | 1): BufferGeometry {
 function createSauceBedGeometry(wellCenters: Array<[number, number]>): BufferGeometry {
   const rings = 18;
   const segs = 48;
-  // Meets the skillet inner wall snugly at y=0.40 without bleeding through the outer cast-iron wall
-  const radius = 1.772;
-  const thickness = 0.22;
+  const radius = 1.815;
+  const thickness = 0.24;
   const positions = [0, thickness * 0.5, 0];
   const uvs = [0.5, 0.5];
   const topMask = [1.0];
@@ -263,17 +256,17 @@ function createSauceBedGeometry(wellCenters: Array<[number, number]>): BufferGeo
   for (let r = 1; r <= rings; r++) {
     const frac = r / rings;
     const rad = frac * radius;
-    const rimDamp = 1 - smoothstep(0.86, 1, frac);
+    const rimDamp = 1 - smoothstep(0.84, 1, frac);
     for (let s = 0; s < segs; s++) {
       const a = (s / segs) * Math.PI * 2;
       const x = Math.cos(a) * rad;
       const z = Math.sin(a) * rad;
       const u = x / (radius * 2) + 0.5;
       const v = z / (radius * 2) + 0.5;
-      const organic = (fbm2D(u, v, 5, 2, 641) - 0.5) * 0.04 * (0.35 + 0.65 * rimDamp);
+      const organic = (fbm2D(u, v, 5, 2, 641) - 0.5) * 0.036 * (0.2 + 0.8 * rimDamp);
       let wellDip = 0;
       for (const [wx, wz] of wellCenters) wellDip += Math.exp(-((x - wx) ** 2 + (z - wz) ** 2) / 0.22) * 0.05;
-      positions.push(x, thickness * 0.5 + organic - wellDip + smoothstep(0.88, 1, frac) * 0.008, z);
+      positions.push(x, thickness * 0.5 + organic - wellDip - smoothstep(0.9, 1, frac) * 0.012, z);
       uvs.push(u, v);
       topMask.push(rimDamp);
     }
@@ -344,11 +337,11 @@ export function createShakshukaDish(textures: ShakshukaTextures, shared: SharedT
 
   const layers: LayerInfo[] = [
     { id: 'skillet', name: 'Cast-iron skillet', tradition: 'Maghrebi', baseY: 0.0, explodeY: 0.0 },
-    { id: 'sauce', name: 'Tomato-onion sauce', tradition: 'North African', baseY: 0.29, explodeY: 0.78 },
-    { id: 'rajma', name: 'Rajma kidney beans', tradition: 'North Indian', baseY: 0.436, explodeY: 1.42, explodeTiltZ: 0.02 },
-    { id: 'tadka', name: 'Chili-ghee tadka', tradition: 'Indian', baseY: 0.422, explodeY: 2.02, explodeTiltX: -0.02 },
-    { id: 'eggs', name: 'Poached eggs', tradition: 'Shakshuka', baseY: 0.456, explodeY: 2.62 },
-    { id: 'garnish', name: 'Cilantro, crushed chili', tradition: 'Fusion', baseY: 0.492, explodeY: 3.14 },
+    { id: 'sauce', name: 'Tomato-onion sauce', tradition: 'North African', baseY: 0.3, explodeY: 0.78 },
+    { id: 'rajma', name: 'Rajma kidney beans', tradition: 'North Indian', baseY: 0.448, explodeY: 1.42, explodeTiltZ: 0.02 },
+    { id: 'tadka', name: 'Chili-ghee tadka', tradition: 'Indian', baseY: 0.436, explodeY: 2.02, explodeTiltX: -0.02 },
+    { id: 'eggs', name: 'Poached eggs', tradition: 'Shakshuka', baseY: 0.468, explodeY: 2.62 },
+    { id: 'garnish', name: 'Cilantro, crushed chili', tradition: 'Fusion', baseY: 0.506, explodeY: 3.14 },
   ];
 
   const addGroup = (id: string) => {
@@ -363,15 +356,14 @@ export function createShakshukaDish(textures: ShakshukaTextures, shared: SharedT
     pickMeshes.push(obj);
   };
 
-  // --- Materials ---
-  const castIronMat = track(new MeshStandardMaterial({ color: 0x343336, map: textures.castIronMap, bumpMap: textures.castIronBump, bumpScale: 0.024, roughness: 0.54, metalness: 0.46 }));
+  const castIronMat = track(new MeshStandardMaterial({ color: 0x524e4a, map: textures.castIronMap, bumpMap: textures.castIronBump, bumpScale: 0.024, roughness: 0.63, metalness: 0.14 }));
   const sauceUniforms = {
     uTime: { value: 0 },
     uSimmer: { value: 1 },
     uImpact0: { value: new Vector3(-0.54, 0.14, -1) },
     uImpact1: { value: new Vector3(0.54, -0.18, -1) },
   };
-  const sauceMat = track(new MeshStandardMaterial({ map: textures.rajmaSauceMap, bumpMap: textures.rajmaSauceBump, bumpScale: 0.032, roughnessMap: textures.rajmaSauceRough, roughness: 0.68 }));
+  const sauceMat = track(new MeshStandardMaterial({ map: textures.rajmaSauceMap, bumpMap: textures.rajmaSauceBump, bumpScale: 0.042, roughnessMap: textures.rajmaSauceRough, roughness: 0.56 }));
   sauceMat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, sauceUniforms);
     shader.vertexShader = shader.vertexShader
@@ -380,106 +372,119 @@ export function createShakshukaDish(textures: ShakshukaTextures, shared: SharedT
   };
   sauceMat.customProgramCacheKey = () => 'shakshuka-sauce-v3';
 
-  const beanMat = track(new MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.22, clearcoat: 0.84, clearcoatRoughness: 0.12 }));
-  const gheePoolMat = track(new MeshPhysicalMaterial({ color: 0xd9661a, roughness: 0.08, clearcoat: 1, clearcoatRoughness: 0.05, transparent: true, opacity: 0.42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }));
-  const chiliMat = track(new MeshStandardMaterial({ color: 0x861e10, roughness: 0.34 }));
-  const curryLeafMat = track(new MeshStandardMaterial({ color: 0x2a4822, roughness: 0.44, side: DoubleSide }));
+  const beanMat = track(new MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.18, clearcoat: 0.9, clearcoatRoughness: 0.1 }));
+  const chunkMat = track(new MeshStandardMaterial({ color: 0xffffff, roughness: 0.42 }));
+  const gheePoolMat = track(new MeshPhysicalMaterial({ color: 0xd9661a, roughness: 0.1, clearcoat: 0.9, clearcoatRoughness: 0.08, transparent: true, opacity: 0.34, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }));
+  const chiliMat = track(new MeshStandardMaterial({ color: 0x8a1f10, roughness: 0.34 }));
+  const curryLeafMat = track(new MeshStandardMaterial({ color: 0x285422, roughness: 0.42, side: DoubleSide }));
   const seedMat = track(new MeshStandardMaterial({ color: 0x3b2412, roughness: 0.54 }));
-  const bubbleMat = track(new MeshStandardMaterial({ color: 0x8f2a12, roughness: 0.24, transparent: true, opacity: 0.55 }));
+  const bubbleMat = track(new MeshStandardMaterial({ color: 0x982e14, roughness: 0.24, transparent: true, opacity: 0.55 }));
   const eggshellOuterMat = track(new MeshStandardMaterial({ map: textures.eggshellMap, bumpMap: textures.eggshellBump, bumpScale: 0.015, roughness: 0.58, side: DoubleSide, transparent: true, opacity: 1 }));
   const yolkMat = track(new MeshPhysicalMaterial({ color: 0xf49408, emissive: 0x3a1400, emissiveIntensity: 0.12, roughness: 0.08, clearcoat: 1, clearcoatRoughness: 0.03 }));
-  const garnishMat = track(new MeshStandardMaterial({ color: 0xffffff, roughness: 0.54, side: DoubleSide }));
+  const garnishMat = track(new MeshStandardMaterial({ color: 0xffffff, roughness: 0.52, side: DoubleSide }));
 
   const wellCenters: Array<[number, number]> = [[-0.54, 0.14], [0.54, -0.18]];
 
-  // --- Layer 0: Cast-Iron Skillet ---
   const skilletGroup = addGroup('skillet');
   const skilletMesh = new Mesh(track(createSkilletBodyGeometry()), castIronMat);
   const handleMesh = new Mesh(track(createSkilletHandleGeometry()), castIronMat);
-  handleMesh.position.set(1.88, 0.52, 0);
+  handleMesh.position.set(1.88, 0.56, 0);
   handleMesh.rotation.z = 0.12;
   const helperMesh = new Mesh(track(createHelperTabGeometry()), castIronMat);
-  helperMesh.position.set(-1.92, 0.5, 0);
+  helperMesh.position.set(-1.92, 0.54, 0);
   for (const m of [skilletMesh, handleMesh, helperMesh]) {
     m.castShadow = m.receiveShadow = true;
     skilletGroup.add(m);
     pick(m, 'skillet');
   }
 
-  // --- Layer 1: Tomato-Onion Sauce + 10 Subtle Bubbles ---
   const sauceGroup = addGroup('sauce');
   const sauceMesh = new Mesh(track(createSauceBedGeometry(wellCenters)), sauceMat);
   sauceMesh.castShadow = sauceMesh.receiveShadow = true;
   sauceGroup.add(sauceMesh);
   pick(sauceMesh, 'sauce');
 
+  const tmpMat = new Matrix4(), tmpPos = new Vector3(), tmpQuat = new Quaternion(), tmpEuler = new Euler(), tmpScale = new Vector3(), tmpColor = new Color();
+
+  const chunkGeo = track(new BoxGeometry(0.085, 0.038, 0.072, 1, 1, 1));
+  const chunks = track(new InstancedMesh(chunkGeo, chunkMat, 42));
+  const cRng = createRng(401);
+  let chPlaced = 0;
+  for (let attempt = 0; chPlaced < 42 && attempt < 400; attempt++) {
+    const a = cRng() * Math.PI * 2;
+    const rad = Math.sqrt(cRng()) * 1.56;
+    const cx = Math.cos(a) * rad;
+    const cz = Math.sin(a) * rad;
+    if (wellCenters.some(([wx, wz]) => Math.hypot(cx - wx, cz - wz) < 0.48)) continue;
+    tmpPos.set(cx, 0.118 + cRng() * 0.008, cz);
+    tmpQuat.setFromEuler(tmpEuler.set((cRng() - 0.5) * 0.35, cRng() * Math.PI * 2, (cRng() - 0.5) * 0.35));
+    const s = 0.72 + cRng() * 0.65;
+    chunks.setMatrixAt(chPlaced, tmpMat.compose(tmpPos, tmpQuat, tmpScale.set(s, s * 0.7, s * (0.75 + cRng() * 0.5))));
+    const isOnion = chPlaced % 3 === 0;
+    chunks.setColorAt(
+      chPlaced,
+      isOnion
+        ? tmpColor.setRGB(0.88 + cRng() * 0.07, 0.7 + cRng() * 0.1, 0.45 + cRng() * 0.1, SRGBColorSpace)
+        : tmpColor.setRGB(0.78 + cRng() * 0.12, 0.22 + cRng() * 0.08, 0.09 + cRng() * 0.04, SRGBColorSpace),
+    );
+    chPlaced++;
+  }
+  chunks.count = chPlaced;
+  chunks.instanceMatrix.needsUpdate = true;
+  if (chunks.instanceColor) chunks.instanceColor.needsUpdate = true;
+  sauceGroup.add(chunks);
+  pick(chunks, 'sauce');
+
   const bubbleCount = 10;
   const bubbles = track(new InstancedMesh(track(new SphereGeometry(0.042, 10, 8)), bubbleMat, bubbleCount));
   const bRng = createRng(419);
   const bubbleSpecs = Array.from({ length: bubbleCount }, () => {
     const a = bRng() * Math.PI * 2;
-    const rad = 0.45 + Math.sqrt(bRng()) * 1.05;
+    const rad = 0.45 + Math.sqrt(bRng()) * 1.02;
     return { x: Math.cos(a) * rad, z: Math.sin(a) * rad, phase: bRng(), speed: 0.42 + bRng() * 0.42, maxScale: 0.84 + bRng() * 0.36 };
   });
   sauceGroup.add(bubbles);
 
-  // --- Layer 2: Glossy Kidney Beans Sitting Proud of the Sauce ---
   const rajmaGroup = addGroup('rajma');
-  const beanCount = 96;
+  const beanCount = 68;
   const beans = track(new InstancedMesh(track(createKidneyBeanGeometry()), beanMat, beanCount));
   beans.receiveShadow = true;
 
-  const tmpMat = new Matrix4();
-  const tmpPos = new Vector3();
-  const tmpQuat = new Quaternion();
-  const tmpEuler = new Euler();
-  const tmpScale = new Vector3();
-  const tmpColor = new Color();
-
   const beanRng = createRng(521);
-  let placed = 0;
+  const beanPts: Array<[number, number]> = [];
   let attempts = 0;
-  while (placed < beanCount && attempts < 1100) {
+  while (beanPts.length < beanCount && attempts < 2400) {
     attempts++;
     const a = beanRng() * Math.PI * 2;
-    const rad = Math.sqrt(beanRng()) * 1.5;
+    const rad = Math.sqrt(beanRng()) * 1.55;
     const bx = Math.cos(a) * rad;
     const bz = Math.sin(a) * rad;
-    let blocked = false;
-    for (const [wx, wz] of wellCenters) {
-      const d = Math.hypot(bx - wx, bz - wz);
-      if (d < 0.52 || (d < 0.62 && beanRng() < 0.72)) {
-        blocked = true;
-        break;
-      }
-    }
-    if (blocked) continue;
-    // Flat-resting proud orientation so curved kidney silhouettes read clearly above the sauce
-    tmpPos.set(bx, 0.018 + beanRng() * 0.02, bz);
-    tmpQuat.setFromEuler(tmpEuler.set((beanRng() - 0.5) * 0.24, beanRng() * Math.PI * 2, (beanRng() - 0.5) * 0.24));
-    const sc = 1.0 + beanRng() * 0.34;
-    beans.setMatrixAt(placed, tmpMat.compose(tmpPos, tmpQuat, tmpScale.set(sc, sc * (0.94 + beanRng() * 0.14), sc)));
+    if (wellCenters.some(([wx, wz]) => Math.hypot(bx - wx, bz - wz) < 0.62)) continue;
+    if (beanPts.some(([px, pz]) => Math.hypot(bx - px, bz - pz) < 0.245)) continue;
+    beanPts.push([bx, bz]);
+    tmpPos.set(bx, 0.016 + beanRng() * 0.016, bz);
+    tmpQuat.setFromEuler(tmpEuler.set((beanRng() - 0.5) * 0.22, beanRng() * Math.PI * 2, (beanRng() - 0.5) * 0.22));
+    const sc = 1.02 + beanRng() * 0.28;
+    beans.setMatrixAt(beanPts.length - 1, tmpMat.compose(tmpPos, tmpQuat, tmpScale.set(sc, sc * (0.94 + beanRng() * 0.14), sc)));
     const sh = beanRng();
-    beans.setColorAt(placed, tmpColor.setRGB(0.5 + sh * 0.16, 0.14 + sh * 0.07, 0.11 + sh * 0.05, SRGBColorSpace));
-    placed++;
+    beans.setColorAt(beanPts.length - 1, tmpColor.setRGB(0.56 + sh * 0.16, 0.17 + sh * 0.08, 0.12 + sh * 0.06, SRGBColorSpace));
   }
-  beans.count = placed;
+  beans.count = beanPts.length;
   beans.instanceMatrix.needsUpdate = true;
   if (beans.instanceColor) beans.instanceColor.needsUpdate = true;
   rajmaGroup.add(beans);
   pick(beans, 'rajma');
 
-  // --- Layer 3: Chili-Ghee Tadka (7 Delicate Half-Scale Oil Pools + Chilies + Curry Leaves + Seeds) ---
   const tadkaGroup = addGroup('tadka');
   const tRng = createRng(631);
 
   const gheePools = track(new InstancedMesh(track(createOilSheenGeometry(637)), gheePoolMat, 7));
   for (let i = 0; i < 7; i++) {
     const a = (i / 7) * Math.PI * 2 + (tRng() - 0.5) * 0.4;
-    const rad = 0.8 + tRng() * 0.66;
-    tmpPos.set(Math.cos(a) * rad, 0.004, Math.sin(a) * rad);
+    const rad = 0.72 + tRng() * 0.58;
+    tmpPos.set(Math.cos(a) * rad, 0.002, Math.sin(a) * rad);
     tmpQuat.setFromEuler(tmpEuler.set(0, tRng() * Math.PI * 2, 0));
-    gheePools.setMatrixAt(i, tmpMat.compose(tmpPos, tmpQuat, tmpScale.set(0.75 + tRng() * 0.5, 1, 0.65 + tRng() * 0.45)));
+    gheePools.setMatrixAt(i, tmpMat.compose(tmpPos, tmpQuat, tmpScale.set(0.7 + tRng() * 0.42, 1, 0.6 + tRng() * 0.4)));
   }
   gheePools.instanceMatrix.needsUpdate = true;
   tadkaGroup.add(gheePools);
@@ -488,7 +493,7 @@ export function createShakshukaDish(textures: ShakshukaTextures, shared: SharedT
   const chiliCoords: Array<[number, number, number]> = [[-0.1, -0.9, 0.6], [1.06, 0.58, 2.2], [-1.14, -0.6, -0.8], [0.16, 0.94, 1.3]];
   const chilies = track(new InstancedMesh(track(createDriedChiliGeometry()), chiliMat, chiliCoords.length));
   chiliCoords.forEach(([cx, cz, ry], i) => {
-    const s = 0.9 + tRng() * 0.22;
+    const s = 0.95 + tRng() * 0.22;
     chilies.setMatrixAt(i, tmpMat.compose(tmpPos.set(cx, 0.024, cz), tmpQuat.setFromEuler(tmpEuler.set(0.1, ry, -0.06)), tmpScale.set(s, s, s)));
   });
   chilies.instanceMatrix.needsUpdate = true;
@@ -498,8 +503,8 @@ export function createShakshukaDish(textures: ShakshukaTextures, shared: SharedT
   const curryLeaves = track(new InstancedMesh(track(createCurryLeafGeometry()), curryLeafMat, 12));
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2 + (tRng() - 0.5) * 0.3;
-    const rad = 0.78 + tRng() * 0.68;
-    const s = 0.92 + tRng() * 0.42;
+    const rad = 0.76 + tRng() * 0.64;
+    const s = 1.08 + tRng() * 0.45;
     curryLeaves.setMatrixAt(i, tmpMat.compose(tmpPos.set(Math.cos(a) * rad, 0.018 + tRng() * 0.01, Math.sin(a) * rad), tmpQuat.setFromEuler(tmpEuler.set((tRng() - 0.5) * 0.3, tRng() * Math.PI * 2, (tRng() - 0.5) * 0.3)), tmpScale.set(s, s, s)));
   }
   curryLeaves.instanceMatrix.needsUpdate = true;
@@ -511,12 +516,13 @@ export function createShakshukaDish(textures: ShakshukaTextures, shared: SharedT
   const seeds = track(new InstancedMesh(seedGeo, seedMat, 36));
   for (let i = 0; i < 36; i++) {
     const a = tRng() * Math.PI * 2;
-    const rad = 0.58 + Math.sqrt(tRng()) * 0.92;
-    const s = 0.8 + tRng() * 0.5;
+    const rad = 0.56 + Math.sqrt(tRng()) * 0.9;
+    const s = 0.85 + tRng() * 0.5;
     seeds.setMatrixAt(i, tmpMat.compose(tmpPos.set(Math.cos(a) * rad, 0.014, Math.sin(a) * rad), tmpQuat.setFromEuler(tmpEuler.set(0, tRng() * Math.PI * 2, 0)), tmpScale.set(s, s, s)));
   }
   seeds.instanceMatrix.needsUpdate = true;
   tadkaGroup.add(seeds);
+  pick(seeds, 'tadka');
 
   // --- Layer 4: Poached Eggs (Unit 0 pre-set, First click cracks Unit 1, Later clicks crack both) ---
   const eggsGroup = addGroup('eggs');
@@ -576,21 +582,20 @@ export function createShakshukaDish(textures: ShakshukaTextures, shared: SharedT
     return { wellX: wx, wellZ: wz, startDelay: 0, shellGroup, shellMat, shellLeft, shellRight, dropGroup, dropWhite, poachedGroup, whiteMesh, whiteMat, yolkMesh, splashDrops, impactTime: -1, phase: 'idle' };
   });
 
-  // --- Layer 5: Sparse Real Cilantro (9) & Irregular Crushed Chili Flakes (14) ---
   const garnishGroup = addGroup('garnish');
   const gRng = createRng(863);
-  const cilantro = track(new InstancedMesh(track(createCilantroLeafGeometry()), garnishMat, 9));
+  const cilantro = track(new InstancedMesh(track(createCilantroLeafGeometry()), garnishMat, 11));
   cilantro.receiveShadow = true;
   let cPlaced = 0;
-  for (let attempt = 0; cPlaced < 9 && attempt < 100; attempt++) {
-    const a = (cPlaced / 9) * Math.PI * 2 + (gRng() - 0.5) * 0.45;
-    const rad = 0.85 + gRng() * 0.6;
+  for (let attempt = 0; cPlaced < 11 && attempt < 140; attempt++) {
+    const a = (cPlaced / 11) * Math.PI * 2 + (gRng() - 0.5) * 0.45;
+    const rad = 0.8 + gRng() * 0.62;
     const px = Math.cos(a) * rad;
     const pz = Math.sin(a) * rad;
-    if (wellCenters.some(([wx, wz]) => Math.hypot(px - wx, pz - wz) < 0.54)) continue;
-    const s = 1.48 + gRng() * 0.34;
-    cilantro.setMatrixAt(cPlaced, tmpMat.compose(tmpPos.set(px, 0.012 + gRng() * 0.016, pz), tmpQuat.setFromEuler(tmpEuler.set((gRng() - 0.5) * 0.32, gRng() * Math.PI * 2, (gRng() - 0.5) * 0.32)), tmpScale.set(s, s, s)));
-    cilantro.setColorAt(cPlaced, tmpColor.setRGB(0.2 + gRng() * 0.08, 0.36 + gRng() * 0.1, 0.12 + gRng() * 0.06, SRGBColorSpace));
+    if (wellCenters.some(([wx, wz]) => Math.hypot(px - wx, pz - wz) < 0.52)) continue;
+    const s = 1.85 + gRng() * 0.4;
+    cilantro.setMatrixAt(cPlaced, tmpMat.compose(tmpPos.set(px, 0.01 + gRng() * 0.016, pz), tmpQuat.setFromEuler(tmpEuler.set((gRng() - 0.5) * 0.28, gRng() * Math.PI * 2, (gRng() - 0.5) * 0.28)), tmpScale.set(s, s, s)));
+    cilantro.setColorAt(cPlaced, tmpColor.setRGB(0.18 + gRng() * 0.08, 0.44 + gRng() * 0.12, 0.14 + gRng() * 0.06, SRGBColorSpace));
     cPlaced++;
   }
   cilantro.count = cPlaced;
@@ -599,28 +604,28 @@ export function createShakshukaDish(textures: ShakshukaTextures, shared: SharedT
   garnishGroup.add(cilantro);
   pick(cilantro, 'garnish');
 
-  const flakes = track(new InstancedMesh(track(createChiliFlakeGeometry()), garnishMat, 14));
-  for (let i = 0; i < 14; i++) {
+  const flakes = track(new InstancedMesh(track(createChiliFlakeGeometry()), garnishMat, 18));
+  for (let i = 0; i < 18; i++) {
     const a = gRng() * Math.PI * 2;
-    const rad = 0.38 + Math.sqrt(gRng()) * 1.06;
-    const s = 0.85 + gRng() * 0.55;
-    flakes.setMatrixAt(i, tmpMat.compose(tmpPos.set(Math.cos(a) * rad, 0.018, Math.sin(a) * rad), tmpQuat.setFromEuler(tmpEuler.set((gRng() - 0.5) * 0.3, gRng() * Math.PI * 2, (gRng() - 0.5) * 0.3)), tmpScale.set(s, s, s)));
-    flakes.setColorAt(i, tmpColor.setRGB(0.62 + gRng() * 0.16, 0.14 + gRng() * 0.08, 0.08 + gRng() * 0.05, SRGBColorSpace));
+    const rad = 0.34 + Math.sqrt(gRng()) * 1.1;
+    const s = 1.15 + gRng() * 0.6;
+    flakes.setMatrixAt(i, tmpMat.compose(tmpPos.set(Math.cos(a) * rad, 0.022, Math.sin(a) * rad), tmpQuat.setFromEuler(tmpEuler.set((gRng() - 0.5) * 0.3, gRng() * Math.PI * 2, (gRng() - 0.5) * 0.3)), tmpScale.set(s, s, s)));
+    flakes.setColorAt(i, tmpColor.setRGB(0.68 + gRng() * 0.16, 0.15 + gRng() * 0.08, 0.08 + gRng() * 0.05, SRGBColorSpace));
   }
   flakes.instanceMatrix.needsUpdate = true;
   if (flakes.instanceColor) flakes.instanceColor.needsUpdate = true;
   garnishGroup.add(flakes);
+  pick(flakes, 'garnish');
 
-  // --- Soft Skillet Steam ---
   const steamGroup = new Group();
   root.add(steamGroup);
-  const steamSprites = Array.from({ length: 10 }, () => {
-    const mat = track(new SpriteMaterial({ map: shared.steamMap, color: 0xe6dfd6, transparent: true, opacity: 0, depthWrite: false }));
+  const steamSprites = Array.from({ length: 12 }, () => {
+    const mat = track(new SpriteMaterial({ map: shared.steamMap, color: 0xf6f2ec, transparent: true, opacity: 0, depthWrite: false }));
     const sprite = new Sprite(mat);
     steamGroup.add(sprite);
     const a = gRng() * Math.PI * 2;
-    const r = Math.sqrt(gRng()) * 1.05;
-    return { sprite, mat, baseX: Math.cos(a) * r, baseZ: Math.sin(a) * r, phase: gRng(), speed: 0.16 + gRng() * 0.1 };
+    const r = Math.sqrt(gRng()) * 1.15;
+    return { sprite, mat, baseX: Math.cos(a) * r, baseZ: Math.sin(a) * r, phase: gRng(), speed: 0.16 + gRng() * 0.09 };
   });
 
   // --- Egg State (Unit 0 pre-set) ---
@@ -818,15 +823,15 @@ export function createShakshukaDish(textures: ShakshukaTextures, shared: SharedT
         g.rotation.z = (info.explodeTiltZ ?? 0) * explode;
       }
 
-      steamGroup.position.y = 0.54 + explode * 1.55;
-      const strength = reducedMotion ? 0 : 0.14 * (1 - explode * 0.5);
+      steamGroup.position.y = 0.52 + explode * 1.55;
+      const strength = reducedMotion ? 0 : 0.52 * (1 - explode * 0.5);
       for (let i = 0; i < steamSprites.length; i++) {
         const sp = steamSprites[i];
         sp.sprite.visible = strength >= 0.004;
         if (!sp.sprite.visible) continue;
         const life = (sp.phase + elapsed * sp.speed) % 1;
-        sp.sprite.position.set(sp.baseX + Math.sin(elapsed * 0.95 + i * 1.2) * 0.1 * life, life * 0.92, sp.baseZ + Math.cos(elapsed * 0.8 + i) * 0.07 * life);
-        const sc = 0.4 + life * 0.62;
+        sp.sprite.position.set(sp.baseX + Math.sin(elapsed * 0.95 + i * 1.2) * 0.1 * life, life * 0.82, sp.baseZ + Math.cos(elapsed * 0.8 + i) * 0.07 * life);
+        const sc = 0.52 + life * 0.72;
         sp.sprite.scale.set(sc, sc, 1);
         sp.mat.opacity = Math.sin(life * Math.PI) * strength;
       }
