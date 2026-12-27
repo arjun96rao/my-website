@@ -1,0 +1,142 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { site } from '../../site';
+---
+<Layout
+  title={`Volleyball | ${site.name}`}
+  description="A small 2D teamwork volleyball toy inspired by competitive school and intraschool play."
+  showBackNav={true}
+>
+  <section class="vb-page">
+    <p class="meta">Off the keyboard</p>
+    <h1>Volleyball</h1>
+    <p class="vb-lead">
+      Competitive school and intraschool volleyball taught me one rhythm: receive, set, finish. You win rallies together, not solo.
+    </p>
+
+    <div class="vb-stage-wrap">
+      <canvas
+        id="vb-canvas"
+        class="vb-canvas"
+        tabindex="0"
+        aria-label="2D teamwork volleyball court. You are the terracotta player on the left with an ochre teammate against two opponents. Move with pointer, touch drag, arrow keys, or A and D. Jump and spike with click, Space, W, Up arrow, or the Jump button."
+      ></canvas>
+    </div>
+
+    <div class="vb-touch-row">
+      <button
+        type="button"
+        id="vb-jump-btn"
+        class="vb-jump-btn"
+        aria-label="Jump and spike"
+      >
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M8 13V3.5M4 7.5L8 3.5l4 4" />
+        </svg>
+        <span>Jump / Spike</span>
+      </button>
+    </div>
+
+    <p class="vb-hint">
+      Move with pointer, drag, or arrow keys. Click, tap Jump, or press Space to jump and spike. Three touches per side, never twice in a row.
+    </p>
+  </section>
+</Layout>
+
+<script>
+  import { mountVolleyball } from '../../gizmos/volleyball/controller';
+
+  const canvas = document.getElementById('vb-canvas');
+  const jumpButton = document.getElementById('vb-jump-btn');
+  if (canvas instanceof HTMLCanvasElement) {
+    mountVolleyball({
+      canvas,
+      jumpButton: jumpButton instanceof HTMLButtonElement ? jumpButton : null,
+    });
+  }
+</script>
+
+<style>
+  .vb-page {
+    max-width: 100%;
+  }
+
+  .vb-lead {
+    margin-bottom: 1.75rem;
+  }
+
+  .vb-stage-wrap {
+    width: 100%;
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+    background: var(--paper);
+  }
+
+  .vb-canvas {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    border-radius: 2px;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: crosshair;
+  }
+
+  .vb-canvas:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 4px;
+  }
+
+  .vb-touch-row {
+    display: none;
+    justify-content: flex-end;
+    margin-top: 0.75rem;
+  }
+
+  .vb-jump-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 44px;
+    padding: 0.55rem 1.05rem;
+    border: 1px solid var(--rule);
+    border-radius: 999px;
+    background: var(--paper);
+    color: var(--ink);
+    font: inherit;
+    font-size: 0.875rem;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: pointer;
+    transition: border-color 140ms ease, background-color 140ms ease;
+  }
+
+  .vb-jump-btn:active {
+    border-color: var(--ink);
+    background: #f5f3ef;
+  }
+
+  .vb-jump-btn:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 3px;
+  }
+
+  .vb-hint {
+    margin-top: 1rem;
+    color: var(--quiet);
+    font-size: 0.875rem;
+    line-height: 1.55;
+  }
+
+  @media (pointer: coarse), (max-width: 640px) {
+    .vb-touch-row {
+      display: flex;
+    }
+
+    .vb-canvas {
+      aspect-ratio: 15 / 10;
+    }
+  }
+</style>

@@ -39,4 +39,62 @@ const icons = {
       <a href={`/stories/${story.slug}/`} aria-label={`Read more: ${story.title}`}>Read more →</a>
     </section>
   ))}
+
+  <section class="explore" aria-labelledby="explore-heading">
+    <h2 id="explore-heading" class="meta">Explore other parts of my experience</h2>
+    <div class="explore-links">
+      <a
+        class="explore-link"
+        href="/explore/volleyball/"
+        aria-label="Play 2D teamwork volleyball"
+        title="Volleyball"
+      >
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9.25" />
+          <path d="M12 12c1.2-3.4 4.1-6.2 7.5-7.4" />
+          <path d="M12 12c-3.5-.6-7.3.5-9.2 3.1" />
+          <path d="M12 12c2.2 2.9 2.9 6.6 1.8 9.2" />
+          <path d="M5.4 5.7c3.2.5 6.4 2.1 8.6 4.7" />
+          <path d="M19.8 14.3c-1.8 2.6-4.7 4.4-7.9 4.9" />
+          <path d="M6.4 18.8c-.4-2.8.4-5.8 2.1-8.1" />
+        </svg>
+      </a>
+    </div>
+  </section>
 </Layout>
+
+<style>
+  .explore {
+    margin-top: 4.5rem;
+  }
+
+  .explore h2 {
+    font-weight: 400;
+    margin-bottom: 0.9rem;
+  }
+
+  .explore-links {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .explore-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    border: 1px solid var(--rule);
+    color: var(--quiet);
+    text-decoration: none;
+    transition: color 160ms ease, border-color 160ms ease;
+  }
+
+  .explore-link:hover,
+  .explore-link:focus-visible {
+    color: var(--ink);
+    border-color: var(--ink);
+  }
+</style>
