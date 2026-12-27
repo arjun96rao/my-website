@@ -39,4 +39,30 @@ const icons = {
       <a href={`/stories/${story.slug}/`} aria-label={`Read more: ${story.title}`}>Read more →</a>
     </section>
   ))}
+
+  <section class="explore">
+    <p class="meta">Explore other parts of my experience</p>
+    <a class="glyph" href="/explore/basketball/" aria-label="Play 3D teamwork basketball" title="Teamwork basketball">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" aria-hidden="true">
+        <circle cx="10" cy="10" r="8" />
+        <path d="M10 2v16M2 10h16M4.6 4.1c2.6 3.2 2.6 8.6 0 11.8M15.4 4.1c-2.6 3.2-2.6 8.6 0 11.8" transform="rotate(24 10 10)" />
+      </svg>
+    </a>
+  </section>
 </Layout>
+
+<style>
+  .explore { margin-top: 5rem; }
+  .explore .meta { margin-bottom: 0.75rem; }
+  .glyph {
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border: 1px solid var(--rule);
+    border-radius: 50%;
+    color: var(--quiet);
+    transition: color 0.15s, border-color 0.15s;
+  }
+  .glyph:hover, .glyph:focus-visible { color: var(--ink); border-color: var(--ink); }
+</style>
