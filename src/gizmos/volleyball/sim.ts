@@ -35,12 +35,12 @@ const ROOM = 0.75;
 /** Fastest dive, in metres per second. */
 const DIVE = 4.6;
 
-export type Side = -1 | 1;
+type Side = -1 | 1;
 export type Kind = 'dig' | 'dive' | 'set' | 'spike' | 'block' | 'free' | 'serve';
 type Move = 'ground' | 'load' | 'air' | 'land' | 'dive' | 'down';
-export type Mood = 'ready' | 'relaxed' | 'mine' | 'yours' | 'leave' | 'setter' | 'approach' | 'cover' | 'serving' | 'won' | 'lost';
+type Mood = 'ready' | 'relaxed' | 'mine' | 'yours' | 'leave' | 'setter' | 'approach' | 'cover' | 'serving' | 'won' | 'lost';
 
-export interface Ball { x: number; y: number; vx: number; vy: number; w: number; a: number }
+interface Ball { x: number; y: number; vx: number; vy: number; w: number; a: number }
 interface Sample { x: number; y: number }
 type Fall = Sample & { t: number };
 interface Foreseen { kind: Kind; eta: number; x: number; y: number }
@@ -79,7 +79,7 @@ export type GameEvent =
   | { type: 'floor'; x: number; speed: number; live: boolean }
   | { type: 'point'; winner: Side; kill: boolean; touches: number; reason: 'floor' | 'out' };
 
-export type Phase = 'ready' | 'toss' | 'live' | 'dead' | 'return';
+type Phase = 'ready' | 'toss' | 'live' | 'dead' | 'return';
 
 export const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -353,7 +353,8 @@ export class Sim {
     }
     if (p.move === 'dive') {
       const dx = (b.x - x) * p.diveDir - 0.7;
-      const d = Math.hypot(dx, b.y - 0.3) / Math.max(0.05, 0.36 - 0.22 * this.pace);
+      // Keep the window wider than the ball, so a dive that meets it still counts.
+      const d = Math.hypot(dx, b.y - 0.3) / Math.max(0.22, 0.36 - 0.14 * this.drive);
       return d < 1 ? { kind: 'dive', d, ox: dx * p.diveDir * p.dir } : null;
     }
     if (p.move !== 'ground' && !(p.move === 'land' && p.t > 0.1)) return null;
@@ -361,18 +362,23 @@ export class Sim {
       const d = Math.hypot(ox - 0.12, b.y - HANDS) / 0.42;
       if (d < 1) return { kind: 'set', d, ox: ox - 0.12 };
     }
-    // A hard-driven ball leaves less room for a bad position.
-    const tight = Math.max(0.1, 1 - 0.54 * this.pace);
+    // A hard-driven ball leaves less room for a bad position, but not less than the ball itself.
+    const tight = Math.max(0.58, 1 - 0.42 * this.drive);
     const d = Math.hypot(ox - clamp(ox, 0.25 - 0.2 * tight, 0.25 + 0.25 * tight), b.y - PLATFORM) / (0.42 * tight);
     return d < 1 ? { kind: 'dig', d, ox: ox - 0.25 } : null;
   }
 
+  /** Ball speed alone, from 0 for a float to 1 for a flat hit. Reach uses this and nothing else. */
+  private get drive() {
+    return ramp(Math.hypot(this.ball.vx, this.ball.vy), 6.5, 14);
+  }
+
   /**
-   * How hard this ball is to handle: 0 if you can take your time over it, 1 if it was hit flat out.
-   * Arms tire, on both sides alike, so a long rally ends with somebody beaten by a good hit.
+   * How hard this ball is to handle: speed, plus tired arms after a long rally.
+   * Both sides tire alike. Tiredness spoils the next touch; it does not shrink reach.
    */
   private get pace() {
-    return ramp(Math.hypot(this.ball.vx, this.ball.vy), 6.5, 14) * (1 + 0.28 * Math.max(0, this.crossings - 2));
+    return this.drive * (1 + 0.28 * Math.max(0, this.crossings - 2));
   }
 
   private tryTouch(p: Player): boolean {

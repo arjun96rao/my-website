@@ -35,7 +35,7 @@ const LOOKS: Look[] = [
 export class Scene {
   /** Flourishes are off for anyone who has asked for less motion. */
   calm = false;
-  rigs: Rig[];
+  private rigs: Rig[];
   private net = Array.from({ length: NODES }, () => ({ x: 0, v: 0 }));
   private wasNet: number[] = Array(NODES).fill(0);
   private squash = { s: 0, v: 0, angle: 0 };
