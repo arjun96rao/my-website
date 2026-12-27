@@ -1,0 +1,221 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { site } from '../../site';
+---
+<Layout
+  title={`Systems sandbox | ${site.name}`}
+  description="A tactile Beyblade sandbox about mass, friction, launch quality, and arena constraints."
+  showBackNav={true}
+>
+  <article class="systems" id="systems-root">
+    <p class="meta">Explore · Systems</p>
+    <h1>Custom tops, real constraints</h1>
+    <p class="lede">
+      Gen-1 Beyblades never stayed stock for long. Attack rings, weight disks, and tips came apart and went back together, then got tested in a plastic stadium against a homemade kadai wok. The same habit ran through LEGO Technic linkages and custom Pokémon ROMs: change one constraint and a stronger part can still lose.
+    </p>
+
+    <div class="stage">
+      <canvas id="studio-canvas" width="640" height="280" aria-label="Exploded and assembled view of the custom top"></canvas>
+
+      <div class="layers">
+        <div class="layer">
+          <p class="layer-label">Attack ring</p>
+          <div class="choices" role="group" aria-label="Attack ring">
+            <button type="button" data-part="ring" data-value="recoil" aria-pressed="false">Recoil</button>
+            <button type="button" data-part="ring" data-value="balance" aria-pressed="true">Balance</button>
+            <button type="button" data-part="ring" data-value="endurance" aria-pressed="false">Endurance</button>
+          </div>
+        </div>
+        <div class="layer">
+          <p class="layer-label">Weight disk</p>
+          <div class="choices" role="group" aria-label="Weight disk">
+            <button type="button" data-part="disk" data-value="rim" aria-pressed="false">Rim heavy</button>
+            <button type="button" data-part="disk" data-value="core" aria-pressed="true">Core light</button>
+          </div>
+        </div>
+        <div class="layer">
+          <p class="layer-label">Tip</p>
+          <div class="choices" role="group" aria-label="Tip">
+            <button type="button" data-part="tip" data-value="flat" aria-pressed="true">Flat grip</button>
+            <button type="button" data-part="tip" data-value="needle" aria-pressed="false">Needle</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="arena-toggle" role="tablist" aria-label="Arena">
+        <button type="button" role="tab" data-arena="stadium" aria-selected="true">Plastic stadium</button>
+        <button type="button" role="tab" data-arena="kadai" aria-selected="false">Kadai wok</button>
+      </div>
+
+      <canvas id="battle-canvas" width="720" height="420" aria-label="Live battle between your top and the opposing top"></canvas>
+      <p class="outcome" id="outcome" aria-live="polite">Pull the ripcord to launch both tops.</p>
+
+      <div
+        class="ripcord"
+        id="ripcord"
+        tabindex="0"
+        role="slider"
+        aria-label="Toothed ripcord"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-valuenow="0"
+        aria-valuetext="Cord seated"
+      >
+        <div class="launcher" aria-hidden="true">
+          <span class="gear" id="launcher-gear"></span>
+        </div>
+        <div class="track" id="ripcord-track">
+          <div class="teeth" id="ripcord-teeth" aria-hidden="true"></div>
+          <div class="handle" id="ripcord-handle"></div>
+        </div>
+      </div>
+
+      <canvas id="graph-canvas" width="720" height="140" aria-label="Live RPM over time for both tops"></canvas>
+    </div>
+  </article>
+</Layout>
+
+<script>
+  import '../../scripts/systems-sandbox.js';
+</script>
+
+<style>
+  .systems {
+    width: min(52rem, calc(100vw - 2.5rem));
+    margin-left: calc(50% - min(26rem, 50vw - 1.25rem));
+    max-width: none;
+    overflow-x: clip;
+  }
+  .lede { max-width: 40rem; }
+  .stage { margin-top: 1.8rem; }
+  canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    background: var(--paper);
+  }
+  #studio-canvas {
+    aspect-ratio: 16 / 7;
+    touch-action: manipulation;
+    cursor: pointer;
+  }
+  #battle-canvas { aspect-ratio: 12 / 7; margin-top: 1.1rem; }
+  #graph-canvas {
+    aspect-ratio: 36 / 7;
+    min-height: 110px;
+    margin-top: 1.15rem;
+  }
+  .layers {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.85rem;
+    margin-top: 1rem;
+  }
+  .layer-label {
+    margin: 0 0 0.35rem;
+    color: var(--quiet);
+    font-size: 0.8125rem;
+  }
+  .choices, .arena-toggle { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+  .arena-toggle { margin-top: 1.15rem; }
+  .choices button, .arena-toggle button {
+    appearance: none;
+    background: var(--paper);
+    color: var(--quiet);
+    border: 1px solid var(--rule);
+    border-radius: 999px;
+    min-height: 2.5rem;
+    padding: 0.4rem 0.85rem;
+    font: inherit;
+    font-size: 0.875rem;
+    cursor: pointer;
+  }
+  .choices button[aria-pressed="true"],
+  .arena-toggle button[aria-selected="true"] {
+    color: var(--ink);
+    border-color: var(--ink);
+  }
+  .choices button:hover, .arena-toggle button:hover { color: var(--ink); }
+  .choices button:focus-visible, .arena-toggle button:focus-visible, .ripcord:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 3px;
+  }
+  .outcome {
+    margin: 0.75rem 0 0;
+    min-height: 1.6em;
+    font-size: 0.9375rem;
+  }
+  .ripcord {
+    display: grid;
+    grid-template-columns: 3.1rem 1fr;
+    gap: 0.7rem;
+    align-items: center;
+    touch-action: none;
+    user-select: none;
+    padding: 0.55rem 0 0.2rem;
+    margin-top: 0.35rem;
+  }
+  .launcher {
+    width: 3.1rem;
+    height: 3.1rem;
+    border: 1px solid var(--rule);
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: #f6f6f6;
+  }
+  .gear {
+    width: 1.7rem;
+    height: 1.7rem;
+    border: 1.5px solid var(--ink);
+    border-radius: 50%;
+    position: relative;
+    background:
+      repeating-conic-gradient(from 0deg, #3a3a3a 0 10deg, transparent 10deg 40deg);
+    mask: radial-gradient(circle, transparent 38%, #000 40%);
+  }
+  .track {
+    position: relative;
+    height: 2.7rem;
+    border: 1px solid var(--rule);
+    background: #fafafa;
+    overflow: hidden;
+  }
+  .teeth {
+    position: absolute;
+    top: 0.62rem;
+    left: 0;
+    width: 200%;
+    height: 1.35rem;
+    background:
+      repeating-linear-gradient(
+        90deg,
+        #b9b3aa 0 5px,
+        transparent 5px 11px
+      );
+  }
+  .handle {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    width: 36px;
+    height: 36px;
+    margin-top: -18px;
+    border: 1px solid var(--ink);
+    background: #ececec;
+    box-shadow: inset 0 0 0 1px #fff;
+    cursor: grab;
+  }
+  .handle:active { cursor: grabbing; }
+  .ripcord.is-slip .teeth { opacity: 0.4; }
+  @media (min-width: 640px) {
+    .layers { grid-template-columns: 1fr 1fr 1fr; }
+  }
+  @media (max-width: 390px) {
+    .systems { overflow-x: clip; }
+    .choices button, .arena-toggle button { font-size: 0.8125rem; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .gear, .teeth, .handle { transition: none; }
+  }
+</style>
