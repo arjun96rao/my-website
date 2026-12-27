@@ -536,7 +536,7 @@ export function skilletHandleGeometry() {
   shape.lineTo(0.0, 0.155);
   shape.quadraticCurveTo(-0.03, 0, 0.0, -0.155);
   const hole = new Path();
-  hole.absarc(0.575, 0, 0.038, 0, Math.PI * 2, true);
+  hole.absarc(0.575, 0, 0.046, 0, Math.PI * 2, true);
   shape.holes.push(hole);
   const geo = new ExtrudeGeometry(shape, {
     depth: 0.06,
@@ -549,6 +549,9 @@ export function skilletHandleGeometry() {
   });
   geo.rotateX(Math.PI / 2);
   geo.translate(1.48, SKILLET_RIM_Y - 0.008, 0.03);
+  geo.translate(-1.62, 0, 0);
+  geo.rotateY(0.62);
+  geo.translate(1.62, 0, 0);
   return geo;
 }
 
@@ -695,9 +698,9 @@ export function eggWholeGeometry() {
 
 function crackJag(ang, seed) {
   return (
-    0.01 * Math.sin(ang * 6 + seed) +
-    0.006 * Math.sin(ang * 11 - seed * 1.4) +
-    0.004 * Math.cos(ang * 16 + seed)
+    0.007 * Math.sin(ang * 6 + seed) +
+    0.004 * Math.sin(ang * 11 - seed * 1.4) +
+    0.003 * Math.cos(ang * 16 + seed)
   );
 }
 
@@ -793,11 +796,11 @@ function leafOutlineGeometry(length, width, segs, curl, tip) {
 }
 
 export function cilantroGeometry() {
-  return leafOutlineGeometry(0.132, 0.05, 36, 0.014, 1.35);
+  return leafOutlineGeometry(0.168, 0.062, 40, 0.016, 1.45);
 }
 
 export function petalGeometry() {
-  return leafOutlineGeometry(0.086, 0.04, 32, 0.01, 0.55);
+  return leafOutlineGeometry(0.11, 0.052, 36, 0.012, 0.42);
 }
 
 export function chiliGeometry() {
