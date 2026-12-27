@@ -41,11 +41,11 @@ export const arenas: Record<ArenaId, Arena> = {
 export const height = (arena: Arena, r: number) => arena.curve * r * r + arena.wall * r ** 4;
 export const slope = (arena: Arena, r: number) => 2 * arena.curve * r + 4 * arena.wall * r ** 3;
 
+/** Signed angle from one bearing to another. */
+const between = (from: number, to: number) => ((((to - from) % TAU) + TAU * 1.5) % TAU) - Math.PI;
+
 export function inPocket(arena: Arena, angle: number) {
-  return arena.pockets.some((center) => {
-    const d = Math.abs(((((angle - center) % TAU) + TAU * 1.5) % TAU) - Math.PI);
-    return d < arena.pocketHalf;
-  });
+  return arena.pockets.some((center) => Math.abs(between(center, angle)) < arena.pocketHalf);
 }
 
 const G = 981;
@@ -203,6 +203,7 @@ export class Battle {
       top.y += top.vy * STEP;
       const far = Math.hypot(top.x, top.y) / (arena.radius + 2.9);
       if (far > 1) { top.x /= far; top.y /= far; }
+      this.shelve(top);
       const settle = Math.exp(-7 * STEP);
       top.vx *= settle;
       top.vy *= settle;
@@ -266,6 +267,26 @@ export class Battle {
       top.vy *= scrape;
     }
     this.edge(top);
+  }
+
+  /** The side walls of a pocket nudge a fallen top in until its ring fits. */
+  private shelve(top: Top) {
+    const { pockets, pocketHalf } = this.arena;
+    const r = Math.hypot(top.x, top.y);
+    const angle = Math.atan2(top.y, top.x);
+    for (const center of pockets) {
+      const off = between(center, angle);
+      const over = Math.abs(off) - (pocketHalf - top.reach / r);
+      if (over <= 0 || Math.abs(off) > pocketHalf + 0.1) continue;
+      const turn = -Math.sign(off) * over * (1 - Math.exp(-14 * STEP));
+      const x = top.x;
+      top.x -= top.y * turn;
+      top.y += x * turn;
+      // Stop sliding along the pocket; keep whatever carries it outward.
+      const out = (top.vx * top.x + top.vy * top.y) / (r * r);
+      top.vx = out * top.x;
+      top.vy = out * top.y;
+    }
   }
 
   private edge(top: Top) {

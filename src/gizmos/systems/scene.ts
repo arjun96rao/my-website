@@ -111,7 +111,8 @@ void main() {
       vec2 at = uShadow[i].xz - KEY.xz / KEY.y * lift;
       float d = distance(vPos.xz, at), size = uShadow[i].w;
       float soft = .5 + lift * .55;
-      dark = max(dark, (1. - smoothstep(size - soft, size + soft, d)) * min(size, 1.) / (1. + lift * .06));
+      float below = 1. - smoothstep(1., 3., vPos.y - uShadow[i].y);
+      dark = max(dark, (1. - smoothstep(size - soft, size + soft, d)) * min(size, 1.) * below / (1. + lift * .06));
     }
     c *= 1. - dark * mix(.42, .5, uMetal);
     if (uFloor > 1.5) {
