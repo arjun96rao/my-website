@@ -157,7 +157,7 @@ export function* createLasagna(kit) {
   const tucked = sauceMat(true);
   const sauceA = pourOver(2, 1.40, 0.150, FIRST, [], tucked, [[1.36, 0.15, 0.036], [2.74, 0.09, 0.030], [4.7, 0.12, 0.036]], SECOND);
   yield;
-  const sauceB = pourOver(6, 1.40, 0.145, SECOND, [3], tucked, [[0.64, 0.17, 0.030], [1.98, 0.31, 0.042], [4.4, 0.26, 0.04]], THIRD);
+  const sauceB = pourOver(6, 1.40, 0.145, SECOND, [3], tucked, [[0.64, 0.17, 0.030], [1.98, 0.25, 0.031], [4.4, 0.26, 0.04]], THIRD);
   yield;
   const smear = pourOver(9, 1.37, 0.060, THIRD, [3, 8], sauceMat(false), [[0.26, 0.20, 0.028], [1.04, 0.43, 0.044], [2.38, 0.29, 0.034], [5.4, 0.26, 0.036]]);
   yield;
