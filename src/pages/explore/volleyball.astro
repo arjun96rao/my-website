@@ -1,0 +1,117 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { site } from '../../site';
+---
+<Layout
+  title={`Volleyball | ${site.name}`}
+  description="A small 2D volleyball rally about timing, spacing, and winning together."
+  showBackNav={true}
+>
+  <article class="volley">
+    <h1>Volleyball</h1>
+    <p>I played competitive school and intraschool volleyball. You win rallies together.</p>
+    <p class="how">Move with the pointer, a drag, or A and D. Jump and spike with a click, Jump, or Space.</p>
+
+    <div class="stage" id="volley-stage">
+      <canvas
+        id="court"
+        tabindex="0"
+        role="img"
+        aria-label="Side view volleyball court. Move your player and jump to spike. Your teammate covers the space you leave."
+      ></canvas>
+      <button type="button" class="jump" data-jump aria-label="Jump and spike">Jump</button>
+    </div>
+    <p class="dots" data-dots aria-hidden="true"></p>
+  </article>
+</Layout>
+
+<script>
+  import { mountVolleyball } from '../../gizmos/volleyball';
+  const stage = document.getElementById('volley-stage');
+  if (stage) mountVolleyball(stage);
+</script>
+
+<style>
+  .volley {
+    max-width: 100%;
+  }
+  .volley h1 {
+    margin-bottom: 0.7rem;
+  }
+  .how {
+    color: var(--quiet);
+    font-size: 0.9375rem;
+  }
+  .stage {
+    position: relative;
+    margin: 1.4rem 0 0.7rem;
+    width: 100%;
+    max-width: 100%;
+    overflow: hidden;
+    background: var(--paper);
+    border-top: 1px solid var(--rule);
+    border-bottom: 1px solid var(--rule);
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: min(68vw, 26rem);
+    min-height: 16.5rem;
+    touch-action: none;
+    outline: none;
+    cursor: crosshair;
+  }
+  canvas:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 3px;
+  }
+  .jump {
+    display: none;
+    position: absolute;
+    right: 0.65rem;
+    bottom: 0.65rem;
+    width: 3.1rem;
+    height: 3.1rem;
+    border-radius: 50%;
+    border: 1px solid var(--rule);
+    background: #ffffff;
+    color: var(--quiet);
+    font: inherit;
+    font-size: 0.75rem;
+    letter-spacing: 0.01em;
+    cursor: pointer;
+    appearance: none;
+    -webkit-appearance: none;
+  }
+  .jump:hover,
+  .jump:focus-visible {
+    color: var(--ink);
+    border-color: var(--ink);
+  }
+  .jump:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 3px;
+  }
+  @media (pointer: coarse) {
+    .jump { display: grid; place-items: center; }
+    canvas { cursor: default; }
+  }
+  .dots {
+    display: flex;
+    gap: 0.35rem;
+    min-height: 0.45rem;
+    margin: 0;
+  }
+  .dots :global(.dot) {
+    width: 0.38rem;
+    height: 0.38rem;
+    border-radius: 50%;
+    background: var(--rule);
+  }
+  .dots :global(.dot.on) {
+    background: #c4784a;
+  }
+  @media (max-width: 26rem) {
+    canvas { height: 20.5rem; }
+  }
+</style>

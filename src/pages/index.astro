@@ -39,4 +39,42 @@ const icons = {
       <a href={`/stories/${story.slug}/`} aria-label={`Read more: ${story.title}`}>Read more →</a>
     </section>
   ))}
+
+  <section class="explore">
+    <h2>More of the experience</h2>
+    <a
+      class="explore-link"
+      href="/explore/volleyball/"
+      aria-label="Play a small volleyball rally"
+      title="Volleyball"
+    >
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="8.25" stroke="currentColor" stroke-width="1.4"></circle>
+        <path d="M12 3.8c1.7 2.6 1.7 13.8 0 16.4" stroke="currentColor" stroke-width="1.3"></path>
+        <path d="M4.4 9.1c4.6 1.7 10.6 1.7 15.2 0" stroke="currentColor" stroke-width="1.3"></path>
+        <path d="M4.4 14.9c4.6-1.7 10.6-1.7 15.2 0" stroke="currentColor" stroke-width="1.3"></path>
+      </svg>
+    </a>
+  </section>
 </Layout>
+
+<style>
+  .explore { margin-top: 4.5rem; }
+  .explore h2 { color: var(--quiet); font-size: 0.9375rem; font-weight: 400; }
+  .explore-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.375rem;
+    height: 2.375rem;
+    border: 1px solid var(--rule);
+    border-radius: 50%;
+    color: var(--quiet);
+    text-decoration: none;
+    transition: color 180ms ease, border-color 180ms ease;
+  }
+  .explore-link:hover, .explore-link:focus-visible {
+    color: var(--ink);
+    border-color: var(--ink);
+  }
+</style>
