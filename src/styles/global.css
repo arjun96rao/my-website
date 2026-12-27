@@ -20,6 +20,10 @@ body {
   width: min(100% - 2.5rem, 40rem);
   margin-inline: auto;
 }
+body.wide .bar,
+body.wide main {
+  width: min(100% - 1.5rem, 52rem);
+}
 .bar {
   display: flex;
   justify-content: space-between;
