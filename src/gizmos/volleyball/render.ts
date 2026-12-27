@@ -139,8 +139,8 @@ export class Scene {
   private follow() {
     const { sim, glide, edge } = this;
     this.wasPan = this.pan;
+    const keep = sim.human.x - 0.55 + this.w / this.scale / 2;
     if (sim.phase === 'live') {
-      const keep = sim.human.x - 0.55 + this.w / this.scale / 2;
       this.pan += (Math.max(-edge, Math.min(sim.ball.x * 0.45, keep, edge)) - this.pan) * (1 - Math.exp(-3.2 * DT));
       glide.to = '';
       return;
@@ -148,7 +148,7 @@ export class Scene {
     const to = sim.phase === 'dead' ? 'pair' : 'server';
     if (glide.to !== to) this.glide = { to, from: this.pan, t: 0 };
     this.glide.t += DT;
-    const x = to === 'pair' ? (sim.human.x + sim.mate.x) / 2 : sim.server.x;
+    const x = to === 'pair' ? (sim.human.x + sim.mate.x) / 2 : Math.min(sim.server.x, keep);
     this.pan = lerp(this.glide.from, clamp(x, -edge, edge), smooth(ramp(this.glide.t, 0, 0.4)));
   }
 
