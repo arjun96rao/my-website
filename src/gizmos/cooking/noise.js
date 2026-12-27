@@ -16,6 +16,11 @@ export function smoothstep(e0, e1, x) {
   return t * t * (3 - 2 * t);
 }
 
+export function easeInOut(t) {
+  const x = clamp(t, 0, 1);
+  return x * x * (3 - 2 * x);
+}
+
 export function valueNoise(x, y) {
   const x0 = Math.floor(x);
   const y0 = Math.floor(y);
@@ -50,4 +55,14 @@ export function mulberry32(seed) {
     r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
     return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+export function yieldMain() {
+  return new Promise((resolve) => {
+    if (typeof scheduler !== 'undefined' && typeof scheduler.yield === 'function') {
+      scheduler.yield().then(resolve);
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
 }
