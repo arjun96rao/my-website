@@ -74,9 +74,9 @@ export async function bakeRotiMaps(size = 256, seed = 10, radius = 1.18) {
       const flour = fbm(u * 34, v * 34, 2);
       const speck = fbm(u * 64, v * 64, 2);
       const flourPatch = fbm(u * 11.5, v * 11.5, 3);
-      let r = 208 + (n - 0.5) * 18 + (flour - 0.5) * 56 + (speck - 0.5) * 38 + (flourPatch - 0.5) * 42;
-      let g = 176 + (n - 0.5) * 14 + (flour - 0.5) * 44 + (speck - 0.5) * 26 + (flourPatch - 0.5) * 30;
-      let b = 126 + (n - 0.5) * 12 + (flour - 0.5) * 26 + (flourPatch - 0.5) * 20;
+      let r = 196 + (n - 0.5) * 22 + (flour - 0.5) * 64 + (speck - 0.5) * 42 + (flourPatch - 0.5) * 48;
+      let g = 158 + (n - 0.5) * 16 + (flour - 0.5) * 48 + (speck - 0.5) * 28 + (flourPatch - 0.5) * 34;
+      let b = 104 + (n - 0.5) * 12 + (flour - 0.5) * 28 + (flourPatch - 0.5) * 22;
       const edge = Math.hypot(u - 0.5, v - 0.5) * 2;
       if (edge > 0.86) {
         const e = clamp((edge - 0.86) / 0.14, 0, 1);
@@ -89,9 +89,10 @@ export async function bakeRotiMaps(size = 256, seed = 10, radius = 1.18) {
       for (let i = 0; i < blisters.length; i++) {
         const d = Math.hypot(wx - blisters[i].x, wz - blisters[i].z) / blisters[i].rad;
         if (d < 1.15) blisterH = Math.max(blisterH, clamp(1 - d / 1.15, 0, 1) ** 1.05);
-        if (d < 0.55 && blisters[i].char > 0.08) {
-          const k = 1 - d / 0.48;
-          charC = Math.max(charC, Math.pow(Math.max(0, k), 2.6) * (0.88 + blisters[i].char * 0.12));
+        if (d < 0.78 && blisters[i].char > 0.12) {
+          const k = 1 - d / 0.74;
+          const size = 0.62 + blisters[i].char * 0.55;
+          charC = Math.max(charC, Math.pow(Math.max(0, k), 1.45) * size);
         }
       }
       if (blisterH > 0) {
@@ -104,11 +105,11 @@ export async function bakeRotiMaps(size = 256, seed = 10, radius = 1.18) {
           b = lerp(b, 108, (0.28 - blisterH) * 0.2);
         }
       }
-      if (charC > 0.22) {
-        const t = clamp((charC - 0.22) / 0.12, 0, 1);
-        r = lerp(r, 16, Math.min(1, t * 4.2));
-        g = lerp(g, 7, Math.min(1, t * 4.2));
-        b = lerp(b, 3, Math.min(1, t * 4.2));
+      if (charC > 0.16) {
+        const t = clamp((charC - 0.16) / 0.18, 0, 1);
+        r = lerp(r, 22, Math.min(1, t * 3.4));
+        g = lerp(g, 10, Math.min(1, t * 3.4));
+        b = lerp(b, 4, Math.min(1, t * 3.4));
       }
       const i = (y * size + x) * 4;
       put(color, i, r, g, b);
@@ -144,18 +145,18 @@ export async function bakeMasalaMaps(size = 384) {
       const oil = fbm(u * 16, v * 16, 2);
       const ridge = Math.abs(fbm(u * 18.5 + warp * 1.8, v * 17.8 - warp, 4) - 0.5);
       const ridge2 = Math.abs(fbm(u * 26.4 - warp, v * 24.1 + warp * 0.8, 3) - 0.5);
-      let r = 242 + (swirl - 0.5) * 10;
+      let r = 234 + (swirl - 0.5) * 12;
       let g = 136 + (swirl - 0.5) * 8;
-      let b = 48 + (swirl - 0.5) * 5;
+      let b = 52 + (swirl - 0.5) * 5;
       const creamAmt = Math.max(
-        ridge < 0.007 ? 1 - ridge / 0.007 : 0,
-        ridge2 < 0.005 ? (1 - ridge2 / 0.005) * 0.35 : 0,
+        ridge < 0.012 ? 1 - ridge / 0.012 : 0,
+        ridge2 < 0.008 ? (1 - ridge2 / 0.008) * 0.42 : 0,
       );
-      if (creamAmt > 0.42) {
+      if (creamAmt > 0.5) {
         const c = Math.min(1, creamAmt);
-        r = lerp(r, 238, c * 0.92);
-        g = lerp(g, 210, c * 0.92);
-        b = lerp(b, 168, c * 0.92);
+        r = lerp(r, 242, c * 0.88);
+        g = lerp(g, 214, c * 0.88);
+        b = lerp(b, 172, c * 0.88);
       }
       let rv = 210 + swirl * 18;
       if (oil > 0.78) {
@@ -175,8 +176,8 @@ export async function bakeMasalaMaps(size = 384) {
   masalaCtx.lineJoin = 'round';
   for (let s = 0; s < 22; s++) {
     masalaCtx.beginPath();
-    masalaCtx.strokeStyle = s % 3 === 0 ? 'rgba(242, 220, 184, 0.42)' : 'rgba(236, 206, 162, 0.28)';
-    masalaCtx.lineWidth = 1.1 + (s % 4) * 0.25;
+    masalaCtx.strokeStyle = s % 3 === 0 ? 'rgba(242, 222, 186, 0.42)' : 'rgba(232, 206, 164, 0.26)';
+    masalaCtx.lineWidth = 0.55 + (s % 3) * 0.12;
     let x = hash2(s, 1.4) * size;
     let y = hash2(s, 3.7) * size;
     masalaCtx.moveTo(x, y);
@@ -216,9 +217,9 @@ export async function bakeTomatoMaps(size = 192) {
       const n = fbm(u * 5.2, v * 5.2, 3);
       const pulp = fbm(u * 14, v * 14, 2);
       const oil = fbm(u * 17 + 2, v * 17, 2);
-      let r = 188 + n * 8;
-      let g = 62 + n * 4;
-      let b = 26 + n * 3;
+      let r = 194 + n * 8;
+      let g = 74 + n * 5;
+      let b = 30 + n * 4;
       if (pulp > 0.58) {
         r = lerp(r, 118, 0.34);
         g = lerp(g, 28, 0.26);
@@ -235,9 +236,9 @@ export async function bakeTomatoMaps(size = 192) {
             g = lerp(g, 168, k * 0.16);
             b = lerp(b, 132, k * 0.14);
           } else {
-            r = lerp(r, 156, k * 0.62);
-            g = lerp(g, 48, k * 0.46);
-            b = lerp(b, 18, k * 0.38);
+            r = lerp(r, 176, k * 0.58);
+            g = lerp(g, 62, k * 0.42);
+            b = lerp(b, 24, k * 0.34);
           }
         }
       }
@@ -350,9 +351,9 @@ export function bakeBeanMaps(size = 64) {
       const v = y / size;
       const n = fbm(u * 7, v * 7, 2);
       const seam = Math.abs(v - 0.5);
-      let r = 86 + n * 10;
-      let g = 28 + n * 6;
-      let b = 16 + n * 4;
+      let r = 154 + n * 14;
+      let g = 68 + n * 8;
+      let b = 36 + n * 6;
       if (seam < 0.07) {
         r *= 0.72;
         g *= 0.7;
@@ -405,9 +406,9 @@ export function bakeWhiteMaps(size = 128) {
       const n = fbm(u * 8, v * 8, 3);
       const lace = fbm(u * 14, v * 14, 3);
       const edge = Math.hypot(u - 0.5, v - 0.5) * 2;
-      let r = 252 + n * 2;
-      let g = 250 + n * 2;
-      let b = 244 + n * 3;
+      let r = 255;
+      let g = 252 + n * 2;
+      let b = 246 + n * 2;
       if (lace > 0.62) {
         r = lerp(r, 252, 0.22);
         g = lerp(g, 248, 0.18);

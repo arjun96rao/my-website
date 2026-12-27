@@ -23,6 +23,7 @@ import {
   shellHalfGeometry,
   chiliGeometry,
   tomatoChunkGeometry,
+  onionDiceGeometry,
   bubbleGeometry,
   rippleGeometry,
   oilDropGeometry,
@@ -84,18 +85,18 @@ export async function buildShakshuka(maps) {
   sauce.add(sauceMesh);
 
   const chunkMat = new MeshStandardMaterial({
-    color: 0xb43a22,
-    roughness: 0.46,
+    color: 0xc44828,
+    roughness: 0.42,
   });
   const chunkGeo = tomatoChunkGeometry();
   geometries.push(chunkGeo);
-  const chunks = new InstancedMesh(chunkGeo, chunkMat, 48);
-  for (let i = 0; i < 48; i++) {
+  const chunks = new InstancedMesh(chunkGeo, chunkMat, 36);
+  for (let i = 0; i < 36; i++) {
     const a = rand() * Math.PI * 2;
     const r = 0.12 + rand() * 1.18;
-    dummy.position.set(Math.cos(a) * r, 0.432, Math.sin(a) * r);
+    dummy.position.set(Math.cos(a) * r, 0.43, Math.sin(a) * r);
     dummy.rotation.set(rand() * 0.5, rand() * 6, rand() * 0.4);
-    dummy.scale.set(1.05 + rand() * 0.38, 0.82 + rand() * 0.2, 0.98 + rand() * 0.32);
+    dummy.scale.set(0.78 + rand() * 0.28, 0.42 + rand() * 0.12, 0.74 + rand() * 0.24);
     dummy.updateMatrix();
     chunks.setMatrixAt(i, dummy.matrix);
   }
@@ -103,19 +104,21 @@ export async function buildShakshuka(maps) {
   sauce.add(chunks);
 
   const onionMat = new MeshStandardMaterial({
-    color: 0xf8f0dc,
-    roughness: 0.32,
+    color: 0xf4ead4,
+    roughness: 0.28,
     metalness: 0,
     transparent: true,
-    opacity: 0.62,
+    opacity: 0.7,
   });
-  const onions = new InstancedMesh(chunkGeo, onionMat, 22);
-  for (let i = 0; i < 22; i++) {
+  const onionGeo = onionDiceGeometry();
+  geometries.push(onionGeo);
+  const onions = new InstancedMesh(onionGeo, onionMat, 36);
+  for (let i = 0; i < 36; i++) {
     const a = rand() * Math.PI * 2;
     const r = 0.16 + rand() * 1.12;
-    dummy.position.set(Math.cos(a) * r, 0.436, Math.sin(a) * r);
+    dummy.position.set(Math.cos(a) * r, 0.442, Math.sin(a) * r);
     dummy.rotation.set(rand() * 0.4, rand() * 6, rand() * 0.3);
-    dummy.scale.set(0.28 + rand() * 0.08, 0.16 + rand() * 0.05, 0.26 + rand() * 0.07);
+    dummy.scale.set(0.062 + rand() * 0.018, 0.034 + rand() * 0.01, 0.058 + rand() * 0.016);
     dummy.updateMatrix();
     onions.setMatrixAt(i, dummy.matrix);
   }
@@ -155,23 +158,23 @@ export async function buildShakshuka(maps) {
     for (let p = 0; p < placed.length; p++) {
       const dx = x - placed[p][0];
       const dz = z - placed[p][1];
-      if (dx * dx + dz * dz < 0.016) {
+      if (dx * dx + dz * dz < 0.028) {
         ok = false;
         break;
       }
     }
     if (!ok) continue;
     placed.push([x, z]);
-    dummy.position.set(x, 0.404 + rand() * 0.005, z);
-    dummy.rotation.set((rand() - 0.5) * 0.5, rand() * 6, (rand() - 0.5) * 0.4);
-    dummy.scale.setScalar(0.108 + rand() * 0.016);
+    dummy.position.set(x, 0.366 + rand() * 0.005, z);
+    dummy.rotation.set((rand() - 0.5) * 0.42, rand() * 6, (rand() - 0.5) * 0.34);
+    dummy.scale.setScalar(0.158 + rand() * 0.016);
     dummy.updateMatrix();
     beans.setMatrixAt(placed.length - 1, dummy.matrix);
   }
   while (placed.length < beanCount) {
-    dummy.position.set((rand() - 0.5) * 1.4, 0.404, (rand() - 0.5) * 1.4);
+    dummy.position.set((rand() - 0.5) * 1.4, 0.366, (rand() - 0.5) * 1.4);
     dummy.rotation.set(0, rand() * 6, 0);
-    dummy.scale.setScalar(0.11);
+    dummy.scale.setScalar(0.16);
     dummy.updateMatrix();
     beans.setMatrixAt(placed.length, dummy.matrix);
     placed.push([0, 0]);
@@ -228,8 +231,8 @@ export async function buildShakshuka(maps) {
   const eggs = new Group();
   const whiteMat = new MeshPhysicalMaterial({
     map: maps.white.map,
-    color: 0xfff8ee,
-    roughness: 0.58,
+    color: 0xfffdf8,
+    roughness: 0.42,
     metalness: 0,
     transparent: false,
     opacity: 1,
@@ -265,7 +268,7 @@ export async function buildShakshuka(maps) {
     { x: 0.02, z: 0.5, seed: 8.4, preset: false },
   ];
   const whiteGeos = eggSlots.map((slot) => {
-    const geo = eggWhiteGeometry(slot.seed, 0.5);
+    const geo = eggWhiteGeometry(slot.seed, 0.56);
     geometries.push(geo);
     return geo;
   });
@@ -280,8 +283,8 @@ export async function buildShakshuka(maps) {
     const g = new Group();
     const white = new Mesh(whiteGeos[i], whiteMat.clone());
     const yolk = new Mesh(yolkGeo, yolkMat);
-    yolk.position.y = 0.028;
-    yolk.scale.set(1.34, 0.58, 1.34);
+    yolk.position.y = 0.032;
+    yolk.scale.set(1.38, 0.94, 1.38);
     const blob = new Mesh(blobGeo, blobMat);
     blob.visible = false;
     const whole = new Mesh(wholeGeo, shellMat);
@@ -289,7 +292,7 @@ export async function buildShakshuka(maps) {
     const shellL = new Mesh(shellLGeo, shellMat);
     const shellR = new Mesh(shellRGeo, shellMat);
     g.add(white, yolk, blob, whole, shellL, shellR);
-    g.position.set(slot.x, 0.438, slot.z);
+    g.position.set(slot.x, 0.446, slot.z);
     eggs.add(g);
     return { g, white, yolk, blob, whole, shellL, shellR, slot };
   });
@@ -381,7 +384,7 @@ export async function buildShakshuka(maps) {
 
   function placeEgg(e, plated) {
     e.g.visible = plated;
-    e.g.position.set(e.slot.x, 0.438, e.slot.z);
+    e.g.position.set(e.slot.x, 0.446, e.slot.z);
     e.white.visible = true;
     e.white.scale.set(1, 1, 1);
     e.white.position.set(0, 0, 0);
@@ -389,8 +392,8 @@ export async function buildShakshuka(maps) {
     e.white.material.transparent = false;
     e.white.material.roughness = 0.36;
     e.yolk.visible = true;
-    e.yolk.scale.set(1.34, 0.58, 1.34);
-    e.yolk.position.set(0, 0.028, 0);
+    e.yolk.scale.set(1.38, 0.94, 1.38);
+    e.yolk.position.set(0, 0.032, 0);
     e.blob.visible = false;
     e.whole.visible = false;
     e.shellL.visible = false;
@@ -430,7 +433,7 @@ export async function buildShakshuka(maps) {
         return;
       }
       e.g.visible = true;
-      e.g.position.set(e.slot.x, 0.438, e.slot.z);
+      e.g.position.set(e.slot.x, 0.446, e.slot.z);
       const hoverY = 1.28;
       const tap = t < HOVER ? Math.sin((t / HOVER) * Math.PI * 2) * 0.03 : 0;
 
@@ -489,8 +492,8 @@ export async function buildShakshuka(maps) {
         e.white.visible = true;
         e.white.position.y = 0;
         e.yolk.visible = spread > 0.38;
-        e.yolk.position.y = 0.028 + squash * 0.003;
-        e.yolk.scale.set(1.34 + squash * 0.03, 0.58 - squash * 0.04, 1.34 + squash * 0.03);
+        e.yolk.position.y = 0.032 + squash * 0.003;
+        e.yolk.scale.set(1.38 + squash * 0.03, 0.94 - squash * 0.04, 1.38 + squash * 0.03);
         const ws = 0.42 + spread * 0.58;
         e.white.scale.set(ws, 0.7 + spread * 0.3, ws);
         e.white.material.transparent = false;

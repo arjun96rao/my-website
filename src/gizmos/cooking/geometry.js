@@ -76,8 +76,8 @@ export function rotiBlisters(seed, radius) {
     blisters.push({
       x: Math.cos(a) * r * radius,
       z: Math.sin(a) * r * radius,
-      rad: (0.022 + mixed * 0.058) * radius,
-      h: 0.01 + mixed * 0.016,
+      rad: (0.018 + mixed * 0.07) * radius,
+      h: 0.02 + mixed * 0.028,
       char: hash2(seed + i, 1.7),
     });
   }
@@ -97,7 +97,7 @@ export function rotiGeometry(seed, radius = 1.18, thickness = 0.0042, segs = 96)
     const z = Math.sin(ang) * rad;
     const sag = (1 - rt * rt) * 0.004;
     const curl = smoothstep(0.74, 1, rt);
-    const curlAmt = curl * (0.02 + 0.014 * Math.sin(ang * 2.6 + seed) + 0.01 * Math.sin(ang * 5.1 - seed));
+    const curlAmt = curl * (0.028 + 0.018 * Math.sin(ang * 2.6 + seed) + 0.012 * Math.sin(ang * 5.1 - seed));
     let y = top ? thickness - sag + curlAmt : 0.0008 - sag * 0.25 + curlAmt * 0.28;
     if (top) {
       let bump = 0;
@@ -209,7 +209,7 @@ export function sauceGeometry(seed, radius = 1.22, thickness = 0.009, segs = 96)
       0.0024 * Math.sin(ang * 5 + seed) * Math.cos(rt * 8 + seed) +
       0.0014 * Math.sin(ang * 9 - rt * 6);
     const lipRound = edge * edge * (0.003 + drip * 0.006);
-    const hang = drip * Math.pow(smoothstep(0.52, 1, rt), 1.05) * 0.096;
+    const hang = drip * Math.pow(smoothstep(0.52, 1, rt), 1.05) * 0.058;
     const y = top ? 0.0018 + dome + lump - lipRound - hang : 0.0006;
     return [x, Math.max(top ? -0.018 : 0.0006, y), z];
   }
@@ -403,18 +403,18 @@ export function kidneyGeometry() {
     let x = pos.getX(i);
     let y = pos.getY(i);
     let z = pos.getZ(i);
-    x *= 1.28;
-    y *= 0.62;
-    z *= 0.78;
-    const t = clamp((x + 1.28) / 2.56, 0, 1);
+    x *= 1.06;
+    y *= 0.92;
+    z *= 0.9;
+    const t = clamp((x + 1.06) / 2.12, 0, 1);
     const bend = Math.sin(t * Math.PI);
-    z -= bend * 0.46;
-    const along = Math.exp(-x * x * 1.05);
-    const inner = Math.max(0, 0.22 - z);
+    z -= bend * 0.22;
+    const along = Math.exp(-x * x * 1.15);
+    const inner = Math.max(0, 0.28 - z);
     const hilum = inner * along;
-    z += hilum * 0.5;
-    y *= 1 - hilum * 0.34;
-    const plump = 1 + 0.08 * Math.sin(t * Math.PI);
+    z += hilum * 0.46;
+    y *= 1 - hilum * 0.28;
+    const plump = 1 + 0.12 * Math.sin(t * Math.PI);
     pos.setXYZ(i, x * plump, y, z);
   }
   geo.computeVertexNormals();
@@ -426,9 +426,9 @@ export function shredGeometry() {
   const positions = [];
   const uvs = [];
   const indices = [];
-  const halfW = 0.022;
-  const halfT = 0.0022;
-  const length = 0.086;
+  const halfW = 0.016;
+  const halfT = 0.0024;
+  const length = 0.07;
 
   function point(u, side, top) {
     const x = (u - 0.5) * length;
@@ -571,18 +571,18 @@ export function eggWhiteGeometry(seed, radius = 0.46) {
     const rad = radius * Math.pow(rt, 0.88) * lace;
     const x = Math.cos(ang) * rad;
     const z = Math.sin(ang) * rad * (0.9 + 0.06 * Math.sin(seed * 0.7));
-    const well = Math.exp(-rt * rt * 4.6) * 0.086;
-    const dome = Math.pow(Math.max(0, 1 - rt * rt), 0.55) * 0.118;
-    const thin = smoothstep(0.3, 1, rt);
-    const y = 0.026 + dome * (1 - thin * 0.96) - well;
-    return [x, Math.max(0.004, y), z];
+    const well = Math.exp(-rt * rt * 5.4) * 0.036;
+    const dome = Math.pow(Math.max(0, 1 - rt * rt), 0.58) * 0.118;
+    const thin = smoothstep(0.28, 1, rt);
+    const y = 0.022 + dome * (1 - thin * 0.94) - well;
+    return [x, Math.max(0.003, y), z];
   }
 
   function bottom(rt, ang) {
     const p = sample(rt, ang);
-    const edge = smoothstep(0.78, 1, rt);
-    const thick = (0.022 + (1 - smoothstep(0.42, 1, rt)) * 0.05) * (1 - edge);
-    return [p[0], Math.max(0.001, p[1] - Math.max(0.0012, thick)), p[2]];
+    const edge = smoothstep(0.72, 1, rt);
+    const thick = (0.022 + (1 - smoothstep(0.34, 1, rt)) * 0.05) * (1 - edge);
+    return [p[0], p[1] - thick, p[2]];
   }
 
   const top0 = sample(0, 0);
@@ -626,23 +626,12 @@ export function eggWhiteGeometry(seed, radius = 0.46) {
       indices.push(topCount + a, topCount + b, topCount + a1, topCount + a1, topCount + b, topCount + b1);
     }
   }
-  const rimTop = 1 + (rings - 1) * segs;
-  const rimBot = topCount + 1 + (rings - 1) * segs;
-  for (let s = 0; s < segs; s++) {
-    const n = (s + 1) % segs;
-    indices.push(rimTop + s, rimBot + s, rimTop + n, rimTop + n, rimBot + s, rimBot + n);
-  }
   const geo = finish(positions, uvs, indices);
   const nrm = geo.attributes.normal;
-  const pos = geo.attributes.position;
-  for (let s = 0; s < segs; s++) {
-    const top = rimTop + s;
-    const bot = rimBot + s;
-    const ox = pos.getX(top);
-    const oz = pos.getZ(top);
-    const olen = Math.hypot(ox, oz) || 1;
-    nrm.setXYZ(top, ox / olen * 0.22, 0.96, oz / olen * 0.22);
-    nrm.setXYZ(bot, ox / olen * 0.18, 0.97, oz / olen * 0.18);
+  for (let i = 0; i < topCount; i++) {
+    nrm.setXYZ(i, nrm.getX(i) * 0.22, Math.max(0.78, nrm.getY(i)), nrm.getZ(i) * 0.22);
+    const len = Math.hypot(nrm.getX(i), nrm.getY(i), nrm.getZ(i)) || 1;
+    nrm.setXYZ(i, nrm.getX(i) / len, nrm.getY(i) / len, nrm.getZ(i) / len);
   }
   nrm.needsUpdate = true;
   return geo;
@@ -655,9 +644,9 @@ export function yolkGeometry() {
     let x = pos.getX(i);
     let y = pos.getY(i);
     let z = pos.getZ(i);
-    x *= 1.42;
-    z *= 1.36;
-    y = y < 0 ? y * 0.08 : y * 0.48;
+    x *= 1.52;
+    z *= 1.46;
+    y = y < 0 ? y * 0.08 : y * 0.52;
     pos.setXYZ(i, x, y, z);
   }
   geo.computeVertexNormals();
@@ -723,11 +712,11 @@ export function shellHalfGeometry(top = 1, seed = 1) {
   const t0 = top > 0 ? 0.5 : 0.0;
   const t1 = top > 0 ? 1.0 : 0.5;
   const rad = 0.168;
-  const height = 0.31;
+  const height = 0.34;
 
   function point(rt, ang, inset) {
     const t = t0 + (t1 - t0) * rt;
-    const jag = (top > 0 ? rt < 0.34 : rt > 0.66) ? crackJag(ang, seed + (top > 0 ? 0.4 : 1.1)) * 1.85 : 0;
+    const jag = (top > 0 ? rt < 0.42 : rt > 0.58) ? crackJag(ang, seed + (top > 0 ? 0.4 : 1.1)) * 2.15 : 0;
     const cut = top > 0 ? rt < 0.28 : rt > 0.72;
     const y = (t - 0.5) * height + (cut ? jag * (top > 0 ? -1 : 1) : 0);
     const r = eggRadiusAt(t) * rad * (inset ? 0.88 : 1);
@@ -801,6 +790,66 @@ export function chiliGeometry() {
   return new CylinderGeometry(0.009, 0.016, 0.11, 6);
 }
 
+export function onionDiceGeometry() {
+  const geo = new SphereGeometry(1, 6, 4);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    let z = pos.getZ(i);
+    x = Math.sign(x) * Math.pow(Math.abs(x), 0.55);
+    y = Math.sign(y) * Math.pow(Math.abs(y), 0.7);
+    z = Math.sign(z) * Math.pow(Math.abs(z), 0.55);
+    pos.setXYZ(i, x * 1.05, y * 0.62, z * 0.96);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+export function paneerMeltGeometry(seed, radius = 1.04, segs = 72) {
+  const rings = 14;
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+
+  function sample(rt, ang) {
+    const wobble =
+      1 +
+      0.04 * Math.sin(ang * 3.1 + seed) +
+      0.028 * Math.sin(ang * 5.4 - seed * 0.7) +
+      0.018 * Math.cos(ang * 8.2 + seed);
+    const rad = radius * Math.pow(rt, 0.96) * wobble;
+    const x = Math.cos(ang) * rad;
+    const z = Math.sin(ang) * rad;
+    const y = 0.01 + (1 - rt * rt) * 0.006 + 0.002 * Math.sin(ang * 6 + seed);
+    return [x, y, z];
+  }
+
+  positions.push(0, 0.016, 0);
+  uvs.push(0.5, 0.5);
+  for (let r = 1; r <= rings; r++) {
+    const rt = r / rings;
+    for (let s = 0; s < segs; s++) {
+      const ang = (s / segs) * Math.PI * 2;
+      const p = sample(rt, ang);
+      positions.push(p[0], p[1], p[2]);
+      uvs.push(0.5 + p[0] / (radius * 2.2), 0.5 + p[2] / (radius * 2.2));
+    }
+  }
+  for (let s = 0; s < segs; s++) {
+    indices.push(0, 1 + ((s + 1) % segs), 1 + s);
+  }
+  for (let r = 0; r < rings - 1; r++) {
+    for (let s = 0; s < segs; s++) {
+      const a = 1 + r * segs + s;
+      const b = 1 + (r + 1) * segs + s;
+      const n = (s + 1) % segs;
+      indices.push(a, 1 + r * segs + n, b, b, 1 + r * segs + n, 1 + (r + 1) * segs + n);
+    }
+  }
+  return finish(positions, uvs, indices);
+}
+
 export function tomatoChunkGeometry() {
   const geo = new SphereGeometry(0.09, 8, 6);
   const pos = geo.attributes.position;
@@ -808,8 +857,8 @@ export function tomatoChunkGeometry() {
     const x = pos.getX(i);
     const y = pos.getY(i);
     const z = pos.getZ(i);
-    const n = 0.76 + hash2(x * 8, z * 6) * 0.42;
-    pos.setXYZ(i, x * n * 1.18, y * n * 0.72, z * n * 1.08);
+    const n = 0.7 + hash2(x * 8, z * 6) * 0.5;
+    pos.setXYZ(i, x * n * 1.22, y * n * 0.58, z * n * 1.12);
   }
   geo.computeVertexNormals();
   return geo;

@@ -27,16 +27,16 @@ import {
 
 const dummy = new Object3D();
 
-const cream = new Color(0xf4e6c8);
-const gold = new Color(0xd4922a);
+const cream = new Color(0xf6ead0);
+const gold = new Color(0xd48918);
 const toasted = new Color(0x4a2208);
 const tint = new Color();
 
 function toastColor(heat) {
   const h = Math.max(0, Math.min(1, heat));
   if (h < 0.4) tint.copy(cream).lerp(gold, 0.04 + h * 0.12);
-  else if (h < 0.85) tint.copy(cream).lerp(gold, 0.78 + (h - 0.4) * 0.4);
-  else tint.copy(gold).lerp(toasted, 0.72 + (h - 0.85) * 1.8);
+  else if (h < 0.85) tint.copy(cream).lerp(gold, 0.92 + (h - 0.4) * 0.16);
+  else tint.copy(gold).lerp(toasted, 0.78 + (h - 0.85) * 1.4);
   return tint;
 }
 
@@ -110,7 +110,7 @@ export async function buildLasagna(maps) {
       map: rotiMaps.map,
       roughnessMap: rotiMaps.roughnessMap,
       bumpMap: rotiMaps.bumpMap,
-      bumpScale: 26.5,
+      bumpScale: 34,
       color: 0xffffff,
       roughness: 0.84,
       metalness: 0.0,
@@ -134,7 +134,7 @@ export async function buildLasagna(maps) {
 
   function addSauce(i, y, radius) {
     const g = new Group();
-    const geo = sauceGeometry(20 + i * 4.2, radius, 0.009, 96);
+    const geo = sauceGeometry(20 + i * 4.2, radius, 0.007, 96);
     geometries.push(geo);
     const mesh = new Mesh(geo, masalaMat);
     mesh.castShadow = false;
@@ -165,7 +165,7 @@ export async function buildLasagna(maps) {
     for (let k = 0; k < cubeCount; k++) {
       const a = rand() * Math.PI * 2;
       const r = 0.28 + rand() * 0.72;
-      dummy.position.set(Math.cos(a) * r, 0.016, Math.sin(a) * r);
+      dummy.position.set(Math.cos(a) * r, 0.008, Math.sin(a) * r);
       dummy.rotation.set(rand() * 0.28, rand() * 6, rand() * 0.22);
       dummy.scale.set(0.078 + rand() * 0.018, 0.052 + rand() * 0.012, 0.07 + rand() * 0.016);
       dummy.updateMatrix();
@@ -196,7 +196,7 @@ export async function buildLasagna(maps) {
   geometries.push(coatGeo);
   const coatMat = new MeshStandardMaterial({
     map: maps.masala.map,
-    color: 0xd46a28,
+    color: 0xc45a22,
     roughness: 0.62,
     metalness: 0,
   });
@@ -204,7 +204,7 @@ export async function buildLasagna(maps) {
   coat.position.y = 0.002;
   paneer.add(coat);
 
-  const shredCount = 420;
+  const shredCount = 820;
   const shredGeo = shredGeometry();
   geometries.push(shredGeo);
   const shredHeatArr = new Float32Array(shredCount);
@@ -221,19 +221,19 @@ export async function buildLasagna(maps) {
     shredHeatArr[i] = patch < 0.4 ? 0.08 + rand() * 0.12 : patch < 0.85 ? 0.74 + rand() * 0.1 : 0.99 + rand() * 0.01;
     shredMeta.push({
       x: px,
-      y: 0.016 + rand() * 0.01,
+      y: 0.02 + rand() * 0.006,
       z: pz,
-      rx: (rand() - 0.5) * 0.12,
+      rx: (rand() - 0.5) * 0.08,
       ry: rand() * Math.PI * 2,
-      rz: (rand() - 0.5) * 0.16,
-      sx: 1.05 + rand() * 0.42,
-      sy: 0.78 + rand() * 0.12,
-      sz: 1.28 + rand() * 0.36,
+      rz: (rand() - 0.5) * 0.1,
+      sx: 1.16 + rand() * 0.28,
+      sy: 1.08 + rand() * 0.12,
+      sz: 1.1 + rand() * 0.22,
     });
   }
   paneer.add(shreds);
 
-  const crumbCount = 140;
+  const crumbCount = 240;
   const crumbGeo = crumbGeometry();
   geometries.push(crumbGeo);
   const crumbHeat = new Float32Array(crumbCount);
@@ -248,9 +248,9 @@ export async function buildLasagna(maps) {
     crumbHeat[i] = patch < 0.4 ? 0.1 + rand() * 0.1 : patch < 0.85 ? 0.76 + rand() * 0.08 : 0.99 + rand() * 0.01;
     crumbMeta.push({
       x: px,
-      y: 0.018 + rand() * 0.008,
+      y: 0.02 + rand() * 0.006,
       z: pz,
-      s: 0.024 + rand() * 0.018,
+      s: 0.02 + rand() * 0.016,
       ry: rand() * 6,
     });
   }
@@ -268,7 +268,7 @@ export async function buildLasagna(maps) {
     const r = 0.1 + rand() * 0.7;
     dummy.position.set(Math.cos(a) * r, 0.046, Math.sin(a) * r);
     dummy.rotation.set((rand() - 0.5) * 0.35, rand() * 6, (rand() - 0.5) * 0.25);
-    dummy.scale.setScalar(1.7 + rand() * 0.55);
+    dummy.scale.setScalar(1.35 + rand() * 0.4);
     dummy.updateMatrix();
     leaves.setMatrixAt(i, dummy.matrix);
   }
@@ -280,7 +280,7 @@ export async function buildLasagna(maps) {
     const r = rand() * 0.62;
     dummy.position.set(Math.cos(a) * r, 0.048, Math.sin(a) * r);
     dummy.rotation.set(rand() * 0.35, rand() * 6, rand() * 0.35);
-    dummy.scale.setScalar(1.55 + rand() * 0.5);
+    dummy.scale.setScalar(1.22 + rand() * 0.35);
     dummy.updateMatrix();
     petals.setMatrixAt(i, dummy.matrix);
   }
@@ -337,11 +337,11 @@ export async function buildLasagna(maps) {
 
   function writeBroilColors(t) {
     for (let i = 0; i < shredCount; i++) {
-      shreds.setColorAt(i, toastColor(shredHeatArr[i] * t));
+      shreds.setColorAt(i, toastColor(Math.min(1, shredHeatArr[i] * (0.78 + t * 0.28))));
     }
     shreds.instanceColor.needsUpdate = true;
     for (let i = 0; i < crumbCount; i++) {
-      crumbs.setColorAt(i, toastColor(crumbHeat[i] * t));
+      crumbs.setColorAt(i, toastColor(Math.min(1, crumbHeat[i] * (0.78 + t * 0.28))));
     }
     crumbs.instanceColor.needsUpdate = true;
   }

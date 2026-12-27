@@ -151,9 +151,9 @@ export async function mountCooking(root) {
     pmrem.dispose();
   }
 
-  scene.add(new AmbientLight(0xfff1e4, 0.045));
-  scene.add(new HemisphereLight(0xffe8d0, 0x564e46, 0.24));
-  const key = new DirectionalLight(0xffd7a4, 1.18);
+  scene.add(new AmbientLight(0xfff1e4, 0.042));
+  scene.add(new HemisphereLight(0xffe8d0, 0x3f3832, 0.26));
+  const key = new DirectionalLight(0xffd7a4, 1.24);
   key.position.set(-3.4, 2.5, 2.5);
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);
