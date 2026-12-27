@@ -11,7 +11,7 @@ import { site } from '../../site';
     <h1>You win rallies together.</h1>
     <p>I played competitive school and intraschool volleyball. Nobody touches the ball twice in a row, so every good point is shared.</p>
     <p id="how" class="how">
-      <span class="fine">You are in red. Move with the mouse or arrow keys, and click or press space to jump and spike.</span>
+      <span class="fine">You are in red. Move with the mouse or arrow keys. Click or press space to jump and spike.</span>
       <span class="coarse">You are in red. Drag to move, tap to jump and spike.</span>
     </p>
   </section>
@@ -46,14 +46,14 @@ import { site } from '../../site';
   /* Wider than the reading column, but short enough to see whole. */
   .stage {
     position: relative;
-    width: min(100vw - 2.5rem, 58rem, max(36rem, (100svh - 17rem) * 1.9));
-    margin: 0.75rem 0 0 50%;
+    width: min(100vw - 2.5rem, 58rem, max(36rem, (100svh - 17rem) * 2.08));
+    margin: 0.5rem 0 -3rem 50%;
     transform: translateX(-50%);
   }
   canvas {
     display: block;
     width: 100%;
-    aspect-ratio: 10.3 / 5.42;
+    aspect-ratio: 10.3 / 4.93;
     touch-action: none;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
@@ -68,8 +68,8 @@ import { site } from '../../site';
     .fine { display: none; }
     .coarse { display: inline; }
     /* Edge to edge, with room under the court for two thumbs. */
-    .stage { --w: min(100vw, (100svh - 14rem) * 1.5); width: var(--w); }
-    canvas { --thumbs: 120px; aspect-ratio: auto; height: calc(var(--w) * 0.646 + 120px); }
+    .stage { --w: min(100vw, (100svh - 14rem) * 1.7); --thumbs: 120px; width: var(--w); }
+    canvas { aspect-ratio: auto; height: calc(var(--w) * 0.587 + var(--thumbs)); }
     .jump {
       display: grid;
       place-items: center;
@@ -92,10 +92,14 @@ import { site } from '../../site';
     .jump:active { color: var(--ink); border-color: var(--ink); transform: scale(0.94); }
     .jump:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
   }
+  @media (hover: none) and (pointer: coarse) and (max-height: 620px) {
+    .stage { --thumbs: 88px; }
+    .jump { bottom: 0.25rem; }
+  }
   /* On its side, the thumbs go beside the court instead. */
   @media (hover: none) and (pointer: coarse) and (orientation: landscape) {
-    .stage { --w: min(100vw - 14rem, (100svh - 2.5rem) * 1.9); }
-    canvas { --thumbs: 0px; height: calc(var(--w) * 0.527); }
+    .stage { --w: min(100vw - 14rem, (100svh - 2.5rem) * 2.08); --thumbs: 0px; }
+    canvas { height: calc(var(--w) * 0.479); }
     .jump { right: -6rem; }
   }
 </style>

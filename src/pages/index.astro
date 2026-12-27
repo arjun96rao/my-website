@@ -69,6 +69,7 @@ const icons = {
     transition: color 0.2s, border-color 0.2s;
   }
   .more a:hover, .more a:focus-visible { color: var(--ink); border-color: var(--ink); }
+  .more a:focus-visible { border-color: transparent; outline-offset: 2px; }
   .more svg { transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1); }
   .more a:hover svg, .more a:focus-visible svg { transform: rotate(60deg); }
   @media (prefers-reduced-motion: reduce) { .more svg { transition: none; } }

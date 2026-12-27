@@ -37,16 +37,13 @@ export function mount(stage: HTMLElement, canvas: HTMLCanvasElement, jump: HTMLB
       dt -= held;
     }
     owed += dt;
-    while (owed >= DT) {
+    // A clean hit freezes on the contact itself, then carries on.
+    while (owed >= DT && hold <= 0) {
       sim.step();
       owed -= DT;
-      const rest = scene.step(sim.events.splice(0));
-      if (rest) {
-        // Freeze on the hit itself, then carry on.
-        hold = rest;
-        owed = 0;
-      }
+      hold = scene.step(sim.events.splice(0));
     }
+    sim.look();
     scene.draw(hold > 0 ? 1 : owed / DT);
   };
   const wake = () => {
@@ -66,7 +63,7 @@ export function mount(stage: HTMLElement, canvas: HTMLCanvasElement, jump: HTMLB
   const fit = () => {
     const { width, height } = canvas.getBoundingClientRect();
     if (!width || !height) return;
-    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    const dpr = Math.min(2.5, window.devicePixelRatio || 1);
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
     // On touch screens the stage is taller than the court, to leave room for thumbs.

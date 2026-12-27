@@ -15,6 +15,8 @@ export interface Figure {
   knee: Side2<Point>; ankle: Side2<Point>; toe: Side2<Point>;
   shoulder: Side2<Point>; elbow: Side2<Point>; hand: Side2<Point>;
   tail: Point[];
+  /** Every point above, to blend in one go. */
+  all: Point[];
   /** Which way the head is turned, from -1 to 1. */
   gaze: number;
   tilt: number;
@@ -58,6 +60,18 @@ interface Pose {
 }
 
 const pt = (x: number, y: number): Point => ({ x, y });
+const set = (p: Point, x: number, y: number) => { p.x = x; p.y = y; return p; };
+
+/** A blank figure. Each is made once and written over from then on. */
+export const figure = (): Figure => {
+  const all: Point[] = [];
+  const p = () => all[all.push(pt(0, 0)) - 1];
+  const two = () => ({ near: p(), far: p() });
+  return {
+    hip: p(), waist: p(), neck: p(), head: p(), knee: two(), ankle: two(), toe: two(),
+    shoulder: two(), elbow: two(), hand: two(), tail: [p(), p(), p(), p()], all, gaze: 1, tilt: 0,
+  };
+};
 
 const base = (): Pose => ({
   hip: 0.8, lean: 0.46, curl: 0.12, tilt: -0.05, shift: -0.13,
@@ -66,8 +80,8 @@ const base = (): Pose => ({
 });
 
 export class Rig {
-  now: Figure;
-  was: Figure;
+  now = figure();
+  was = figure();
   private s: Record<'hip' | 'lean' | 'curl' | 'tilt' | 'shift' | 'nx' | 'ny' | 'fx' | 'fy' | 'bn' | 'bf' | 'stance' | 'face' | 'gaze' | 'sag', Spring>;
   private feet: Side2<Foot>;
   private turn: number;
@@ -89,13 +103,13 @@ export class Rig {
     this.clock = p.id * 1.7;
     const top = p.y + 1.7;
     this.tail = [0, 1, 2, 3].map((i) => ({ x: p.x - 0.07 * i * p.dir, y: top - 0.04 * i, px: p.x, py: top }));
-    this.now = this.was = this.solve();
+    this.solve();
   }
 
   step(sim: Sim) {
     const { p, s } = this;
     this.clock += DT;
-    this.was = this.now;
+    [this.was, this.now] = [this.now, this.was];
     this.lookAround(sim);
     const pose = this.pose(sim);
     const k = pose.body;
@@ -114,7 +128,7 @@ export class Rig {
     s.stance.to(pose.stance, 10);
     if (p.move === 'air' || p.move === 'dive' || (p.move === 'down' && p.t < 0.16)) this.trailFeet(pose);
     else this.plantFeet();
-    this.now = this.solve();
+    this.solve();
   }
 
   // ---- Where to face ---------------------------------------------------------
@@ -154,7 +168,7 @@ export class Rig {
     const b = sim.ball;
     const f = this.turn;
     const next = p.next;
-    const shoulder = this.now?.shoulder.near ?? pt(p.x, 1.4);
+    const shoulder = this.was.shoulder.near;
     /** A world position as a hand target. */
     const reach = (x: number, y: number) => pt((x - shoulder.x) * f, y - shoulder.y);
     const both = (x: number, y: number, gap = 0.04) => {
@@ -249,7 +263,7 @@ export class Rig {
     }
     if (p.mood === 'serving' && sim.phase !== 'live') return this.serve(sim, q, reach);
 
-    if (p.mood === 'relaxed') {
+    if (p.mood === 'relaxed' && !next) {
       q.hip = 0.93 + sway * 0.6; q.shift = 0; q.lean = 0.01; q.curl = 0.02; q.stance = 0.11;
       q.near = pt(-0.02, -0.4); q.far = pt(0.05, -0.4); q.bendNear = 1; q.bendFar = -1; q.body = 7; q.arms = 8;
       return q;
@@ -257,7 +271,7 @@ export class Rig {
 
     // Just played it: let the touch carry through.
     if (p.actT < 0.34 && (p.act === 'dig' || (p.act === 'free' && s.ny.x < 0))) {
-      q.hip = 0.84; q.lean = 0.3; both(0.5, -0.02); q.bendNear = q.bendFar = 0.15; q.arms = 14; q.body = 16;
+      q.hip = 0.84; q.lean = 0.12; q.shift = -0.22; both(0.5, -0.02); q.bendNear = q.bendFar = 0.15; q.arms = 14; q.body = 16;
       return q;
     }
     if (p.actT < 0.36 && (p.act === 'set' || p.act === 'free')) {
@@ -268,9 +282,11 @@ export class Rig {
     if (next?.kind === 'dig') {
       const t = 1 - ramp(next.eta, 0.08, 0.5);
       q.hip = lerp(q.hip, 0.7 - (0.82 - Math.min(0.9, next.y)) * 0.35, t);
-      q.lean = lerp(q.lean, 0.6, t); q.shift = -0.17; q.stance = lerp(q.stance, 0.25, t);
+      // Sit back from the ball, so it comes up off the forearms and past the face.
+      const ahead = (next.x - p.x) * f;
+      q.lean = lerp(q.lean, 0.5, t); q.shift = lerp(-0.17, clamp(ahead - 0.54, -0.42, -0.17), t); q.stance = lerp(q.stance, 0.25, t);
       if (next.eta < 0.13) {
-        const h = reach(next.x - f * 0.04, next.y - R - 0.02);
+        const h = reach(p.x + f * Math.max(ahead - 0.04, this.s.shift.x + 0.4), Math.max(next.y - R - 0.02, 0.55));
         both(clamp(h.x, 0.1, 0.56), clamp(h.y, -0.58, 0.1)); q.arms = 44;
       } else { both(0.42, -0.36); q.arms = 20; }
       q.bendNear = q.bendFar = 0.12; q.body = 18;
@@ -280,7 +296,8 @@ export class Rig {
       const t = 1 - ramp(next.eta, 0.05, 0.4);
       q.hip = lerp(0.86, 0.79, Math.sin(t * Math.PI)); q.shift = -0.02; q.lean = 0.02; q.curl = -0.06; q.stance = 0.13;
       both(0.13, 0.36, 0.14); q.arms = 20; q.body = 17;
-      if (next.eta < 0.1) { const h = reach(next.x, next.y - R * 0.85); both(h.x, h.y, 0.17); q.arms = 46; }
+      // Wait just under the ball, then push up through it.
+      if (next.eta < 0.2) { const h = reach(next.x, next.y - R * 0.85 - (next.eta > 0.04 ? 0.14 : 0)); both(h.x, h.y, 0.17); q.arms = 46; }
       return q;
     }
 
@@ -385,12 +402,12 @@ export class Rig {
 
   // ---- Bones --------------------------------------------------------------------------
 
-  private solve(): Figure {
-    const { p, s } = this;
+  private solve() {
+    const { p, s, now: o } = this;
     const f = s.face.x;
     const { near, far } = this.feet;
     const airborne = p.move === 'air' || p.move === 'dive' || p.move === 'down';
-    const hip = pt(p.x + s.shift.x * f, p.y + s.hip.x);
+    const hip = set(o.hip, p.x + s.shift.x * f, p.y + s.hip.x);
     if (!airborne) {
       // Sink a little rather than stretch a leg that is planted far away.
       let drop = 0;
@@ -406,14 +423,16 @@ export class Rig {
 
     const lean = s.lean.x;
     const curl = s.curl.x;
-    const along = (from: Point, angle: number, len: number) => pt(from.x + Math.sin(angle) * f * len, from.y + Math.cos(angle) * len);
-    const waist = along(hip, lean - curl * 0.5, TORSO * 0.45);
-    const neck = along(waist, lean + curl, TORSO * 0.55);
+    const along = (to: Point, from: Point, angle: number, len: number) => set(to, from.x + Math.sin(angle) * f * len, from.y + Math.cos(angle) * len);
+    along(o.waist, hip, lean - curl * 0.5, TORSO * 0.45);
+    const neck = along(o.neck, o.waist, lean + curl, TORSO * 0.55);
     const nod = lean * 0.35 + curl * 0.4;
-    const head = along(neck, nod + s.tilt.x * 0.25 + 0.12, 0.215);
-    const chest = along(neck, lean + curl + Math.PI, 0.045);
+    along(o.head, neck, nod + s.tilt.x * 0.25 + 0.12, 0.215);
+    const chestX = neck.x - Math.sin(lean + curl) * f * 0.045;
+    const chestY = neck.y - Math.cos(lean + curl) * 0.045;
 
-    const arm = (at: Point, hx: number, hy: number, bend: number) => {
+    const arm = (side: 'near' | 'far', hx: number, hy: number, bend: number) => {
+      const at = o.shoulder[side];
       let dx = hx * f;
       let dy = hy;
       const d = Math.hypot(dx, dy) || 0.001;
@@ -421,48 +440,42 @@ export class Rig {
       dx *= len / d;
       dy *= len / d;
       const h = Math.sqrt(Math.max(0, UPPER * UPPER - (len * len) / 4)) * bend * f;
-      return {
-        elbow: pt(at.x + dx / 2 + (dy / len) * h, at.y + dy / 2 - (dx / len) * h),
-        hand: pt(at.x + dx, at.y + dy),
-      };
+      set(o.elbow[side], at.x + dx / 2 + (dy / len) * h, at.y + dy / 2 - (dx / len) * h);
+      set(o.hand[side], at.x + dx, at.y + dy);
     };
-    const sn = pt(chest.x - 0.025 * f, chest.y);
-    const sf = pt(chest.x + 0.035 * f, chest.y + 0.01);
-    const an = arm(sn, s.nx.x, s.ny.x, s.bn.x);
-    const af = arm(sf, s.fx.x, s.fy.x, s.bf.x);
+    set(o.shoulder.near, chestX - 0.025 * f, chestY);
+    set(o.shoulder.far, chestX + 0.035 * f, chestY + 0.01);
+    arm('near', s.nx.x, s.ny.x, s.bn.x);
+    arm('far', s.fx.x, s.fy.x, s.bf.x);
 
-    const leg = (foot: Foot, hx: number) => {
+    const leg = (side: 'near' | 'far', hx: number) => {
+      const foot = this.feet[side];
       // A trailing foot rolls up onto its toes.
       const behind = foot.u >= 1 && !airborne ? ramp((hip.x - foot.x) * Math.sign(p.vx || f), 0.16, 0.6) * ramp(Math.abs(p.vx), 0.5, 2.5) : 0;
       const pitch = foot.pitch * (foot.u < 1 || airborne ? 1 : 0) - behind * 0.8;
       const lift = Math.max(0, -Math.sin(pitch) * FOOT * 0.75) * (foot.y < 0.02 ? 1 : 0.4);
-      const ankle = pt(foot.x + behind * 0.05 * f, foot.y + ANKLE + lift);
-      const at = pt(hip.x + hx * f, hip.y - 0.02);
-      let dx = ankle.x - at.x;
-      let dy = ankle.y - at.y;
+      const ankle = set(o.ankle[side], foot.x + behind * 0.05 * f, foot.y + ANKLE + lift);
+      const x = hip.x + hx * f;
+      const y = hip.y - 0.02;
+      let dx = ankle.x - x;
+      let dy = ankle.y - y;
       const d = Math.hypot(dx, dy) || 0.001;
       const len = clamp(d, 0.2, (THIGH + SHIN) * 0.998);
       if (len < d) {
-        ankle.x = at.x + (dx * len) / d;
-        ankle.y = at.y + (dy * len) / d;
+        dx *= len / d;
+        dy *= len / d;
+        set(ankle, x + dx, y + dy);
       }
-      dx = ankle.x - at.x;
-      dy = ankle.y - at.y;
       const h = Math.sqrt(Math.max(0, THIGH * THIGH - (len * len) / 4)) * f;
-      const knee = pt(at.x + dx / 2 - (dy / len) * h, at.y + dy / 2 + (dx / len) * h);
-      knee.y = Math.max(0.07, knee.y);
-      const toe = pt(ankle.x + Math.cos(pitch) * FOOT * f, Math.max(0.03, ankle.y - 0.035 + Math.sin(pitch) * FOOT));
-      return { knee, ankle, toe };
+      set(o.knee[side], x + dx / 2 - (dy / len) * h, Math.max(0.07, y + dy / 2 + (dx / len) * h));
+      set(o.toe[side], ankle.x + Math.cos(pitch) * FOOT * f, Math.max(0.03, ankle.y - 0.035 + Math.sin(pitch) * FOOT));
     };
-    const ln = leg(near, -0.03);
-    const lf = leg(far, 0.03);
-    this.swingTail(head, s.gaze.x);
-    return {
-      hip, waist, neck, head,
-      knee: { near: ln.knee, far: lf.knee }, ankle: { near: ln.ankle, far: lf.ankle }, toe: { near: ln.toe, far: lf.toe },
-      shoulder: { near: sn, far: sf }, elbow: { near: an.elbow, far: af.elbow }, hand: { near: an.hand, far: af.hand },
-      tail: this.tail.map((t) => pt(t.x, t.y)), gaze: s.gaze.x, tilt: nod + s.tilt.x,
-    };
+    leg('near', -0.03);
+    leg('far', 0.03);
+    this.swingTail(o.head, s.gaze.x);
+    this.tail.forEach((t, i) => set(o.tail[i], t.x, t.y));
+    o.gaze = s.gaze.x;
+    o.tilt = nod + s.tilt.x;
   }
 
   /** Hair: a short chain that hangs from the back of the head. */
@@ -489,13 +502,9 @@ export class Rig {
 }
 
 /** Halfway between two steps, for smooth drawing at any refresh rate. */
-export function blend(a: Figure, b: Figure, t: number): Figure {
-  const m = (p: Point, q: Point) => pt(lerp(p.x, q.x, t), lerp(p.y, q.y, t));
-  const two = (p: Side2<Point>, q: Side2<Point>) => ({ near: m(p.near, q.near), far: m(p.far, q.far) });
-  return {
-    hip: m(a.hip, b.hip), waist: m(a.waist, b.waist), neck: m(a.neck, b.neck), head: m(a.head, b.head),
-    knee: two(a.knee, b.knee), ankle: two(a.ankle, b.ankle), toe: two(a.toe, b.toe),
-    shoulder: two(a.shoulder, b.shoulder), elbow: two(a.elbow, b.elbow), hand: two(a.hand, b.hand),
-    tail: a.tail.map((p, i) => m(p, b.tail[i])), gaze: lerp(a.gaze, b.gaze, t), tilt: lerp(a.tilt, b.tilt, t),
-  };
+export function blend(a: Figure, b: Figure, t: number, out: Figure): Figure {
+  out.all.forEach((p, i) => set(p, lerp(a.all[i].x, b.all[i].x, t), lerp(a.all[i].y, b.all[i].y, t)));
+  out.gaze = lerp(a.gaze, b.gaze, t);
+  out.tilt = lerp(a.tilt, b.tilt, t);
+  return out;
 }

@@ -1,13 +1,15 @@
 // Draws the court, the ball and four figures. Reads the simulation, never
 // changes it.
 
-import { COURT, DT, NET, R, clamp, lerp, ramp, type GameEvent, type Player, type Sim } from './sim';
-import { Rig, blend, type Figure, type Point } from './rig';
+import { COURT, DT, NET, R, SERVE_X, clamp, lerp, ramp, smooth, type GameEvent, type Player, type Sim } from './sim';
+import { Rig, blend, figure, type Figure, type Point } from './rig';
 
 /** How much of the world is on screen, in metres. */
-const VIEW = { width: 10.3, least: 8.4, below: 0.62, above: 4.8 };
+const VIEW = { least: 8.4, below: 0.48, above: 4.45 };
 /** The far sideline sits up and to the right of the near one. */
 const DEPTH = { x: 0.44, y: 0.4 };
+/** The partner steps back this far when the two of you are in the same place. */
+const ASIDE = 0.18 / Math.hypot(DEPTH.x, DEPTH.y);
 const NET_BOTTOM = 1.32;
 const NODES = 13;
 
@@ -21,9 +23,10 @@ const LINE = '#d8cec3';
 const FLOOR = '#fbf5ed';
 
 interface Look { kit: Kit; z: number; tail: boolean }
+const MATE_Z = 0.68;
 const LOOKS: Look[] = [
   { kit: YOU, z: 0.34, tail: false },
-  { kit: MATE, z: 0.68, tail: true },
+  { kit: MATE, z: MATE_Z, tail: true },
   { kit: THEM, z: 0.66, tail: true },
   { kit: THEM, z: 0.36, tail: false },
 ];
@@ -39,8 +42,8 @@ export class Scene {
   private trailing = false;
   private trailColor = YOU.shirt;
   private marks: { kind: 'ring' | 'burst'; x: number; y: number; t: number; size: number; angle: number; color: string }[] = [];
-  private dots: (Player | null)[] = [null, null, null];
-  private dotsFade = 0;
+  private dots: Player[] = [];
+  private dotsLeft = 0;
   private hint = 1;
   /** The ball drifts toward the depth of whoever is about to play it. */
   private ballZ = 0.5;
@@ -52,7 +55,10 @@ export class Scene {
   /** Where the camera is centred, and how far it may pan when zoomed in. */
   private pan = 0;
   private wasPan = 0;
-  private reach = 0;
+  private edge = 0;
+  /** What the camera is on between rallies, and the glide that took it there. */
+  private glide = { to: '', from: 0, t: 0 };
+  private drawn = LOOKS.map(figure);
 
   constructor(private ctx: CanvasRenderingContext2D, private sim: Sim) {
     this.rigs = sim.players.map((p) => new Rig(p));
@@ -66,7 +72,7 @@ export class Scene {
     this.w = w;
     this.h = h;
     this.scale = Math.min(w / VIEW.least, court / (VIEW.below + VIEW.above));
-    this.reach = Math.max(0, (VIEW.width - w / this.scale) / 2);
+    this.edge = Math.max(0, SERVE_X + 0.6 - w / this.scale / 2);
     this.aim(1);
     this.ground = court - VIEW.below * this.scale;
   }
@@ -87,12 +93,9 @@ export class Scene {
     for (const e of events) hold = Math.max(hold, this.react(e));
     for (const rig of this.rigs) rig.step(sim);
 
-    // On a small screen, lean toward the ball without ever losing the visitor.
-    this.wasPan = this.pan;
-    const follow = clamp(sim.ball.x * 0.45, -this.reach, this.reach);
-    const keep = sim.human.x - 0.55 + this.w / this.scale / 2;
-    const edge = this.reach ? this.reach + 0.5 : 0;
-    this.pan += (Math.max(-edge, Math.min(follow, keep)) - this.pan) * (1 - Math.exp(-3.2 * DT));
+    this.follow();
+    const close = 1 - ramp(Math.abs(sim.mate.x - sim.human.x), 0.5, 0.75);
+    LOOKS[1].z += (MATE_Z + ASIDE * close - LOOKS[1].z) * (1 - Math.exp(-14 * DT));
 
     // The net is a hanging string: each node pulls on its neighbours.
     this.wasNet = this.net.map((n) => n.x);
@@ -105,7 +108,7 @@ export class Scene {
       const top = this.net[0];
       top.v += ((this.net[1].x - top.x) * 900 - top.x * 900) * (DT / 2);
       top.v *= 0.98;
-      for (const n of this.net) n.x += n.v * (DT / 2);
+      for (const n of this.net) n.x = clamp(n.x + n.v * (DT / 2), -0.12, 0.12);
       this.net[NODES - 1].x = 0;
     }
 
@@ -123,15 +126,29 @@ export class Scene {
     this.marks = this.marks.filter((m) => m.t < 0.45);
 
     // One dot per touch, in the colour of whoever made it.
-    if (sim.phase === 'live' && sim.poss === -1 && sim.crossings) {
-      this.dots = [0, 1, 2].map((i) => sim.touches[i] ?? null);
-      this.dotsFade = 1.4;
-    } else {
-      this.dotsFade = Math.max(0, this.dotsFade - DT);
-      if (!this.dotsFade) this.dots = [null, null, null];
-    }
-    this.hint += ((sim.awake ? 0 : 1) - this.hint) * (sim.awake ? 1.2 : 3) * DT;
+    if (sim.phase === 'live' && sim.poss === -1 && sim.touches.length) {
+      this.dots = sim.touches;
+      this.dotsLeft = 0.4;
+    } else this.dotsLeft = Math.max(0, this.dotsLeft - DT);
+    if (sim.started) this.hint = Math.max(0, this.hint - 1.5 * DT);
     return hold;
+  }
+
+  /** On a small screen, lean toward the ball in play, then settle on whoever matters next. */
+  private follow() {
+    const { sim, glide, edge } = this;
+    this.wasPan = this.pan;
+    if (sim.phase === 'live') {
+      const keep = sim.human.x - 0.55 + this.w / this.scale / 2;
+      this.pan += (Math.max(-edge, Math.min(sim.ball.x * 0.45, keep, edge)) - this.pan) * (1 - Math.exp(-3.2 * DT));
+      glide.to = '';
+      return;
+    }
+    const to = sim.phase === 'dead' ? 'pair' : 'server';
+    if (glide.to !== to) this.glide = { to, from: this.pan, t: 0 };
+    this.glide.t += DT;
+    const x = to === 'pair' ? (sim.human.x + sim.mate.x) / 2 : sim.server.x;
+    this.pan = lerp(this.glide.from, clamp(x, -edge, edge), smooth(ramp(this.glide.t, 0, 0.4)));
   }
 
   private react(e: GameEvent): number {
@@ -147,7 +164,7 @@ export class Scene {
         this.trailing = true;
         this.trailColor = LOOKS[e.player.id].kit.shirt;
         this.marks.push({ kind: 'burst', x: e.x, y: e.y, t: 0, size: 1, angle: squash.angle, color: this.trailColor });
-        return e.player.side === -1 ? 0.075 : 0.045;
+        return e.player.side === -1 ? 0.06 : 0.035;
       }
     } else if (e.type === 'floor') {
       this.trailing = false;
@@ -158,8 +175,11 @@ export class Scene {
     } else if (e.type === 'net') {
       this.trailing = false;
       if (this.calm) return 0;
-      const at = clamp((NET - e.y) / (NET - NET_BOTTOM), 0, 1) * (NODES - 1);
-      this.net.forEach((n, i) => { n.v += e.push * 1.5 * Math.exp(-((i - at) ** 2) / 5); });
+      // Only the part of the net the ball is actually touching gets pushed.
+      this.net.forEach((n, i) => {
+        const v = lerp(NET, NET_BOTTOM, i / (NODES - 1));
+        if (Math.hypot(e.x - n.x, e.y - v) < R + 0.04) n.v += e.push * 1.5;
+      });
     }
     return 0;
   }
@@ -173,7 +193,7 @@ export class Scene {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     const ball = { x: lerp(sim.was.x, sim.ball.x, t), y: lerp(sim.was.y, sim.ball.y, t), a: lerp(sim.was.a, sim.ball.a, t) };
-    const figures = this.rigs.map((r) => blend(r.was, r.now, t));
+    const figures = this.rigs.map((r, i) => blend(r.was, r.now, t, this.drawn[i]));
 
     this.court();
     this.touchDots();
@@ -216,21 +236,14 @@ export class Scene {
   private touchDots() {
     const { ctx } = this;
     const r = Math.max(2.4, this.scale * 0.042);
+    ctx.globalAlpha = this.dotsLeft / 0.4;
     for (let i = 0; i < 3; i++) {
-      const p = this.at(-COURT / 2 + (i - 1) * 0.26, -0.3, 0);
-      const by = this.dots[i];
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = '#e6e0d9';
+      const p = this.at(-COURT / 2 + (i - 1) * 0.26, -0.27, 0);
+      this.ellipse(p.x, p.y, r, r);
+      ctx.fillStyle = this.dots[i] ? LOOKS[this.dots[i].id].kit.shirt : '#e6e0d9';
       ctx.fill();
-      if (by) {
-        ctx.globalAlpha = clamp(this.dotsFade * 1.6, 0, 1);
-        ctx.fillStyle = LOOKS[by.id].kit.shirt;
-        ctx.fill();
-        ctx.globalAlpha = 1;
-      }
     }
+    ctx.globalAlpha = 1;
   }
 
   private ellipse(x: number, y: number, rx: number, ry: number) {
@@ -267,7 +280,7 @@ export class Scene {
       const a = Math.floor(i);
       const b = Math.min(NODES - 1, a + 1);
       const x = (n: number) => lerp(this.wasNet[n], this.net[n].x, t);
-      return clamp(lerp(x(a), x(b), i - a), -0.4, 0.4) * Math.sin(Math.PI * clamp(z, 0, 1));
+      return lerp(x(a), x(b), i - a) * Math.sin(Math.PI * clamp(z, 0, 1));
     };
     const post = (z: number, color: string) => {
       this.path([this.at(0, 0, z), this.at(0, NET + 0.05, z)]);
@@ -340,9 +353,9 @@ export class Scene {
     // Stretch along the flight, flatten against whatever it just met.
     const moving = sim.phase === 'live' || sim.phase === 'dead';
     const stretch = moving && !this.calm ? ramp(v, 5, 15) * 0.16 : 0;
-    const flat = clamp(squash.s, -0.3, 0.42);
-    const angle = Math.abs(flat) > 0.03 ? squash.angle : Math.atan2(sim.ball.vy, sim.ball.vx);
-    const k = 1 + (Math.abs(flat) > 0.03 ? -flat : stretch);
+    const hit = Math.abs(squash.s) > 0.03;
+    const angle = hit ? squash.angle : Math.atan2(sim.ball.vy, sim.ball.vx);
+    const k = clamp(1 + (hit ? -squash.s : stretch), 0.8, 1.22);
     ctx.save();
     ctx.translate(c.x, c.y);
     ctx.rotate(-angle);
@@ -391,7 +404,7 @@ export class Scene {
 
   private burst(m: { x: number; y: number; t: number; angle: number; color: string }) {
     const { ctx, scale } = this;
-    const u = m.t / 0.2;
+    const u = m.t / 0.11;
     if (u >= 1) return;
     const e = 1 - (1 - u) ** 2;
     const c = this.at(m.x, m.y);
@@ -409,7 +422,7 @@ export class Scene {
 
   /** A small pointer over the visitor's player until they take over. */
   private marker(f: Figure) {
-    if (this.hint < 0.02) return;
+    if (!this.hint) return;
     const { ctx, scale } = this;
     const bob = this.calm ? 0 : Math.sin(this.sim.time * 3.2) * 0.03;
     const c = this.at(f.head.x, f.head.y + 0.36 + bob, LOOKS[0].z);
@@ -510,5 +523,3 @@ export class Scene {
     arm('near');
   }
 }
-
-

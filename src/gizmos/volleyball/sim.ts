@@ -13,6 +13,8 @@ export const R = 0.15;
 const G = 8.6;
 const MAGNUS = 0.021;
 const BODY_G = 10.5;
+/** People come down faster than they go up, or they seem to float. */
+const FALL = 1.5;
 export const JUMP = 0.95;
 const JUMP_V = Math.sqrt(2 * BODY_G * JUMP);
 const LOAD = 0.1;
@@ -21,11 +23,18 @@ const HANDS = 2.12;
 const PLATFORM = 0.82;
 const HIT_R = 0.56;
 const CLEAN = 0.86;
-const AWAKE = 5;
-const SERVE_X = COURT + 0.38;
+/** How deep a spike can safely be aimed. */
+const DEEP = 3.65;
+export const SERVE_X = COURT + 0.38;
+/** Every serve to the visitor's side drops here: high, slow, and a short step from where they start. */
+const SERVE_TO = 1.95;
+/** How much room the partner leaves around the visitor. */
+const ROOM = 0.75;
+/** Fastest dive, in metres per second. */
+const DIVE = 4.6;
 
 export type Side = -1 | 1;
-export type Kind = 'dig' | 'dive' | 'set' | 'spike' | 'block' | 'free' | 'body' | 'serve';
+export type Kind = 'dig' | 'dive' | 'set' | 'spike' | 'block' | 'free' | 'serve';
 type Move = 'ground' | 'load' | 'air' | 'land' | 'dive' | 'down';
 export type Mood = 'ready' | 'relaxed' | 'mine' | 'yours' | 'leave' | 'setter' | 'approach' | 'cover' | 'serving' | 'won' | 'lost';
 
@@ -128,9 +137,6 @@ export class Sim {
   poss: Side = 1;
   crossings = 0;
   rallies = 0;
-  private met = false;
-  /** Rises as the visitor wins points, and only sharpens the opponents. */
-  heat = 0;
   /** The coming flight of the ball, one sample per step. */
   private path: Sample[] = [];
   private pathI = 0;
@@ -165,11 +171,7 @@ export class Sim {
 
   get human() { return this.players[0]; }
   get mate() { return this.players[1]; }
-  /** False once the visitor has let go of the controls for a while. */
-  get awake() { return this.time - this.lastInput < AWAKE; }
-
-  /** How sharp the opponents are. Long rallies make them bolder too, so none go on forever. */
-  private get edge() { return Math.min(1, this.heat + this.crossings * 0.04); }
+  get started() { return this.lastInput > -Infinity; }
 
   /** Stand here (pointer and touch). */
   aimAt(x: number) {
@@ -198,13 +200,19 @@ export class Sim {
       p.py = p.y;
       p.t += DT;
       p.actT += DT;
+      if (p.next) p.next.eta -= DT;
       if (p.human) this.steerHuman(p);
       else this.think(p);
+      if (p === this.mate && this.phase === 'live' && !p.mine) this.giveRoom(p);
       this.moveBody(p);
     }
     if (this.phase === 'live') this.live();
     else if (this.phase === 'toss') this.toss();
     else this.between();
+  }
+
+  /** What each player is about to play. Only the drawing needs it, so once a frame is enough. */
+  look() {
     for (const p of this.players) p.next = this.foresee(p);
   }
 
@@ -255,7 +263,7 @@ export class Sim {
     b.y = hand.y;
     b.vx = b.vy = b.w = 0;
     const settled = Math.abs(s.x - s.goal) < 0.12 && s.move === 'ground';
-    if (this.phaseT > (this.rallies ? 0.4 : 1.2) && (settled || this.phaseT > 2.5)) {
+    if (this.phaseT > (this.rallies ? 0.12 : 1.2) && (settled || this.phaseT > 2.5)) {
       b.vy = Math.sqrt(2 * G * (3.1 - b.y));
       b.w = 2 * s.dir;
       this.go('toss');
@@ -274,14 +282,9 @@ export class Sim {
     this.lastAttack = null;
     this.touches = [];
     this.poss = s.side;
-    // Until the visitor has played a ball, serves float to wherever they are.
-    const foes = this.players.filter((p) => p.side !== s.side);
-    const depth = !this.met
-      ? clamp(Math.abs(this.human.x) - 0.2, 1.6, 3.4)
-      : clamp(Math.abs(foes[this.rnd() < 0.62 ? 0 : 1].x) + this.gauss() * 0.55, 1.3, 3.75);
-    const apex = s.side === 1 ? lerp(4, 3.35, this.heat) + this.rnd() * 0.2 : 3.8;
+    const depth = s.side === 1 ? SERVE_TO : 1.4 + this.rnd() * 2.2;
     this.go('live');
-    this.send(s, 'serve', 1, this.lob(-s.side * depth, PLATFORM, apex), -s.dir * 2);
+    this.send(s, 'serve', 1, this.lob(-s.side * depth, PLATFORM, 3.9), -s.dir * 2);
   }
 
   // ---- The rally ----------------------------------------------------------
@@ -315,7 +318,6 @@ export class Sim {
       touches: this.lastAttack?.touches ?? 0,
     });
     this.winner = winner;
-    this.heat = clamp(this.heat - winner * 0.14, 0, 1);
     b.y = R;
     b.vy = Math.min(-b.vy * 0.6, 3.4);
     b.vx *= 0.62;
@@ -334,9 +336,9 @@ export class Sim {
     const n = this.used(p.side);
     if (n >= 3 || (n > 0 && this.touches[n - 1] === p)) return false;
     // A partner's pass has to leave their hands before it can be played.
-    if (n > 0 && (this.pathI * DT < 0.2 || (this.ball.vy > 0 && p.move !== 'air'))) return false;
+    if (n > 0 && this.pathI * DT < 0.2) return false;
     if (this.ball.x * p.dir > 0.08) return false;
-    return p.human ? this.awake : p.mine;
+    return p.human || p.mine;
   }
 
   /** How the ball could be played from here, if at all. `d` is 0 at the sweet spot, 1 at full stretch. */
@@ -348,7 +350,7 @@ export class Sim {
     }
     if (p.move === 'dive') {
       const dx = (b.x - x) * p.diveDir - 0.7;
-      const d = Math.hypot(dx, b.y - 0.3) / (0.46 - (p.human ? 0.1 : 0.28) * this.pace);
+      const d = Math.hypot(dx, b.y - 0.3) / Math.max(0.05, 0.36 - 0.22 * this.pace);
       return d < 1 ? { kind: 'dive', d, ox: dx * p.diveDir * p.dir } : null;
     }
     if (p.move !== 'ground' && !(p.move === 'land' && p.t > 0.1)) return null;
@@ -357,16 +359,20 @@ export class Sim {
       if (d < 1) return { kind: 'set', d, ox: ox - 0.12 };
     }
     // A hard-driven ball leaves less room for a bad position.
-    const tight = 1 - (p.human ? 0.35 : 0.72) * this.pace;
+    const tight = Math.max(0.1, 1 - 0.54 * this.pace);
     const d = Math.hypot(ox - clamp(ox, 0.25 - 0.2 * tight, 0.25 + 0.25 * tight), b.y - PLATFORM) / (0.42 * tight);
     return d < 1 ? { kind: 'dig', d, ox: ox - 0.25 } : null;
   }
 
-  /** 0 for a ball you can take your time over, 1 for one hit flat out. */
-  private get pace() { return ramp(Math.hypot(this.ball.vx, this.ball.vy), 6.5, 14); }
+  /**
+   * How hard this ball is to handle: 0 if you can take your time over it, 1 if it was hit flat out.
+   * Arms tire, on both sides alike, so a long rally ends with somebody beaten by a good hit.
+   */
+  private get pace() {
+    return ramp(Math.hypot(this.ball.vx, this.ball.vy), 6.5, 14) * (1 + 0.28 * Math.max(0, this.crossings - 2));
+  }
 
   private tryTouch(p: Player): boolean {
-    if (p.human && !this.awake) return this.bounceOff(p);
     if (!this.canTouch(p)) return false;
     const now = this.zone(p, this.ball, p.x, p.y);
     if (!now) return false;
@@ -396,25 +402,25 @@ export class Sim {
     let slip = 1;
     if (n === 2) {
       if (!diving) kind = 'free';
-      v = this.lob(p.dir * 2.9, R, Math.max(3.7, b.y + 1.2));
+      v = this.lob(p.dir * 2.35, R, Math.max(3.5, b.y + 1.2));
       slip = 1.1;
     } else if (n === 1) {
       // Put it where the partner can reach it, a little off the net, and
       // higher if they have ground to make up.
       const far = Math.abs(partner.x - p.side * 0.95);
       const spot = clamp(lerp(0.8, Math.abs(partner.x) - 0.2, 0.2), 0.75, 1.7);
-      const busy = partner.move === 'dive' || partner.move === 'down' ? 0.35 : 0;
-      v = this.lob(p.side * spot, 3.1, (how === 'set' ? 4.05 : 4.2) + clamp(far - 2, 0, 1.5) * 0.2 + busy);
+      const busy = partner.move === 'dive' || partner.move === 'down' ? 0.25 : 0;
+      v = this.lob(p.side * spot, 3.1, (how === 'set' ? 3.95 : 4.05) + clamp(far - 2, 0, 1.5) * 0.15 + busy);
       slip = how === 'set' ? 0.45 : 0.75;
     } else {
       v = this.lob(p.side * 1.35, HANDS, diving ? 3.3 : 3.75);
     }
     slip *= 1 + 1.1 * pace;
-    const wild = diving ? 1.5 + pace : 1;
+    const wild = diving ? 1.5 + 3.5 * pace : 1;
     v.vx += p.dir * e * 1.15 * slip * wild + p.vx * (how === 'set' ? 0.08 : 0.16);
     v.vy *= 1 - 0.16 * Math.abs(e) * wild - 0.1 * pace;
     // Pace that is not absorbed comes off the arms.
-    v.vx += b.vx * 0.12 * pace * (0.4 + Math.abs(e)) * (p.human ? 1 : 1.6);
+    v.vx += b.vx * 0.12 * pace * (0.4 + Math.abs(e));
     this.send(p, kind, quality, v, -p.dir * (how === 'set' ? 2.5 : 4 + 5 * Math.abs(e)));
   }
 
@@ -430,8 +436,8 @@ export class Sim {
       this.send(p, 'block', q, { vx: -p.dir * (0.7 + 1.1 * d), vy: 3.6 + 1.6 * q }, p.dir * 4);
       return;
     }
-    const top = p.human ? 15.5 : lerp(9.8, 13.6, p.side === 1 ? this.edge : 0.6);
-    let speed = lerp(6, top, q ** 3.5);
+    const top = p.human ? 15.5 : 13.8;
+    let speed = lerp(6, top, q ** 2.8);
     const w = -p.dir * lerp(5, 27, q);
     let v: { vx: number; vy: number };
     if (p.human) {
@@ -449,13 +455,16 @@ export class Sim {
       v = this.along(p, speed, slope);
     } else {
       const foes = this.players.filter((o) => o.side !== p.side);
-      const gap = (Math.abs(foes[0].x) + Math.abs(foes[1].x)) / 2;
-      const r = this.rnd();
-      const at = clamp((r < 0.55 ? gap : 1.5 + this.rnd() * 2.2) + this.gauss() * 0.4, 1.1, 3.65);
-      if (q < 0.45 || r > (p.side === 1 ? 0.8 : 0.9)) {
+      const [a, c] = foes.map((o) => Math.abs(o.x));
+      // Short, deep or between them: whichever leaves both defenders furthest away.
+      const room = (x: number) => Math.min(Math.abs(x - a), Math.abs(x - c));
+      const most = this.steepest(speed, w);
+      const near = Math.min(this.depth(p, speed, most, w), DEEP);
+      const open = [near, clamp((a + c) / 2, near, DEEP), DEEP].reduce((m, x) => (room(x) > room(m) ? x : m));
+      const at = (this.rnd() < 0.2 ? lerp(near, DEEP, this.rnd()) : open) + this.gauss() * 0.2;
+      if (q < 0.45 || this.rnd() > 0.94) {
         v = this.lob(p.dir * (at + this.gauss() * 0.15), R, Math.max(b.y + 0.3, 3.3));
       } else {
-        const most = this.steepest(speed, w);
         let lo = most - 1.1;
         let hi = most;
         for (let i = 0; i < 9; i++) {
@@ -463,7 +472,7 @@ export class Sim {
           if (this.depth(p, speed, m, w) > at) lo = m;
           else hi = m;
         }
-        v = this.along(p, speed, hi + this.gauss() * (0.025 + 0.05 * (1 - q) + 0.008 * Math.max(0, this.crossings - 6)));
+        v = this.along(p, speed, hi + this.gauss() * (0.025 + 0.05 * (1 - q)));
       }
     }
     this.lastAttack = { side: p.side, touches: n + 1 };
@@ -499,21 +508,6 @@ export class Sim {
     return { vx: (x - b.x) / (vy / G + Math.sqrt((2 * (top - y)) / G)), vy };
   }
 
-  /** Nobody is steering, so the ball just bounces off whoever is in the way. */
-  private bounceOff(p: Player): boolean {
-    const b = this.ball;
-    if (this.used(p.side) && this.touches[this.touches.length - 1] === p) return false;
-    const cy = clamp(b.y, p.y + 0.8, p.y + 1.68);
-    const d = Math.hypot(b.x - p.x, b.y - cy);
-    if (d > R + 0.14 || d === 0) return false;
-    const nx = (b.x - p.x) / d;
-    const ny = (b.y - cy) / d;
-    const vn = b.vx * nx + b.vy * ny;
-    if (vn >= 0) return false;
-    this.send(p, 'body', 0, { vx: b.vx - 1.3 * vn * nx, vy: b.vy - 1.3 * vn * ny }, b.w * 0.5);
-    return true;
-  }
-
   private send(p: Player, kind: Kind, quality: number, v: { vx: number; vy: number }, w: number, clean = false) {
     const b = this.ball;
     b.vx = v.vx;
@@ -525,10 +519,10 @@ export class Sim {
         this.touches = [];
       }
       this.touches.push(p);
-      if (p.human && kind !== 'body') this.met = true;
     }
     p.act = kind;
     p.actT = 0;
+    p.next = null;
     p.mine = false;
     this.flight++;
     this.path = [];
@@ -551,7 +545,7 @@ export class Sim {
 
   private moveBody(p: Player) {
     const keys = p.human && this.targetX === null;
-    let top = p.human ? 4.5 : p.side === -1 ? 4.2 : lerp(3.5, 4.2, this.heat);
+    let top = p.human ? 4.5 : p.side === 1 ? 3.9 : p.mine || this.phase !== 'live' ? 4.2 : 3;
     if (!p.human && this.phase === 'dead') top *= 0.35;
     if (!p.human && this.phase === 'return') top *= 0.8;
     if (p.move === 'ground' || p.move === 'land') {
@@ -570,7 +564,7 @@ export class Sim {
     } else if (p.move === 'air') {
       const want = keys ? this.steer * 2 : clamp((p.goal - p.x) * 5, -1.8, 1.8);
       p.vx += clamp(want - p.vx, -5 * DT, 5 * DT);
-      p.vy -= BODY_G * DT;
+      p.vy -= BODY_G * (p.vy > 0 ? 1 : FALL) * DT;
       p.y += p.vy * DT;
       if (p.y <= 0) {
         p.y = 0;
@@ -594,7 +588,7 @@ export class Sim {
 
   private dive(p: Player, c: Fall) {
     p.diveDir = Math.sign(c.x - p.x) || p.dir;
-    p.vx = p.diveDir * clamp((Math.abs(c.x - p.x) - 0.7) / Math.max(c.t, 0.08), 1.5, p.side === -1 ? 5.8 : lerp(3.4, 5, this.edge));
+    p.vx = p.diveDir * clamp((Math.abs(c.x - p.x) - 0.7) / Math.max(c.t, 0.08), 1.5, DIVE);
     this.become(p, 'dive');
   }
 
@@ -613,13 +607,13 @@ export class Sim {
     const c = this.falls(0.32);
     if (!c || c.t > window || c.x * p.dir > -0.1) return null;
     const d = Math.abs(c.x - p.x);
-    return d > 0.62 && d < 1.15 + 5.8 * c.t ? c : null;
+    return d > 0.62 && d < 1.05 + DIVE * c.t ? c : null;
   }
 
   private steerHuman(p: Player) {
     if (this.targetX !== null) p.goal = this.targetX;
-    if (this.phase !== 'dead') p.mood = this.awake ? 'ready' : 'relaxed';
-    if (p.move !== 'ground' || !this.awake) return;
+    if (this.phase !== 'dead') p.mood = this.time - this.lastInput < 5 ? 'ready' : 'relaxed';
+    if (p.move !== 'ground') return;
     const live = this.phase === 'live' && this.canTouch(p);
     if (this.time - this.jumpAt < 0.14) {
       this.jumpAt = -Infinity;
@@ -633,7 +627,7 @@ export class Sim {
     }
   }
 
-  /** The touch a player will make if nothing changes. Only the drawing uses it. */
+  /** The touch a player will make if nothing changes. */
   private foresee(p: Player): Foreseen | null {
     if (this.phase === 'toss' && p === this.server) {
       const b = this.ball;
@@ -641,17 +635,20 @@ export class Sim {
     }
     if (this.phase !== 'live') return null;
     const n = this.used(p.side);
-    if (n >= 3 || (n > 0 && this.touches[n - 1] === p) || !(p.human ? this.awake : p.mine)) return null;
+    if (n >= 3 || (n > 0 && this.touches[n - 1] === p) || !(p.human || p.mine)) return null;
     const air = p.move === 'air';
     const end = Math.min(this.path.length - 1, this.pathI + 66);
     let best: Foreseen | null = null;
     let bestD = 1;
+    let { y, vy } = p;
     for (let i = this.pathI; i < end; i++) {
       const s = this.path[i];
       const t = (i - this.pathI) * DT;
-      if (s.x * p.dir > 0.08) continue;
-      if (n > 0 && (i * DT < 0.2 || (!air && this.path[i + 1].y > s.y))) continue;
-      const y = air ? Math.max(0, p.y + p.vy * t - (BODY_G * t * t) / 2) : 0;
+      if (air) {
+        vy -= BODY_G * (vy > 0 ? 1 : FALL) * DT;
+        y = Math.max(0, y + vy * DT);
+      }
+      if (s.x * p.dir > 0.08 || (n > 0 && i * DT < 0.2)) continue;
       const z = this.zone(p, s, p.x + p.vx * (air ? t : Math.min(t, 0.1)), y);
       if (best && (!z || z.kind !== best.kind)) break;
       if (z && z.d < bestD) {
@@ -689,9 +686,9 @@ export class Sim {
     if (p.seen !== this.flight) {
       // A new flight takes a moment to read, and is read a little wrong.
       p.seen = this.flight;
-      p.wake = this.time + (ours ? 0.16 : lerp(0.27, 0.19, this.heat)) * (0.75 + 0.5 * this.rnd());
-      p.err = this.gauss() * (ours ? 0.1 : lerp(0.2, 0.13, this.heat));
-      p.errT = this.gauss() * (ours ? 0.03 : 0.045);
+      p.wake = this.time + (ours ? 0.16 : 0.3) * (0.75 + 0.5 * this.rnd());
+      p.err = this.gauss() * (ours ? 0.1 : 0.3);
+      p.errT = this.gauss() * 0.03;
       p.offset = this.gauss() * 0.4;
       p.mine = false;
     }
@@ -711,7 +708,7 @@ export class Sim {
       return;
     }
     const partner = this.partner(p);
-    if (!p.mine) p.mine = n > 0 ? this.touches[n - 1] !== p : this.takes(p, partner);
+    p.mine = n > 0 ? this.touches[n - 1] !== p : this.takes(p, partner);
 
     if (!p.mine) {
       if (n === 0) {
@@ -731,7 +728,7 @@ export class Sim {
     if (n === 2) {
       const c = this.falls(REACH + JUMP * 0.9);
       if (c && c.x * p.side > 0.12 && Math.abs(c.x) < 3) {
-        const at = c.x - p.dir * 0.2 + p.err * 0.8;
+        const at = c.x - p.dir * 0.2 + p.err * 0.6;
         p.mood = 'approach';
         // Hang back, then run in, so the ball is met at full height.
         p.goal = c.t > 0.86 ? at - p.dir * 0.85 : at;
@@ -748,16 +745,26 @@ export class Sim {
     if (last && this.ball.y < 1.6 && Math.abs(last.x - p.x) - 4 * last.t > 0.5) this.dive(p, last);
   }
 
-  /** Is this one mine? Asked every step until someone says yes. */
+  /** Is this one mine? Asked every step, since the visitor may yet get there first. */
   private takes(p: Player, partner: Player) {
     const c = this.falls(PLATFORM) ?? { ...this.lands, t: 0 };
     const me = Math.abs(c.x - p.dir * 0.25 - p.x);
     const you = Math.abs(c.x - p.dir * 0.25 - partner.x);
-    if (!partner.human) return !partner.mine && (me < you || (me === you && p.id < partner.id));
-    // The visitor has first call on anything near them. A partner only steps
-    // in when the visitor clearly cannot get there.
+    if (!partner.human) return p.mine || (!partner.mine && (me < you || (me === you && p.id < partner.id)));
+    // Whoever is clearly nearer goes, and keeps going until that clearly changes.
+    // Failing that, a partner steps in only when the visitor cannot get there.
     const free = partner.move === 'ground' || partner.move === 'land';
-    return me + 0.25 < you || ((you > 0.55 + 4.4 * c.t || !free) && me < 0.5 + 4 * c.t);
+    return me + (p.mine ? -0.15 : 0.15) < you || ((you > 0.55 + 4.4 * c.t || !free) && me < 0.5 + 4 * c.t);
+  }
+
+  /** Keep off the visitor, on whichever side we already are, and never cross them while they are receiving. */
+  private giveRoom(p: Player) {
+    const at = this.human.x;
+    const s = Math.sign(p.x - at) || p.dir;
+    const receiving = this.poss === p.side && !this.used(p.side) || (this.poss === p.side && !this.touches.length);
+    if (Math.abs(p.goal - at) > ROOM && !(receiving && (p.goal - at) * s < 0)) return;
+    p.goal = at + s * ROOM;
+    if (Math.abs(p.goal + 2.45) > 2.15) p.goal = at - s * ROOM;
   }
 
   /** Where to stand while the other side has the ball. */
