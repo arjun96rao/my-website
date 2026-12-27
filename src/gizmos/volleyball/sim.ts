@@ -26,6 +26,8 @@ const CLEAN = 0.86;
 /** How deep a spike can safely be aimed. */
 const DEEP = 3.65;
 export const SERVE_X = COURT + 0.38;
+/** The height a serve is struck at: a standing server's full reach. */
+const STRIKE = 2.16;
 /** Every serve to the visitor's side drops here: high, slow, and a short step from where they start. */
 const SERVE_TO = 1.95;
 /** How much room the partner leaves around the visitor. */
@@ -72,10 +74,10 @@ export interface Player {
 }
 
 export type GameEvent =
-  | { type: 'touch'; kind: Kind; player: Player; quality: number; clean: boolean; x: number; y: number; speed: number }
+  | { type: 'touch'; kind: Kind; player: Player; clean: boolean; x: number; y: number; speed: number }
   | { type: 'net'; x: number; y: number; push: number }
-  | { type: 'floor'; x: number; y: number; speed: number; live: boolean }
-  | { type: 'point'; winner: Side; kill: boolean; touches: number; crossings: number; reason: 'floor' | 'out' };
+  | { type: 'floor'; x: number; speed: number; live: boolean }
+  | { type: 'point'; winner: Side; kill: boolean; touches: number; reason: 'floor' | 'out' };
 
 export type Phase = 'ready' | 'toss' | 'live' | 'dead' | 'return';
 
@@ -232,7 +234,7 @@ export class Sim {
       b.a += b.w * DT;
       if (b.y < R) {
         const hard = b.vy < -0.9;
-        if (hard) this.events.push({ type: 'floor', x: b.x, y: 0, speed: -b.vy, live: false });
+        if (hard) this.events.push({ type: 'floor', x: b.x, speed: -b.vy, live: false });
         b.y = R;
         b.vy = hard ? -b.vy * 0.6 : 0;
         b.vx *= hard ? 0.86 : 0.985;
@@ -263,7 +265,7 @@ export class Sim {
     b.y = hand.y;
     b.vx = b.vy = b.w = 0;
     const settled = Math.abs(s.x - s.goal) < 0.12 && s.move === 'ground';
-    if (this.phaseT > (this.rallies ? 0.12 : 1.2) && (settled || this.phaseT > 2.5)) {
+    if (this.phaseT > (this.rallies ? 0.26 : 1.2) && (settled || this.phaseT > 2.5)) {
       b.vy = Math.sqrt(2 * G * (3.1 - b.y));
       b.w = 2 * s.dir;
       this.go('toss');
@@ -276,7 +278,7 @@ export class Sim {
     b.vy -= G * DT;
     b.y += b.vy * DT;
     b.a += b.w * DT;
-    if (b.vy > 0 || b.y > 2.5) return;
+    if (b.vy > 0 || b.y > STRIKE) return;
     this.rallies++;
     this.crossings = 0;
     this.lastAttack = null;
@@ -284,7 +286,7 @@ export class Sim {
     this.poss = s.side;
     const depth = s.side === 1 ? SERVE_TO : 1.4 + this.rnd() * 2.2;
     this.go('live');
-    this.send(s, 'serve', 1, this.lob(-s.side * depth, PLATFORM, 3.9), -s.dir * 2);
+    this.send(s, 'serve', this.lob(-s.side * depth, PLATFORM, 3.9), -s.dir * 2);
   }
 
   // ---- The rally ----------------------------------------------------------
@@ -312,11 +314,8 @@ export class Sim {
     const last = (this.touches.length || !this.crossings ? this.poss : -this.poss) as Side;
     const winner = (inside ? -side : -last) as Side;
     const kill = !!this.lastAttack && this.lastAttack.side === winner;
-    this.events.push({ type: 'floor', x: b.x, y: 0, speed: -b.vy, live: true });
-    this.events.push({
-      type: 'point', winner, kill, crossings: this.crossings, reason: inside ? 'floor' : 'out',
-      touches: this.lastAttack?.touches ?? 0,
-    });
+    this.events.push({ type: 'floor', x: b.x, speed: -b.vy, live: true });
+    this.events.push({ type: 'point', winner, kill, touches: this.lastAttack?.touches ?? 0, reason: inside ? 'floor' : 'out' });
     this.winner = winner;
     b.y = R;
     b.vy = Math.min(-b.vy * 0.6, 3.4);
@@ -332,14 +331,18 @@ export class Sim {
     return this.crossings ? this.touches.length : 3;
   }
 
-  private canTouch(p: Player) {
+  /** Never twice in a row, never a fourth. */
+  private mayPlay(p: Player) {
     const n = this.used(p.side);
-    if (n >= 3 || (n > 0 && this.touches[n - 1] === p)) return false;
-    // A partner's pass has to leave their hands before it can be played.
-    if (n > 0 && this.pathI * DT < 0.2) return false;
-    if (this.ball.x * p.dir > 0.08) return false;
-    return p.human || p.mine;
+    return n < 3 && (n === 0 || this.touches[n - 1] !== p) && (p.human || p.mine);
   }
+
+  /** On our side of the net, and clear of the hands of whoever passed it. */
+  private playable(p: Player, x: number, step: number) {
+    return x * p.dir <= 0.08 && (!this.used(p.side) || step * DT >= 0.2);
+  }
+
+  private canTouch(p: Player) { return this.mayPlay(p) && this.playable(p, this.ball.x, this.pathI); }
 
   /** How the ball could be played from here, if at all. `d` is 0 at the sweet spot, 1 at full stretch. */
   private zone(p: Player, b: Sample, x: number, y: number): { kind: Kind; d: number; ox: number } | null {
@@ -394,9 +397,7 @@ export class Sim {
     const diving = how === 'dive';
     const partner = this.partner(p);
     const e = (Math.sign(ox) * Math.max(0, Math.abs(ox) - (diving ? 0 : 0.14))) / 0.45;
-    const still = 1 - 0.3 * ramp(Math.abs(p.vx), 1, 4.6);
     const pace = this.pace;
-    const quality = clamp((1 - 0.6 * Math.abs(e)) * still * (1 - 0.35 * pace) * (diving ? 0.55 : 1), 0, 1);
     let v: { vx: number; vy: number };
     let kind = how;
     let slip = 1;
@@ -421,7 +422,7 @@ export class Sim {
     v.vy *= 1 - 0.16 * Math.abs(e) * wild - 0.1 * pace;
     // Pace that is not absorbed comes off the arms.
     v.vx += b.vx * 0.12 * pace * (0.4 + Math.abs(e));
-    this.send(p, kind, quality, v, -p.dir * (how === 'set' ? 2.5 : 4 + 5 * Math.abs(e)));
+    this.send(p, kind, v, -p.dir * (how === 'set' ? 2.5 : 4 + 5 * Math.abs(e)));
   }
 
   /** A touch from the air. Height and distance from the sweet spot decide it all. */
@@ -433,7 +434,7 @@ export class Sim {
     p.swung = true;
     if (n === 0 && Math.hypot(b.vx, b.vy) > 5.5) {
       // Meeting an attack in the air only takes the sting out of it.
-      this.send(p, 'block', q, { vx: -p.dir * (0.7 + 1.1 * d), vy: 3.6 + 1.6 * q }, p.dir * 4);
+      this.send(p, 'block', { vx: -p.dir * (0.7 + 1.1 * d), vy: 3.6 + 1.6 * q }, p.dir * 4);
       return;
     }
     const top = p.human ? 15.5 : 13.8;
@@ -476,7 +477,7 @@ export class Sim {
       }
     }
     this.lastAttack = { side: p.side, touches: n + 1 };
-    this.send(p, 'spike', q, v, w, q > CLEAN);
+    this.send(p, 'spike', v, w, q > CLEAN);
   }
 
   private along(p: Player, speed: number, slope: number) {
@@ -508,7 +509,7 @@ export class Sim {
     return { vx: (x - b.x) / (vy / G + Math.sqrt((2 * (top - y)) / G)), vy };
   }
 
-  private send(p: Player, kind: Kind, quality: number, v: { vx: number; vy: number }, w: number, clean = false) {
+  private send(p: Player, kind: Kind, v: { vx: number; vy: number }, w: number, clean = false) {
     const b = this.ball;
     b.vx = v.vx;
     b.vy = v.vy;
@@ -533,7 +534,7 @@ export class Sim {
       fly(f);
     }
     this.path.push({ x: f.x, y: R });
-    this.events.push({ type: 'touch', kind, player: p, quality, clean, x: b.x, y: b.y, speed: Math.hypot(v.vx, v.vy) });
+    this.events.push({ type: 'touch', kind, player: p, clean, x: b.x, y: b.y, speed: Math.hypot(v.vx, v.vy) });
   }
 
   // ---- Bodies ---------------------------------------------------------------
@@ -601,6 +602,8 @@ export class Sim {
   }
 
   private get lands() { return this.path[this.path.length - 1]; }
+  /** Where to dig it, or where it lands if it is already lower than that. */
+  private get low(): Fall { return this.falls(PLATFORM) ?? { ...this.lands, t: 0 }; }
 
   /** Out of running range, still within a dive, and only just in time. */
   private worthDiving(p: Player, window: number): Fall | null {
@@ -631,11 +634,9 @@ export class Sim {
   private foresee(p: Player): Foreseen | null {
     if (this.phase === 'toss' && p === this.server) {
       const b = this.ball;
-      return { kind: 'serve', eta: (b.vy + Math.sqrt(Math.max(0, b.vy * b.vy + 2 * G * (b.y - 2.5)))) / G, x: b.x, y: 2.5 };
+      return { kind: 'serve', eta: (b.vy + Math.sqrt(Math.max(0, b.vy * b.vy + 2 * G * (b.y - STRIKE)))) / G, x: b.x, y: STRIKE };
     }
-    if (this.phase !== 'live') return null;
-    const n = this.used(p.side);
-    if (n >= 3 || (n > 0 && this.touches[n - 1] === p) || !(p.human || p.mine)) return null;
+    if (this.phase !== 'live' || !this.mayPlay(p)) return null;
     const air = p.move === 'air';
     const end = Math.min(this.path.length - 1, this.pathI + 66);
     let best: Foreseen | null = null;
@@ -648,7 +649,7 @@ export class Sim {
         vy -= BODY_G * (vy > 0 ? 1 : FALL) * DT;
         y = Math.max(0, y + vy * DT);
       }
-      if (s.x * p.dir > 0.08 || (n > 0 && i * DT < 0.2)) continue;
+      if (!this.playable(p, s.x, i)) continue;
       const z = this.zone(p, s, p.x + p.vx * (air ? t : Math.min(t, 0.1)), y);
       if (best && (!z || z.kind !== best.kind)) break;
       if (z && z.d < bestD) {
@@ -738,7 +739,7 @@ export class Sim {
     }
     const high = n > 0 ? this.falls(HANDS) : null;
     const useHands = high && Math.abs(high.x - p.dir * 0.12 - p.x) < high.t * 4 + 0.25;
-    const c = useHands ? high : this.falls(PLATFORM) ?? { ...land, t: 0 };
+    const c = useHands ? high : this.low;
     p.goal = c.x - p.dir * (useHands ? 0.12 : 0.25) + p.err;
     p.mood = n === 0 ? 'mine' : 'setter';
     const last = this.worthDiving(p, 0.24);
@@ -747,7 +748,7 @@ export class Sim {
 
   /** Is this one mine? Asked every step, since the visitor may yet get there first. */
   private takes(p: Player, partner: Player) {
-    const c = this.falls(PLATFORM) ?? { ...this.lands, t: 0 };
+    const c = this.low;
     const me = Math.abs(c.x - p.dir * 0.25 - p.x);
     const you = Math.abs(c.x - p.dir * 0.25 - partner.x);
     if (!partner.human) return p.mine || (!partner.mine && (me < you || (me === you && p.id < partner.id)));
@@ -761,7 +762,7 @@ export class Sim {
   private giveRoom(p: Player) {
     const at = this.human.x;
     const s = Math.sign(p.x - at) || p.dir;
-    const receiving = this.poss === p.side && !this.used(p.side) || (this.poss === p.side && !this.touches.length);
+    const receiving = this.poss === p.side && !this.touches.length;
     if (Math.abs(p.goal - at) > ROOM && !(receiving && (p.goal - at) * s < 0)) return;
     p.goal = at + s * ROOM;
     if (Math.abs(p.goal + 2.45) > 2.15) p.goal = at - s * ROOM;

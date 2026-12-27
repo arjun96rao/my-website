@@ -54,8 +54,10 @@ import { site } from '../../site';
     display: block;
     width: 100%;
     aspect-ratio: 10.3 / 4.93;
-    touch-action: none;
     cursor: pointer;
+  }
+  canvas, .jump {
+    touch-action: none;
     -webkit-tap-highlight-color: transparent;
     -webkit-user-select: none;
     user-select: none;
@@ -83,10 +85,6 @@ import { site } from '../../site';
       border-radius: 50%;
       background: var(--paper);
       color: var(--quiet);
-      touch-action: none;
-      -webkit-tap-highlight-color: transparent;
-      -webkit-user-select: none;
-      user-select: none;
       transition: color 0.15s, border-color 0.15s, transform 0.15s;
     }
     .jump:active { color: var(--ink); border-color: var(--ink); transform: scale(0.94); }

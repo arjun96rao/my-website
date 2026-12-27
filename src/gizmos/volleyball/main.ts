@@ -29,14 +29,11 @@ export function mount(stage: HTMLElement, canvas: HTMLCanvasElement, jump: HTMLB
 
   const tick = (now: number) => {
     frame = requestAnimationFrame(tick);
-    let dt = Math.min(0.1, last ? (now - last) / 1000 : 0);
+    const dt = Math.min(0.1, last ? (now - last) / 1000 : 0);
+    const held = Math.min(hold, dt);
     last = now;
-    if (hold > 0) {
-      const held = Math.min(hold, dt);
-      hold -= held;
-      dt -= held;
-    }
-    owed += dt;
+    hold -= held;
+    owed += dt - held;
     // A clean hit freezes on the contact itself, then carries on.
     while (owed >= DT && hold <= 0) {
       sim.step();

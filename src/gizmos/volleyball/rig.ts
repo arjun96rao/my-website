@@ -294,10 +294,10 @@ export class Rig {
     }
     if (next?.kind === 'set') {
       const t = 1 - ramp(next.eta, 0.05, 0.4);
-      q.hip = lerp(0.86, 0.79, Math.sin(t * Math.PI)); q.shift = -0.02; q.lean = 0.02; q.curl = -0.06; q.stance = 0.13;
-      both(0.13, 0.36, 0.14); q.arms = 20; q.body = 17;
+      q.hip = next.eta < 0.11 ? 0.98 : lerp(0.86, 0.79, Math.sin(t * Math.PI)); q.shift = -0.02; q.lean = 0.02; q.curl = -0.06; q.stance = 0.13;
+      both(0.13, 0.36, 0.14); q.arms = 20; q.body = next.eta < 0.11 ? 32 : 17;
       // Wait just under the ball, then push up through it.
-      if (next.eta < 0.2) { const h = reach(next.x, next.y - R * 0.85 - (next.eta > 0.04 ? 0.14 : 0)); both(h.x, h.y, 0.17); q.arms = 46; }
+      if (next.eta < 0.2) { const h = reach(next.x, next.y - R * 0.85 - (next.eta > 0.04 ? 0.14 : 0)); both(h.x, h.y, 0.17); q.arms = 60; }
       return q;
     }
 
@@ -336,7 +336,7 @@ export class Rig {
       q.arms = b.vy > 1.6 ? 40 : 18;
       if (eta < 0.75) { q.near = pt(-0.25, 0.22); q.bendNear = -1; q.lean = -0.12; q.curl = -0.22; }
       if (eta < 0.1) {
-        q.near = reach(b.x - p.dir * 0.13, 2.5); q.far = pt(0.14, -0.1);
+        q.near = reach(b.x - p.dir * 0.13, p.next!.y - 0.02); q.far = pt(0.14, -0.1);
         q.bendNear = -0.4; q.lean = 0.2; q.curl = 0.1; q.arms = 50; q.body = 24;
       }
     }
