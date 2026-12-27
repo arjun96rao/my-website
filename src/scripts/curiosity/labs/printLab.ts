@@ -1,4 +1,4 @@
-import { clamp, lerp, type LabContext, type LabInstance } from '../types';
+import { LABS, clamp, lerp, type LabContext, type LabInstance } from '../types';
 
 interface PrintedLayer {
   index: number;
@@ -6,9 +6,10 @@ interface PrintedLayer {
   rightX: number;
   y: number;
   droop: number;
+  droopVel: number;
   droopTarget: number;
+  droopDelay: number;
   cool: number;
-  spaghettiSeed: number;
 }
 
 interface DropTestState {
@@ -21,6 +22,9 @@ interface DropTestState {
   snapped: boolean;
   snapAngle: number;
   snapV: number;
+  hitStopTimer: number;
+  bedShakeTimer: number;
+  crackProgress: number;
   resultText: string;
 }
 
@@ -30,19 +34,20 @@ const BASE_LAYERS = 8;
 export function createPrintLab(): LabInstance {
   let ctxInfo: LabContext = {
     width: 600,
-    height: 360,
+    height: 348,
     dpr: 1,
     reducedMotion: false,
-    onStatusChange: () => {},
+    onCaptionChange: () => {},
+    requestRender: () => {},
   };
 
-  let overhangAngle = 35; // 0 to 72 degrees from vertical
+  let overhangAngle = 35; // 0 to 70 degrees from vertical
   let infill = 25; // 10, 25, 50
   let supports = false;
 
   let layers: PrintedLayer[] = [];
   let currentLayer = 0;
-  let nozzleProgress = 0; // 0..1 across current layer
+  let nozzleProgress = 0;
   let nozzleDir = 1;
   let nozzleX = 200;
   let nozzleY = 200;
@@ -61,26 +66,28 @@ export function createPrintLab(): LabInstance {
     snapped: false,
     snapAngle: 0,
     snapV: 0,
+    hitStopTimer: 0,
+    bedShakeTimer: 0,
+    crackProgress: 0,
     resultText: '',
   };
 
-  // Layout geometry
-  let bedY = 286;
-  let bedLeft = 40;
-  let bedRight = 560;
-  let pillarLeft = 110;
+  let bedY = 304;
+  let bedLeft = 36;
+  let bedRight = 564;
+  let pillarLeft = 104;
   let pillarWidth = 54;
-  let layerH = 6.2;
+  let layerH = 6.5;
 
   function computeLayout() {
     const w = ctxInfo.width;
     const h = ctxInfo.height;
-    bedY = Math.round(h - 56);
-    bedLeft = Math.round(Math.max(24, w * 0.08));
-    bedRight = Math.round(Math.min(w - 24, w * 0.92));
-    layerH = clamp((h - 140) / TOTAL_LAYERS, 4.6, 7.2);
+    bedY = Math.round(h - 30);
+    bedLeft = Math.round(Math.max(18, w * 0.06));
+    bedRight = Math.round(Math.min(w - 18, w * 0.94));
+    layerH = clamp((h - 116) / TOTAL_LAYERS, 4.8, 7.6);
     pillarWidth = clamp(w * 0.11, 44, 64);
-    pillarLeft = Math.round(bedLeft + (bedRight - bedLeft) * 0.16);
+    pillarLeft = Math.round(bedLeft + (bedRight - bedLeft) * 0.15);
   }
 
   function layerBounds(layerIdx: number): { left: number; right: number; y: number } {
@@ -91,9 +98,8 @@ export function createPrintLab(): LabInstance {
     }
     const overSteps = layerIdx - BASE_LAYERS + 1;
     const rad = (overhangAngle * Math.PI) / 180;
-    const maxReach = (bedRight - baseRight) * 0.78;
+    const maxReach = (bedRight - baseRight) * 0.76;
     const dx = Math.min(maxReach, overSteps * layerH * Math.tan(rad));
-    // Keep wall thickness consistent so overhang extends right cleanly
     const leftShift = Math.min(dx * 0.42, maxReach * 0.38);
     return {
       left: pillarLeft + leftShift,
@@ -108,35 +114,65 @@ export function createPrintLab(): LabInstance {
     return clamp(Math.round(82 + infillBonus - overhangPenalty), 8, 99);
   }
 
-  function emitStatus() {
+  function emitCaption() {
     if (drop.active && drop.phase !== 'fall' && drop.resultText) {
-      ctxInfo.onStatusChange(drop.resultText, drop.snapped ? '#b83232' : '#2e7d36');
+      ctxInfo.onCaptionChange(drop.resultText);
       return;
     }
-    const score = structuralScore();
     if (!supports && overhangAngle >= 56) {
-      ctxInfo.onStatusChange(`Overhang ${overhangAngle}° without supports: filament droops`, '#b83232');
+      ctxInfo.onCaptionChange(
+        `At ${overhangAngle}° with no supports, hot filament sags into thin air before it cools.`,
+      );
     } else if (!supports && overhangAngle > 45) {
-      ctxInfo.onStatusChange(`Overhang ${overhangAngle}°: curling edge past 45° limit`, '#c97a16');
+      ctxInfo.onCaptionChange(
+        `Past 45° (${overhangAngle}°), each new perimeter overhangs too far and curls downward.`,
+      );
     } else if (supports && overhangAngle > 45) {
-      ctxInfo.onStatusChange(`Supported ${overhangAngle}° arch · ${infill}% infill · strength ${score}%`, '#2c6ac9');
+      ctxInfo.onCaptionChange(
+        `Breakaway supports catch the ${overhangAngle}° arch so layers bond cleanly at ${infill}% infill.`,
+      );
     } else {
-      ctxInfo.onStatusChange(`Clean print ${overhangAngle}° · ${infill}% infill · strength ${score}%`, '#d46224');
+      ctxInfo.onCaptionChange(LABS[1].caption);
     }
   }
 
-  function resetPrint(instant = false) {
+  function addLayer(idx: number, cooled = false) {
+    const b = layerBounds(idx);
+    const excess = supports || idx < BASE_LAYERS ? 0 : Math.max(0, overhangAngle - 45);
+    const heightFactor =
+      idx < BASE_LAYERS ? 0 : (idx - BASE_LAYERS + 1) / (TOTAL_LAYERS - BASE_LAYERS);
+    const droopTarget = excess > 0 ? excess * 0.44 * (0.45 + heightFactor) : 0;
+    const stagger = idx < BASE_LAYERS ? 0 : ((idx - BASE_LAYERS) % 4) * 0.025;
+
+    layers.push({
+      index: idx,
+      leftX: b.left,
+      rightX: b.right,
+      y: b.y,
+      droop: cooled ? droopTarget : 0,
+      droopVel: 0,
+      droopTarget,
+      droopDelay: cooled ? 0 : stagger,
+      cool: cooled ? 1 : 0,
+    });
+  }
+
+  function resetPrint(instant = false, shouldEmit = true) {
     layers = [];
     currentLayer = 0;
     nozzleProgress = 0;
     nozzleDir = 1;
     printDone = false;
     drop.active = false;
+    drop.phase = 'fall';
     drop.snapped = false;
     drop.flex = 0;
     drop.flexV = 0;
     drop.snapAngle = 0;
     drop.snapV = 0;
+    drop.hitStopTimer = 0;
+    drop.bedShakeTimer = 0;
+    drop.crackProgress = 0;
     drop.resultText = '';
 
     if (instant || ctxInfo.reducedMotion) {
@@ -146,36 +182,20 @@ export function createPrintLab(): LabInstance {
       currentLayer = TOTAL_LAYERS;
       printDone = true;
       const top = layerBounds(TOTAL_LAYERS - 1);
-      nozzleX = top.right + 14;
-      nozzleY = top.y - 26;
+      nozzleX = Math.min(bedRight - 14, top.right + 18);
+      nozzleY = Math.max(40, top.y - 24);
     } else {
       const b = layerBounds(0);
       nozzleX = b.left;
       nozzleY = b.y;
     }
-    emitStatus();
-  }
 
-  function addLayer(idx: number, cooled = false) {
-    const b = layerBounds(idx);
-    const excess = supports || idx < BASE_LAYERS ? 0 : Math.max(0, overhangAngle - 45);
-    const heightFactor = idx < BASE_LAYERS ? 0 : (idx - BASE_LAYERS + 1) / (TOTAL_LAYERS - BASE_LAYERS);
-    const droopTarget = excess > 0 ? excess * 0.42 * (0.45 + heightFactor) : 0;
-    layers.push({
-      index: idx,
-      leftX: b.left,
-      rightX: b.right,
-      y: b.y,
-      droop: cooled ? droopTarget : 0,
-      droopTarget,
-      cool: cooled ? 1 : 0,
-      spaghettiSeed: Math.sin(idx * 12.9898) * 43758.5453 % 1,
-    });
+    if (shouldEmit) emitCaption();
+    ctxInfo.requestRender();
   }
 
   function triggerDropTest() {
     if (!printDone) {
-      // Complete remaining layers quickly so the test weight lands on the finished part
       for (let i = layers.length; i < TOTAL_LAYERS; i++) {
         addLayer(i, true);
       }
@@ -183,18 +203,51 @@ export function createPrintLab(): LabInstance {
       printDone = true;
     }
     const top = layerBounds(TOTAL_LAYERS - 1);
+    const impactY = top.y - 12;
+    const score = structuralScore();
+
     drop.active = true;
-    drop.phase = 'fall';
-    drop.weightY = Math.max(30, top.y - 68);
-    drop.weightVy = 0;
     drop.flex = 0;
     drop.flexV = 0;
+    drop.hitStopTimer = 0;
+    drop.bedShakeTimer = 0;
+    drop.crackProgress = 0;
+    nozzleX = bedLeft + 18;
+    nozzleY = Math.max(40, top.y - 34);
+
+    if (ctxInfo.reducedMotion) {
+      drop.phase = 'settled';
+      if (score < 58) {
+        drop.snapped = true;
+        drop.snapAngle = 0.62;
+        drop.snapV = 0;
+        drop.weightY = bedY - 12;
+        drop.weightVy = 0;
+        drop.crackProgress = 1;
+        drop.resultText =
+          !supports && overhangAngle > 48
+            ? `Snapped under 500g: the ${overhangAngle}° overhang delaminated at the hinge.`
+            : `Buckled under 500g: ${infill}% infill collapsed under load.`;
+      } else {
+        drop.snapped = false;
+        drop.snapAngle = 0;
+        drop.weightY = impactY;
+        drop.weightVy = 0;
+        drop.resultText = `Held solid under 500g at ${infill}% infill.`;
+      }
+      emitCaption();
+      ctxInfo.requestRender();
+      return;
+    }
+
+    drop.phase = 'fall';
+    drop.weightY = Math.max(26, top.y - 68);
+    drop.weightVy = 0;
     drop.snapped = false;
     drop.snapAngle = 0;
     drop.snapV = 0;
     drop.resultText = '';
-    nozzleX = bedLeft + 18;
-    nozzleY = Math.max(46, top.y - 36);
+    ctxInfo.requestRender();
   }
 
   function handlePoint(): { x: number; y: number } {
@@ -210,10 +263,17 @@ export function createPrintLab(): LabInstance {
     return Math.round(clamp((rad * 180) / Math.PI, 0, 70));
   }
 
+  function cooledFilamentColor(cool: number): string {
+    const t = clamp(cool, 0, 1);
+    const r = Math.round(lerp(232, 196, t));
+    const g = Math.round(lerp(130, 90, t));
+    const b = Math.round(lerp(60, 40, t));
+    return `rgb(${r}, ${g}, ${b})`;
+  }
+
   function drawInfillPattern(g: CanvasRenderingContext2D) {
     if (layers.length < 3) return;
     g.save();
-    // Clip to solid body polygon
     g.beginPath();
     const first = layers[0];
     g.moveTo(first.leftX + 3, bedY);
@@ -229,24 +289,46 @@ export function createPrintLab(): LabInstance {
     g.clip();
 
     const spacing = infill === 50 ? 9 : infill === 25 ? 16 : 28;
-    g.strokeStyle = 'rgba(212, 98, 36, 0.28)';
-    g.lineWidth = 1;
     const minX = pillarLeft - 10;
     const maxX = bedRight;
     const topY = bedY - TOTAL_LAYERS * layerH - 20;
 
+    // Single batched infill stroke path
+    g.strokeStyle = 'rgba(196, 90, 40, 0.28)';
+    g.lineWidth = 1;
+    g.beginPath();
     for (let x = minX - 180; x < maxX + 180; x += spacing) {
-      g.beginPath();
       g.moveTo(x, bedY);
       g.lineTo(x + 140, topY);
-      g.stroke();
-
-      g.beginPath();
       g.moveTo(x, bedY);
       g.lineTo(x - 140, topY);
-      g.stroke();
     }
+    g.stroke();
     g.restore();
+  }
+
+  function drawProgressiveCrack(g: CanvasRenderingContext2D, hingeX: number, hingeY: number, progress: number) {
+    if (progress <= 0) return;
+    const pts = [
+      { x: hingeX - 16, y: hingeY + 4 },
+      { x: hingeX - 9, y: hingeY - 2 },
+      { x: hingeX - 2, y: hingeY + 3 },
+      { x: hingeX + 4, y: hingeY - 1 },
+    ];
+    const segs = pts.length - 1;
+    const scaled = clamp(progress, 0, 1) * segs;
+
+    g.strokeStyle = '#111111';
+    g.lineWidth = 1.8;
+    g.lineJoin = 'round';
+    g.beginPath();
+    g.moveTo(pts[0].x, pts[0].y);
+    for (let i = 0; i < segs; i++) {
+      if (scaled <= i) break;
+      const t = clamp(scaled - i, 0, 1);
+      g.lineTo(lerp(pts[i].x, pts[i + 1].x, t), lerp(pts[i].y, pts[i + 1].y, t));
+    }
+    g.stroke();
   }
 
   return {
@@ -254,39 +336,78 @@ export function createPrintLab(): LabInstance {
     init(ctx) {
       ctxInfo = ctx;
       computeLayout();
-      resetPrint(false);
+      resetPrint(false, false);
     },
     resize(width, height, dpr) {
       ctxInfo.width = width;
       ctxInfo.height = height;
       ctxInfo.dpr = dpr;
       computeLayout();
-      // Remap layer coordinates on resize
       for (const l of layers) {
         const b = layerBounds(l.index);
         l.leftX = b.left;
         l.rightX = b.right;
         l.y = b.y;
       }
-      if (printDone) {
+      if (printDone && !drop.active) {
         const top = layerBounds(TOTAL_LAYERS - 1);
-        nozzleX = top.right + 12;
-        nozzleY = top.y - 24;
+        nozzleX = Math.min(bedRight - 14, top.right + 18);
+        nozzleY = Math.max(40, top.y - 24);
       }
-      emitStatus();
+    },
+    setReducedMotion(reduced) {
+      ctxInfo.reducedMotion = reduced;
+      if (reduced) {
+        if (!printDone) {
+          resetPrint(true, false);
+        } else {
+          for (const l of layers) {
+            l.cool = 1;
+            l.droop = l.droopTarget;
+            l.droopVel = 0;
+            l.droopDelay = 0;
+          }
+        }
+        if (drop.active && drop.phase !== 'settled') {
+          triggerDropTest();
+        }
+      }
     },
     update(dt) {
-      // Animate layer cooling & gravity sag
+      if (ctxInfo.reducedMotion) {
+        return false;
+      }
+
+      let activeMotion = false;
+
+      // Staggered spring overhang droop (k=120, c=9) + smooth cooling lerp
       for (const l of layers) {
-        l.cool = Math.min(1, l.cool + dt * 2.4);
-        if (l.droop < l.droopTarget) {
-          l.droop = Math.min(l.droopTarget, l.droop + dt * 26);
+        if (l.cool < 1) {
+          l.cool = Math.min(1, l.cool + dt * 1.9);
+          activeMotion = true;
+        }
+        if (l.droopTarget > 0 || Math.abs(l.droop) > 0.04 || Math.abs(l.droopVel) > 0.04) {
+          if (l.droopDelay > 0) {
+            l.droopDelay = Math.max(0, l.droopDelay - dt);
+            activeMotion = true;
+          } else {
+            const acc = (l.droopTarget - l.droop) * 120 - 9 * l.droopVel;
+            l.droopVel += acc * dt;
+            l.droop += l.droopVel * dt;
+            if (Math.abs(l.droop - l.droopTarget) < 0.04 && Math.abs(l.droopVel) < 0.04) {
+              l.droop = l.droopTarget;
+              l.droopVel = 0;
+            } else {
+              activeMotion = true;
+            }
+          }
         }
       }
 
       // Live printing gantry animation
       if (!printDone && !draggingHandle) {
-        const speed = 4.6; // layers per second
+        activeMotion = true;
+        const speed = 4.8;
         nozzleProgress += dt * speed;
         const b = layerBounds(currentLayer);
         const t = clamp(nozzleProgress, 0, 1);
@@ -301,45 +422,72 @@ export function createPrintLab(): LabInstance {
           nozzleDir *= -1;
           if (currentLayer >= TOTAL_LAYERS) {
             printDone = true;
-            emitStatus();
           }
         }
       } else if (printDone && !drop.active) {
-        // Park nozzle cleanly up and out of the way
         const top = layerBounds(TOTAL_LAYERS - 1);
-        nozzleX = lerp(nozzleX, Math.min(bedRight - 14, top.right + 22), 1 - Math.exp(-dt * 6));
-        nozzleY = lerp(nozzleY, Math.max(46, top.y - 28), 1 - Math.exp(-dt * 6));
+        const parkX = Math.min(bedRight - 14, top.right + 18);
+        const parkY = Math.max(40, top.y - 24);
+        if (Math.hypot(nozzleX - parkX, nozzleY - parkY) > 0.4) {
+          nozzleX = lerp(nozzleX, parkX, 1 - Math.exp(-dt * 7));
+          nozzleY = lerp(nozzleY, parkY, 1 - Math.exp(-dt * 7));
+          activeMotion = true;
+        } else {
+          nozzleX = parkX;
+          nozzleY = parkY;
+        }
       }
 
-      // Calibrated brass weight drop-test physics
+      // Calibrated 500g drop-test physics with 70ms hit-stop, 3px bed shake, 120ms progressive crack
       if (drop.active) {
+        if (drop.bedShakeTimer > 0) {
+          drop.bedShakeTimer = Math.max(0, drop.bedShakeTimer - dt);
+          activeMotion = true;
+        }
+
+        if (drop.snapped && drop.crackProgress < 1 && drop.hitStopTimer <= 0) {
+          drop.crackProgress = Math.min(1, drop.crackProgress + dt / 0.12);
+          activeMotion = true;
+        }
+
+        if (drop.hitStopTimer > 0) {
+          drop.hitStopTimer = Math.max(0, drop.hitStopTimer - dt);
+          return true;
+        }
+
         const top = layerBounds(TOTAL_LAYERS - 1);
         const impactY = top.y - 12;
         const score = structuralScore();
 
         if (drop.phase === 'fall') {
-          drop.weightVy += 740 * dt;
+          activeMotion = true;
+          drop.weightVy += 760 * dt;
           drop.weightY += drop.weightVy * dt;
           if (drop.weightY >= impactY) {
             drop.weightY = impactY;
             drop.phase = 'impact';
+            drop.hitStopTimer = 0.07; // 70ms hit-stop on impact
+            drop.bedShakeTimer = 0.22; // 3px bed shake
             if (score < 58) {
               drop.snapped = true;
               drop.snapV = 2.8;
               drop.weightVy = 120;
-              drop.resultText = !supports && overhangAngle > 48
-                ? `Snapped: ${overhangAngle}° overhang delaminated under load`
-                : `Buckled: ${infill}% infill collapsed under load`;
+              drop.crackProgress = 0.05;
+              drop.resultText =
+                !supports && overhangAngle > 48
+                  ? `Snapped under 500g: the ${overhangAngle}° overhang delaminated at the hinge.`
+                  : `Buckled under 500g: ${infill}% infill collapsed under load.`;
             } else {
-              drop.flexV = clamp(180 - score * 1.4, 24, 120);
-              drop.weightVy = -drop.weightVy * 0.28;
-              drop.resultText = `Held solid: ${score}% structural integrity`;
+              drop.flexV = clamp(175 - score * 1.35, 24, 115);
+              drop.weightVy = -drop.weightVy * 0.26;
+              drop.resultText = `Held solid under 500g at ${infill}% infill.`;
             }
-            emitStatus();
+            emitCaption();
           }
         } else if (drop.phase === 'impact') {
+          activeMotion = true;
           if (drop.snapped) {
-            drop.snapAngle = Math.min(0.68, drop.snapAngle + drop.snapV * dt);
+            drop.snapAngle = Math.min(0.66, drop.snapAngle + drop.snapV * dt);
             drop.snapV += 2.2 * dt;
             drop.weightVy += 520 * dt;
             drop.weightY = Math.min(bedY - 12, drop.weightY + drop.weightVy * dt);
@@ -347,10 +495,9 @@ export function createPrintLab(): LabInstance {
               drop.phase = 'settled';
             }
           } else {
-            // Damped elastic spring bounce on strong cantilever
             const springK = 240;
             const damp = 8.5;
-            drop.flexV += (-drop.flex * springK) * dt;
+            drop.flexV += -drop.flex * springK * dt;
             drop.flexV *= Math.exp(-damp * dt);
             drop.flex += drop.flexV * dt;
             drop.weightY = impactY + drop.flex;
@@ -362,50 +509,65 @@ export function createPrintLab(): LabInstance {
           }
         }
       }
+
+      if (!supports && overhangAngle >= 54 && layers.length > BASE_LAYERS + 3) {
+        activeMotion = true;
+      }
+
+      return activeMotion;
     },
     draw(g, time) {
       g.save();
       g.scale(ctxInfo.dpr, ctxInfo.dpr);
       g.clearRect(0, 0, ctxInfo.width, ctxInfo.height);
 
-      // Subtle drafting paper grid
-      g.strokeStyle = '#f3f3f3';
+      // Batched drafting paper grid
+      g.strokeStyle = '#f2f2f2';
       g.lineWidth = 1;
+      g.beginPath();
       for (let x = bedLeft; x <= bedRight; x += 24) {
-        g.beginPath();
-        g.moveTo(x + 0.5, 24);
+        g.moveTo(x + 0.5, 20);
         g.lineTo(x + 0.5, bedY);
-        g.stroke();
       }
-      for (let y = bedY; y >= 24; y -= 24) {
-        g.beginPath();
+      for (let y = bedY; y >= 20; y -= 24) {
         g.moveTo(bedLeft, y + 0.5);
         g.lineTo(bedRight, y + 0.5);
-        g.stroke();
+      }
+      g.stroke();
+
+      // 3px decaying-sine bed shake on drop impact
+      let shakeX = 0;
+      let shakeY = 0;
+      if (drop.bedShakeTimer > 0 && !ctxInfo.reducedMotion) {
+        const norm = drop.bedShakeTimer / 0.22;
+        shakeX = Math.sin(drop.bedShakeTimer * 105) * 3 * norm * norm;
+        shakeY = Math.cos(drop.bedShakeTimer * 88) * 2.2 * norm * norm;
       }
 
-      // Heated build plate
+      g.save();
+      g.translate(shakeX, shakeY);
+
+      // Heated build plate + batched ruler ticks
       g.fillStyle = '#111111';
       g.fillRect(bedLeft, bedY, bedRight - bedLeft, 4);
       g.fillStyle = '#f0f0f0';
       g.fillRect(bedLeft + 4, bedY + 4, bedRight - bedLeft - 8, 5);
-      // Millimeter ruler ticks on bed
       g.strokeStyle = '#cccccc';
       g.lineWidth = 1;
+      g.beginPath();
       for (let x = bedLeft + 12; x <= bedRight - 12; x += 20) {
-        g.beginPath();
         g.moveTo(x, bedY + 4);
         g.lineTo(x, bedY + 9);
-        g.stroke();
       }
+      g.stroke();
 
-      // Ghost CAD blueprint outline of target geometry
+      // Ghost CAD blueprint outline
       const b0 = layerBounds(0);
       const bMid = layerBounds(BASE_LAYERS - 1);
       const bTop = layerBounds(TOTAL_LAYERS - 1);
       g.save();
       g.setLineDash([3, 3]);
-      g.strokeStyle = '#c8c8c8';
+      g.strokeStyle = '#cccccc';
       g.lineWidth = 1.2;
       g.beginPath();
       g.moveTo(b0.left, bedY);
@@ -417,72 +579,65 @@ export function createPrintLab(): LabInstance {
       g.stroke();
       g.restore();
 
-      // 45° reference guide line from overhang hinge
+      // 45° reference guide line
       const hingeX = bMid.right;
       const hingeY = bMid.y;
       const refLen = (TOTAL_LAYERS - BASE_LAYERS) * layerH;
       g.save();
       g.setLineDash([2, 4]);
-      g.strokeStyle = overhangAngle > 45 && !supports ? 'rgba(184, 50, 50, 0.45)' : 'rgba(106, 106, 106, 0.35)';
+      g.strokeStyle =
+        overhangAngle > 45 && !supports ? 'rgba(196, 90, 40, 0.5)' : 'rgba(106, 106, 106, 0.35)';
       g.beginPath();
       g.moveTo(hingeX, hingeY);
       g.lineTo(hingeX + refLen, hingeY - refLen);
       g.stroke();
-      g.font = '500 9.5px ui-monospace, monospace';
-      g.fillStyle = '#888888';
+      g.font = '500 12px ui-monospace, SFMono-Regular, Menlo, monospace';
+      g.fillStyle = '#6a6a6a';
+      g.textAlign = 'left';
+      g.textBaseline = 'middle';
       g.fillText('45°', hingeX + refLen * 0.56 + 4, hingeY - refLen * 0.56 + 8);
       g.restore();
 
-      // Optional breakaway support pillars under the overhang
-      if (supports && overhangAngle > 8) {
+      // Batched breakaway support pillars under the overhang
+      if (supports && overhangAngle > 8 && layers.length > BASE_LAYERS) {
         g.save();
-        g.strokeStyle = '#9aa8b8';
+        g.strokeStyle = '#999999';
         g.lineWidth = 1;
         g.setLineDash([2, 2]);
         const spanStart = hingeX + 8;
         const spanEnd = bTop.right - 4;
+        const printedMaxY = layers[layers.length - 1].y;
+        g.beginPath();
         for (let sx = spanStart; sx <= spanEnd; sx += 14) {
-          // Find layer height above this x
           const ratio = clamp((sx - hingeX) / Math.max(1, bTop.right - hingeX), 0, 1);
           const roofY = lerp(hingeY, bTop.y, ratio);
-          if (layers.length > BASE_LAYERS) {
-            const printedMaxY = layers[layers.length - 1].y;
-            const topSupportY = Math.max(roofY + 2, printedMaxY);
-            g.beginPath();
-            g.moveTo(sx, bedY);
-            g.lineTo(sx, topSupportY);
-            g.stroke();
-          }
+          const topSupportY = Math.max(roofY + 2, printedMaxY);
+          g.moveTo(sx, bedY);
+          g.lineTo(sx, topSupportY);
         }
+        g.stroke();
         g.restore();
       }
 
       // Draw printed object (with flex or fracture rotation during drop test)
       g.save();
       if (drop.active && (drop.flex !== 0 || drop.snapAngle > 0)) {
-        const pivotX = hingeX;
-        const pivotY = hingeY;
         const angle = drop.snapped ? drop.snapAngle : drop.flex * 0.0045;
-        g.translate(pivotX, pivotY);
+        g.translate(hingeX, hingeY);
         g.rotate(angle);
-        g.translate(-pivotX, -pivotY);
+        g.translate(-hingeX, -hingeY);
       }
 
-      // Soft warm body fill + internal infill pattern
       if (layers.length > 0) {
-        g.fillStyle = 'rgba(212, 98, 36, 0.11)';
+        g.fillStyle = 'rgba(196, 90, 40, 0.1)';
         for (const l of layers) {
           g.fillRect(l.leftX, l.y, l.rightX - l.leftX, layerH);
         }
         drawInfillPattern(g);
       }
 
-      // Individual extruded filament layers
       for (const l of layers) {
-        const hot = 1 - l.cool;
-        const strokeColor = hot > 0.25 ? '#f27824' : '#d46224';
-        const hasDroop = l.droop > 0.6;
-
+        const hasDroop = l.droop > 0.5;
         g.beginPath();
         g.moveTo(l.leftX, l.y + layerH * 0.5);
         if (hasDroop) {
@@ -497,17 +652,15 @@ export function createPrintLab(): LabInstance {
         } else {
           g.lineTo(l.rightX, l.y + layerH * 0.5);
         }
-        g.strokeStyle = strokeColor;
+        g.strokeStyle = cooledFilamentColor(l.cool);
         g.lineWidth = Math.max(2.2, layerH - 1.3);
         g.lineCap = 'round';
         g.stroke();
 
-        // Crisp hairline layer seam
-        g.strokeStyle = 'rgba(17, 17, 17, 0.14)';
+        g.strokeStyle = 'rgba(17, 17, 17, 0.12)';
         g.lineWidth = 0.6;
         g.stroke();
 
-        // Loose curling filament spaghetti when way over 52° without supports
         if (!supports && overhangAngle >= 54 && l.index >= BASE_LAYERS + 3 && l.index % 3 === 0) {
           const hang = clamp((overhangAngle - 50) * 1.45, 6, 36);
           const sway = ctxInfo.reducedMotion ? 0 : Math.sin(time * 2.5 + l.index) * 2.5;
@@ -521,111 +674,86 @@ export function createPrintLab(): LabInstance {
             l.rightX + 4 + sway,
             Math.min(bedY - 2, l.y + l.droop + hang),
           );
-          g.strokeStyle = '#d46224';
+          g.strokeStyle = '#c45a28';
           g.lineWidth = 1.4;
           g.stroke();
         }
       }
 
-      // Fracture crack flash when snapped
       if (drop.snapped) {
-        g.strokeStyle = '#111111';
-        g.lineWidth = 1.8;
-        g.beginPath();
-        g.moveTo(hingeX - 16, hingeY + 4);
-        g.lineTo(hingeX - 6, hingeY - 3);
-        g.lineTo(hingeX + 3, hingeY + 2);
-        g.stroke();
+        drawProgressiveCrack(g, hingeX, hingeY, drop.crackProgress);
       }
       g.restore();
 
-      // Horizontal printer X-gantry rail & brass hotend nozzle
-      const gantryY = Math.max(22, nozzleY - 26);
-      g.strokeStyle = '#d6d6d6';
+      // Drop-test weight
+      if (drop.active) {
+        const wx = bTop.right - 16;
+        const wy = drop.weightY;
+        g.fillStyle = '#ffffff';
+        g.strokeStyle = '#111111';
+        g.lineWidth = 1.4;
+        g.fillRect(wx - 19, wy - 16, 38, 18);
+        g.strokeRect(wx - 19, wy - 16, 38, 18);
+        g.beginPath();
+        g.arc(wx, wy - 18, 4, Math.PI, 0);
+        g.stroke();
+        g.font = '600 12px ui-monospace, SFMono-Regular, Menlo, monospace';
+        g.fillStyle = '#111111';
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillText('500g', wx, wy - 6.5, 34);
+      }
+
+      g.restore(); // end bed shake
+
+      // Horizontal X-gantry rail & hotend nozzle
+      const gantryY = Math.max(18, nozzleY - 24);
+      g.strokeStyle = '#dddddd';
       g.lineWidth = 2;
       g.beginPath();
       g.moveTo(bedLeft, gantryY);
       g.lineTo(bedRight, gantryY);
       g.stroke();
 
-      // Carriage block
       g.fillStyle = '#111111';
       g.fillRect(nozzleX - 11, gantryY - 6, 22, 12);
-      // Heater block
-      g.fillStyle = '#8d8d8d';
+      g.fillStyle = '#6a6a6a';
       g.fillRect(nozzleX - 7, nozzleY - 14, 14, 7);
-      // Brass nozzle cone
       g.beginPath();
       g.moveTo(nozzleX - 5, nozzleY - 7);
       g.lineTo(nozzleX + 5, nozzleY - 7);
       g.lineTo(nozzleX + 1.5, nozzleY);
       g.lineTo(nozzleX - 1.5, nozzleY);
       g.closePath();
-      g.fillStyle = '#c49a3a';
+      g.fillStyle = '#c45a28';
       g.fill();
       g.strokeStyle = '#111111';
       g.lineWidth = 0.8;
       g.stroke();
 
-      // Molten bead glow while actively extruding
       if (!printDone && !draggingHandle) {
         g.beginPath();
         g.arc(nozzleX, nozzleY + 1, 3.2, 0, Math.PI * 2);
-        g.fillStyle = 'rgba(242, 120, 36, 0.55)';
+        g.fillStyle = 'rgba(232, 130, 60, 0.6)';
         g.fill();
-      }
-
-      // Calibrated brass drop-test weight
-      if (drop.active) {
-        const wx = bTop.right - 14;
-        const wy = drop.weightY;
-        g.fillStyle = '#c49a3a';
-        g.strokeStyle = '#111111';
-        g.lineWidth = 1.3;
-        g.fillRect(wx - 11, wy - 14, 22, 16);
-        g.strokeRect(wx - 11, wy - 14, 22, 16);
-        // Handle loop
-        g.beginPath();
-        g.arc(wx, wy - 16, 4, Math.PI, 0);
-        g.stroke();
-        g.font = '700 8.5px ui-monospace, monospace';
-        g.fillStyle = '#111111';
-        g.textAlign = 'center';
-        g.textBaseline = 'middle';
-        g.fillText('500g', wx, wy - 5.5);
       }
 
       // Interactive draggable overhang angle handle
       const hPt = handlePoint();
       g.beginPath();
-      g.arc(hPt.x, hPt.y, draggingHandle ? 8.5 : hoverHandle ? 7.5 : 6.5, 0, Math.PI * 2);
+      g.arc(hPt.x, hPt.y, draggingHandle ? 9 : hoverHandle ? 8 : 7, 0, Math.PI * 2);
       g.fillStyle = draggingHandle ? '#111111' : '#ffffff';
       g.fill();
-      g.strokeStyle = overhangAngle > 45 && !supports ? '#b83232' : '#111111';
+      g.strokeStyle = overhangAngle > 45 && !supports ? '#c45a28' : '#111111';
       g.lineWidth = 1.8;
       g.stroke();
 
-      // Angle callout next to handle
-      g.font = '600 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+      g.font = '600 12px ui-monospace, SFMono-Regular, Menlo, monospace';
       g.textAlign = 'left';
       g.textBaseline = 'middle';
-      g.fillStyle = overhangAngle > 45 && !supports ? '#b83232' : '#111111';
-      const labelX = Math.min(bedRight - 36, hPt.x + 12);
-      g.fillText(`${overhangAngle}°`, labelX, hPt.y);
-
-      // Clean bottom telemetry bar
-      const footY = bedY + 22;
-      g.font = '500 10.5px ui-monospace, SFMono-Regular, Menlo, monospace';
-      g.textAlign = 'left';
-      g.textBaseline = 'top';
-      g.fillStyle = '#6a6a6a';
-      const estMins = Math.round(18 + infill * 0.45 + (supports ? 12 : 0) + overhangAngle * 0.12);
-      g.fillText(`INFILL ${infill}%  ·  EST ${estMins}m`, bedLeft, footY);
-
-      g.textAlign = 'right';
-      const score = structuralScore();
-      g.fillStyle = score < 58 ? '#b83232' : '#111111';
-      g.fillText(`INTEGRITY ${score}%`, bedRight, footY);
+      g.fillStyle = overhangAngle > 45 && !supports ? '#c45a28' : '#111111';
+      const labelX = Math.min(bedRight - 34, hPt.x + 12);
+      g.fillText(`${overhangAngle}°`, labelX, hPt.y, 34);
 
       g.restore();
     },
@@ -633,11 +761,10 @@ export function createPrintLab(): LabInstance {
       const hPt = handlePoint();
       const dx = x - hPt.x;
       const dy = y - hPt.y;
-      if (dx * dx + dy * dy <= 24 * 24) {
+      if (dx * dx + dy * dy <= 26 * 26) {
         draggingHandle = true;
         return true;
       }
-      // Clicking directly on the printed part triggers the drop test
       const bTop = layerBounds(TOTAL_LAYERS - 1);
       if (printDone && x >= pillarLeft && x <= bTop.right + 12 && y >= bTop.y - 10 && y <= bedY) {
         triggerDropTest();
@@ -650,36 +777,39 @@ export function createPrintLab(): LabInstance {
         const nextAngle = angleFromPointer(x);
         if (nextAngle !== overhangAngle) {
           overhangAngle = nextAngle;
-          resetPrint(true);
+          resetPrint(true, true);
         }
         return;
       }
       const hPt = handlePoint();
       const dx = x - hPt.x;
       const dy = y - hPt.y;
-      hoverHandle = dx * dx + dy * dy <= 22 * 22;
+      const nextHover = dx * dx + dy * dy <= 24 * 24;
+      if (nextHover !== hoverHandle) {
+        hoverHandle = nextHover;
+        ctxInfo.requestRender();
+      }
     },
     onPointerUp() {
       if (draggingHandle) {
         draggingHandle = false;
-        resetPrint(false);
+        resetPrint(false, true);
       }
     },
     setParam(name, value) {
       if (name === 'angle') {
         overhangAngle = clamp(Math.round(Number(value)), 0, 70);
-        resetPrint(false);
+        resetPrint(false, true);
       } else if (name === 'infill') {
         infill = Number(value);
-        resetPrint(false);
+        resetPrint(false, true);
       } else if (name === 'supports') {
         supports = Boolean(value);
-        resetPrint(false);
+        resetPrint(false, true);
       }
     },
     triggerAction(action) {
       if (action === 'drop') triggerDropTest();
-      if (action === 'reprint') resetPrint(false);
     },
     getState() {
       return { angle: overhangAngle, infill, supports };

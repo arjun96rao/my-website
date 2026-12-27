@@ -5,9 +5,9 @@ export interface LabMeta {
   index: string;
   label: string;
   question: string;
+  ariaLabel: string;
   accent: string;
   caption: string;
-  hint: string;
 }
 
 export interface LabContext {
@@ -15,14 +15,17 @@ export interface LabContext {
   height: number;
   dpr: number;
   reducedMotion: boolean;
-  onStatusChange: (status: string, accent?: string) => void;
+  onCaptionChange: (text: string) => void;
+  requestRender: () => void;
 }
 
 export interface LabInstance {
   id: LabId;
   init(ctx: LabContext): void;
   resize(width: number, height: number, dpr: number): void;
-  update(dt: number, time: number): void;
+  setReducedMotion(reduced: boolean): void;
+  /** Advance simulation by dt seconds. Returns true if another frame is needed. */
+  update(dt: number, time: number): boolean;
   draw(g: CanvasRenderingContext2D, time: number): void;
   onPointerDown(x: number, y: number, pointerId: number): boolean;
   onPointerMove(x: number, y: number, pointerId: number): void;
@@ -40,36 +43,43 @@ export const LABS: LabMeta[] = [
     index: '01',
     label: 'Route 1',
     question: 'Why does a Lv. 100 in Route 1 break the whole game?',
-    accent: '#3e8e46',
-    caption: 'Built ~6 custom Gen 1 to 3 Pokemon ROMs off YouTube editors. Breaking encounter tables taught systems balance fast.',
-    hint: 'Paint tiles on the map or push the wild level slider.',
+    ariaLabel: 'Route 1 map. Drag to paint tiles, or use arrow keys to move the trainer.',
+    accent: '#3d7a47',
+    caption:
+      'Edited about six Pokémon ROMs to see how encounter tables hold up. One overpowered spawn breaks the whole curve.',
   },
   {
     id: 'print',
     index: '02',
     label: '3D Print',
     question: 'Why does a 55° overhang sag off the nozzle?',
-    accent: '#d46224',
-    caption: 'From taking apart toys and Bionicles to a college electronics bench and a home 3D printer. Geometry meets gravity.',
-    hint: 'Drag the overhang corner directly or drop the test weight.',
+    ariaLabel:
+      '3D printer overhang simulation. Drag the corner handle to set overhang angle, or click the part to drop a 500 gram weight.',
+    accent: '#c45a28',
+    caption:
+      'Past 45°, fresh filament prints into thin air and sags under gravity before it cools.',
   },
   {
     id: 'poker',
     index: '03',
     label: 'Odds',
     question: 'Why can a losing hand still be the right call?',
-    accent: '#b83232',
-    caption: 'Years of Texas Hold\'em turned into a habit: update Expected Value as new cards land, and judge the bet rather than the river.',
-    hint: 'Adjust the bet size, call or fold, or run 100 simulations.',
+    ariaLabel:
+      'Texas Hold’em expected value table. Drag the bet knob to adjust call size, or click the board to reveal streets.',
+    accent: '#a83232',
+    caption:
+      'A losing hand can still be positive expected value. Judge the price you paid, not the river card.',
   },
   {
     id: 'optics',
     index: '04',
     label: 'Optics',
     question: 'Why does light bend, split, and trap itself inside glass?',
-    accent: '#2c6ac9',
-    caption: 'One question leads into another: dog training to vet biotech, robotics to optics and astrophysics. YouTube University stays open.',
-    hint: 'Drag the light emitter or rotate the prism to find total internal reflection.',
+    ariaLabel:
+      'Optical prism bench. Drag the light emitter or prism, or use arrow keys to adjust beam angle and prism rotation.',
+    accent: '#2c5ea8',
+    caption:
+      'Shorter wavelengths bend harder inside dense glass, until steep angles trap the beam inside.',
   },
 ];
 

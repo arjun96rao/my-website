@@ -1,4 +1,4 @@
-import { clamp, lerp, type LabContext, type LabInstance } from '../types';
+import { LABS, clamp, lerp, type LabContext, type LabInstance } from '../types';
 
 type TileType = 0 | 1 | 2 | 3; // 0 = path, 1 = tall grass, 2 = water, 3 = border tree
 
@@ -19,8 +19,7 @@ interface EncounterState {
   duration: number;
   wildLevel: number;
   won: boolean;
-  x: number;
-  y: number;
+  manual: boolean;
 }
 
 const COLS = 12;
@@ -39,10 +38,11 @@ const DEFAULT_MAP: TileType[][] = [
 export function createRomLab(): LabInstance {
   let ctxInfo: LabContext = {
     width: 600,
-    height: 360,
+    height: 348,
     dpr: 1,
     reducedMotion: false,
-    onStatusChange: () => {},
+    onCaptionChange: () => {},
+    requestRender: () => {},
   };
 
   let grid: TileType[][] = [];
@@ -60,8 +60,6 @@ export function createRomLab(): LabInstance {
   let stepToggle = 0;
   let idleTimer = 0.25;
   let trainerLevel = 5;
-  let wins = 0;
-  let wipes = 0;
   let stepsSinceEncounter = 0;
 
   let curveHistory: number[] = [5, 5, 5];
@@ -75,14 +73,12 @@ export function createRomLab(): LabInstance {
   const encounter: EncounterState = {
     active: false,
     timer: 0,
-    duration: 1.55,
+    duration: 1.4,
     wildLevel: 5,
     won: true,
-    x: 0,
-    y: 0,
+    manual: false,
   };
 
-  // Layout metrics
   let tileSize = 32;
   let mapX = 0;
   let mapY = 0;
@@ -103,23 +99,27 @@ export function createRomLab(): LabInstance {
     return n;
   }
 
-  function emitStatus() {
+  function emitUserCaption() {
     const grassCount = countGrass();
     if (grassCount === 0) {
-      ctxInfo.onStatusChange('Empty route: no wild grass, zero progression', '#6a6a6a');
+      ctxInfo.onCaptionChange('No tall grass left on Route 1. Without encounters, progression stops flat.');
     } else if (wildLevel >= trainerLevel + 10) {
-      ctxInfo.onStatusChange(`Broken curve: Lv. ${wildLevel} wipes Lv. ${trainerLevel} starter`, '#b83232');
+      ctxInfo.onCaptionChange(
+        `Lv. ${wildLevel} wild spawns wipe a Lv. ${trainerLevel} starter on contact, resetting the whole curve.`,
+      );
     } else if (wildLevel >= trainerLevel + 5) {
-      ctxInfo.onStatusChange(`Steep spike: Lv. ${wildLevel} vs Lv. ${trainerLevel} starter`, '#c97a16');
+      ctxInfo.onCaptionChange(
+        `A Lv. ${wildLevel} spike outpaces a Lv. ${trainerLevel} starter before the curve can climb.`,
+      );
     } else {
-      ctxInfo.onStatusChange(`Balanced Route 1: Lv. ${trainerLevel} trainer · ${wins} wins`, '#3e8e46');
+      ctxInfo.onCaptionChange(LABS[0].caption);
     }
   }
 
   function computeLayout() {
-    const footerH = 62;
-    const padX = 18;
-    const padTop = 16;
+    const footerH = 44;
+    const padX = 12;
+    const padTop = 8;
     const availW = Math.max(200, ctxInfo.width - padX * 2);
     const availH = Math.max(140, ctxInfo.height - padTop - footerH);
     tileSize = Math.floor(Math.min(availW / COLS, availH / ROWS));
@@ -133,17 +133,17 @@ export function createRomLab(): LabInstance {
   function spawnBurst(cx: number, cy: number, color: string, count = 6) {
     if (ctxInfo.reducedMotion) return;
     for (let i = 0; i < count; i++) {
-      const a = (Math.PI * 2 * i) / count + Math.random() * 0.6;
-      const spd = 28 + Math.random() * 44;
+      const a = (Math.PI * 2 * i) / count + Math.random() * 0.5;
+      const spd = 26 + Math.random() * 40;
       particles.push({
         x: cx,
         y: cy,
         vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd - 16,
+        vy: Math.sin(a) * spd - 14,
         life: 0,
-        maxLife: 0.35 + Math.random() * 0.25,
+        maxLife: 0.34 + Math.random() * 0.2,
         color,
-        size: 2.5 + Math.random() * 2,
+        size: 2.5 + Math.random() * 1.5,
       });
     }
   }
@@ -154,18 +154,36 @@ export function createRomLab(): LabInstance {
     return t === 0 || t === 1;
   }
 
-  function startMove(nc: number, nr: number) {
+  function startMove(nc: number, nr: number, manual = false): boolean {
     if (!isWalkable(nc, nr)) return false;
     fromCol = trainerCol;
     fromRow = trainerRow;
     targetCol = nc;
     targetRow = nr;
-    moveT = 0;
     stepToggle = 1 - stepToggle;
     if (nc > trainerCol) facing = 'right';
     else if (nc < trainerCol) facing = 'left';
     else if (nr > trainerRow) facing = 'down';
     else if (nr < trainerRow) facing = 'up';
+
+    if (ctxInfo.reducedMotion) {
+      trainerCol = nc;
+      trainerRow = nr;
+      fromCol = nc;
+      fromRow = nr;
+      moveT = 1;
+      stepsSinceEncounter++;
+      if (grid[trainerRow][trainerCol] === 1 && stepsSinceEncounter >= 2) {
+        const chance = wildLevel >= 50 ? 0.55 : 0.4;
+        if (Math.random() < chance) {
+          triggerEncounter(manual);
+          finishEncounter();
+        }
+      }
+      return true;
+    }
+
+    moveT = 0;
     return true;
   }
 
@@ -182,19 +200,17 @@ export function createRomLab(): LabInstance {
       .filter(({ c, r }) => isWalkable(c, r) && r > 0 && r < ROWS - 1);
 
     if (candidates.length === 0) {
-      // Allow stepping onto entry/exit path tiles if boxed in
       const fallback = dirs
         .map(([dc, dr]) => ({ c: trainerCol + dc, r: trainerRow + dr }))
         .filter(({ c, r }) => isWalkable(c, r));
       if (fallback.length > 0) {
         const pick = fallback[Math.floor(Math.random() * fallback.length)];
-        startMove(pick.c, pick.r);
+        startMove(pick.c, pick.r, false);
       }
       return;
     }
 
-    // Slightly favor continuing straight or stepping into tall grass
-    const weighted: Array<{ c: number; r: number; w: number }> = candidates.map((cand) => {
+    const weighted = candidates.map((cand) => {
       let w = 1;
       if (cand.dir === facing) w += 1.4;
       if (grid[cand.r][cand.c] === 1) w += 1.3;
@@ -206,39 +222,38 @@ export function createRomLab(): LabInstance {
     for (const item of weighted) {
       roll -= item.w;
       if (roll <= 0) {
-        startMove(item.c, item.r);
+        startMove(item.c, item.r, false);
         return;
       }
     }
-    startMove(weighted[0].c, weighted[0].r);
+    startMove(weighted[0].c, weighted[0].r, false);
   }
 
-  function triggerEncounter() {
+  function triggerEncounter(manual: boolean) {
     const won = wildLevel <= trainerLevel + 4;
     encounter.active = true;
     encounter.timer = 0;
-    encounter.duration = won ? 1.35 : 1.65;
+    encounter.duration = won ? 1.25 : 1.5;
     encounter.wildLevel = wildLevel;
     encounter.won = won;
-    encounter.x = mapX + (trainerCol + 0.5) * tileSize;
-    encounter.y = mapY + (trainerRow + 0.5) * tileSize;
+    encounter.manual = manual;
     stepsSinceEncounter = 0;
 
+    const ex = mapX + (trainerCol + 0.5) * tileSize;
+    const ey = mapY + (trainerRow + 0.5) * tileSize;
     if (!won) {
-      shakeTimer = 0.42;
-      wipes++;
-      spawnBurst(encounter.x, encounter.y, '#d63d34', 10);
+      shakeTimer = ctxInfo.reducedMotion ? 0 : 0.42;
+      spawnBurst(ex, ey, '#111111', 8);
     } else {
-      spawnBurst(encounter.x, encounter.y, '#4ea854', 7);
+      spawnBurst(ex, ey, '#3d7a47', 6);
     }
   }
 
   function finishEncounter() {
     encounter.active = false;
     if (encounter.won) {
-      wins++;
       trainerLevel = Math.min(20, trainerLevel + 1);
-      levelUpFlash = 0.7;
+      levelUpFlash = ctxInfo.reducedMotion ? 0 : 0.65;
       curveHistory.push(trainerLevel);
     } else {
       trainerLevel = 5;
@@ -253,7 +268,10 @@ export function createRomLab(): LabInstance {
       curveHistory.push(1.5);
     }
     if (curveHistory.length > 18) curveHistory.shift();
-    emitStatus();
+    // Never spam aria-live from autonomous walker ticks; only update caption on manual step
+    if (encounter.manual) {
+      emitUserCaption();
+    }
   }
 
   function tileAtPoint(x: number, y: number): { c: number; r: number } | null {
@@ -268,25 +286,26 @@ export function createRomLab(): LabInstance {
     if (key === lastPaintedKey) return;
     lastPaintedKey = key;
 
-    // Don't trap trainer inside water
-    if (type === 2 && ((c === trainerCol && r === trainerRow) || (c === targetCol && r === targetRow))) {
+    if (
+      type === 2 &&
+      ((c === trainerCol && r === trainerRow) || (c === targetCol && r === targetRow))
+    ) {
       return;
     }
 
     grid[r][c] = type;
     const cx = mapX + (c + 0.5) * tileSize;
     const cy = mapY + (r + 0.5) * tileSize;
-    const color = type === 1 ? '#4ea854' : type === 2 ? '#5ba2d8' : '#cbb78a';
-    spawnBurst(cx, cy, color, 5);
-    emitStatus();
+    const color = type === 1 ? '#3d7a47' : type === 2 ? '#6e9ebb' : '#bfb396';
+    spawnBurst(cx, cy, color, 4);
+    emitUserCaption();
+    ctxInfo.requestRender();
   }
 
   function resetAll() {
     cloneDefaultMap();
     wildLevel = 5;
     trainerLevel = 5;
-    wins = 0;
-    wipes = 0;
     trainerCol = 5;
     trainerRow = 5;
     fromCol = 5;
@@ -296,23 +315,25 @@ export function createRomLab(): LabInstance {
     moveT = 1;
     facing = 'up';
     encounter.active = false;
+    shakeTimer = 0;
+    levelUpFlash = 0;
+    particles.length = 0;
     curveHistory = [5, 5, 5];
-    emitStatus();
+    emitUserCaption();
+    ctxInfo.requestRender();
   }
 
   function drawPixelTree(g: CanvasRenderingContext2D, x: number, y: number, s: number) {
-    g.fillStyle = '#a8d58b';
+    g.fillStyle = '#c2d8b4';
     g.fillRect(x, y, s, s);
     const p = s / 8;
-    // Trunk
-    g.fillStyle = '#7c5a3c';
+    g.fillStyle = '#7a6650';
     g.fillRect(x + p * 3, y + p * 5.6, p * 2, p * 2.1);
-    // Layered 8-bit canopy
-    g.fillStyle = '#245832';
+    g.fillStyle = '#2d5c36';
     g.fillRect(x + p * 1, y + p * 2.5, p * 6, p * 3.8);
-    g.fillStyle = '#337542';
+    g.fillStyle = '#3d7a47';
     g.fillRect(x + p * 1.5, y + p * 1.1, p * 5, p * 3.4);
-    g.fillStyle = '#4e9658';
+    g.fillStyle = '#5c9665';
     g.fillRect(x + p * 2.3, y + p * 1.6, p * 2.4, p * 1.5);
   }
 
@@ -328,11 +349,9 @@ export function createRomLab(): LabInstance {
     }
 
     if (t === 0) {
-      // Warm Route 1 dirt path
-      g.fillStyle = '#ece0be';
+      g.fillStyle = '#eee7d5';
       g.fillRect(x, y, s, s);
-      // Subtle pixel pebbles
-      g.fillStyle = '#d7c69c';
+      g.fillStyle = '#dcd2ba';
       if ((c + r) % 2 === 0) {
         g.fillRect(x + p * 1.5, y + p * 2, p, p);
         g.fillRect(x + p * 5.5, y + p * 5.5, p, p);
@@ -343,12 +362,10 @@ export function createRomLab(): LabInstance {
     }
 
     if (t === 1) {
-      // Natural 8-bit tall grass
-      g.fillStyle = '#89c973';
+      g.fillStyle = '#a4cc96';
       g.fillRect(x, y, s, s);
-      const sway = ctxInfo.reducedMotion ? 0 : Math.sin(time * 2.2 + c * 0.8 + r * 0.5) * 0.35 * p;
-      g.fillStyle = '#3f8742';
-      // 3 crisp pixel tufts
+      const sway = ctxInfo.reducedMotion ? 0 : Math.sin(time * 2.2 + c * 0.8 + r * 0.5) * 0.3 * p;
+      g.fillStyle = '#3d7a47';
       for (let i = 0; i < 3; i++) {
         const bx = x + p * (1.2 + i * 2.3) + sway;
         const by = y + p * (2.6 + (i % 2) * 1.8);
@@ -356,16 +373,15 @@ export function createRomLab(): LabInstance {
         g.fillRect(bx - p * 0.5, by + p * 0.7, p * 0.6, p * 1.6);
         g.fillRect(bx + p * 0.8, by + p * 0.9, p * 0.6, p * 1.5);
       }
-      g.fillStyle = '#2c6631';
+      g.fillStyle = '#2d5c36';
       g.fillRect(x + p * 1, y + p * 6.2, p * 6, p * 0.7);
       return;
     }
 
-    // t === 2: Water pond
-    g.fillStyle = '#589fd6';
+    g.fillStyle = '#8ab3cc';
     g.fillRect(x, y, s, s);
     const wave = ctxInfo.reducedMotion ? 0 : Math.floor((time * 2 + c + r) % 2);
-    g.fillStyle = '#a2d3f5';
+    g.fillStyle = '#c5dfee';
     g.fillRect(x + p * (1.5 + wave * 0.8), y + p * 2.2, p * 2.4, p * 0.75);
     g.fillRect(x + p * (3.8 - wave * 0.8), y + p * 5.2, p * 2.5, p * 0.75);
   }
@@ -376,29 +392,24 @@ export function createRomLab(): LabInstance {
     const oy = cy - s * 0.54;
     const bob = moveT < 1 && !ctxInfo.reducedMotion ? Math.sin(moveT * Math.PI) * -p * 0.85 : 0;
 
-    // Ground shadow
-    g.fillStyle = 'rgba(17, 17, 17, 0.22)';
+    g.fillStyle = 'rgba(17, 17, 17, 0.2)';
     g.fillRect(ox + p * 2.5, oy + p * 8.4, p * 5, p * 1.1);
 
     const y = oy + bob;
-    // Legs (2-frame stride)
-    g.fillStyle = '#25354a';
+    g.fillStyle = '#26323e';
     const legL = moveT < 1 && stepToggle === 0 ? p * 0.45 : 0;
     const legR = moveT < 1 && stepToggle === 1 ? p * 0.45 : 0;
     g.fillRect(ox + p * 3.1, y + p * 6.7 - legL, p * 1.5, p * 2);
     g.fillRect(ox + p * 5.4, y + p * 6.7 - legR, p * 1.5, p * 2);
 
-    // Jacket / torso
-    g.fillStyle = '#2f65a6';
+    g.fillStyle = '#3c5b78';
     g.fillRect(ox + p * 2.7, y + p * 4.4, p * 4.6, p * 2.6);
     g.fillStyle = '#ffffff';
     g.fillRect(ox + p * 4.5, y + p * 4.6, p * 1, p * 2.2);
 
-    // Head / face
-    g.fillStyle = '#f2caa3';
+    g.fillStyle = '#edd0b0';
     g.fillRect(ox + p * 3, y + p * 2.2, p * 4, p * 2.4);
 
-    // Eyes depending on direction
     g.fillStyle = '#111111';
     if (facing === 'down') {
       g.fillRect(ox + p * 3.7, y + p * 3.1, p * 0.7, p * 0.9);
@@ -409,99 +420,80 @@ export function createRomLab(): LabInstance {
       g.fillRect(ox + p * 5.9, y + p * 3.1, p * 0.7, p * 0.9);
     }
 
-    // Iconic red cap
-    g.fillStyle = '#d63d34';
+    g.fillStyle = '#b5433b';
     g.fillRect(ox + p * 2.4, y + p * 1.1, p * 5.2, p * 1.5);
     g.fillStyle = '#ffffff';
     g.fillRect(ox + p * 4.1, y + p * 1.4, p * 1.8, p * 0.7);
-    // Cap brim
-    g.fillStyle = '#b42c24';
+    g.fillStyle = '#8f3029';
     if (facing === 'left') g.fillRect(ox + p * 1.8, y + p * 2.1, p * 2.8, p * 0.55);
     else if (facing === 'right') g.fillRect(ox + p * 5.4, y + p * 2.1, p * 2.8, p * 0.55);
     else g.fillRect(ox + p * 2.5, y + p * 2.1, p * 5, p * 0.55);
   }
 
-  function drawWildSprite(g: CanvasRenderingContext2D, cx: number, cy: number, lv: number, time: number) {
-    const p = 3.2;
+  function drawWildSprite(
+    g: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    lv: number,
+    time: number,
+  ) {
+    const p = clamp(tileSize / 10, 2.2, 3.4);
     g.save();
     g.translate(cx, cy);
     if (lv >= 50) {
-      // Boss Lv. 100 Dragon silhouette with subtle glitch jitter
-      const jitter = !ctxInfo.reducedMotion && lv >= 80 ? (Math.sin(time * 42) > 0.6 ? 1.5 : 0) : 0;
+      const jitter = !ctxInfo.reducedMotion && lv >= 80 ? (Math.sin(time * 42) > 0.6 ? 1.4 : 0) : 0;
       g.translate(jitter, 0);
-      g.fillStyle = lv >= 80 ? '#111111' : '#8b2635';
-      // Wings
-      g.fillRect(-p * 5, -p * 3, p * 3, p * 3);
-      g.fillRect(p * 2, -p * 3, p * 3, p * 3);
-      // Body + horns
-      g.fillRect(-p * 2.2, -p * 2.5, p * 4.4, p * 5);
-      g.fillRect(-p * 3, -p * 4, p * 1.2, p * 1.8);
-      g.fillRect(p * 1.8, -p * 4, p * 1.2, p * 1.8);
-      // Glowing crimson eyes
-      g.fillStyle = '#ff4d4d';
-      g.fillRect(-p * 1.2, -p * 1.4, p * 0.8, p * 0.8);
-      g.fillRect(p * 0.4, -p * 1.4, p * 0.8, p * 0.8);
+      g.fillStyle = '#111111';
+      g.fillRect(-p * 4.8, -p * 2.8, p * 2.8, p * 2.8);
+      g.fillRect(p * 2, -p * 2.8, p * 2.8, p * 2.8);
+      g.fillRect(-p * 2.1, -p * 2.4, p * 4.2, p * 4.8);
+      g.fillRect(-p * 2.8, -p * 3.8, p * 1.1, p * 1.6);
+      g.fillRect(p * 1.7, -p * 3.8, p * 1.1, p * 1.6);
+      g.fillStyle = '#ffffff';
+      g.fillRect(-p * 1.2, -p * 1.3, p * 0.8, p * 0.8);
+      g.fillRect(p * 0.4, -p * 1.3, p * 0.8, p * 0.8);
     } else if (lv >= 18) {
-      // Mid-tier horned wolf/beast
-      g.fillStyle = '#c46c22';
-      g.fillRect(-p * 3, -p * 1.5, p * 6, p * 3.5);
-      g.fillRect(-p * 2.5, -p * 3, p * 1.2, p * 1.5);
-      g.fillRect(p * 1.3, -p * 3, p * 1.2, p * 1.5);
-      g.fillStyle = '#111111';
-      g.fillRect(-p * 1.4, -p * 0.4, p * 0.8, p * 0.8);
-      g.fillRect(p * 0.6, -p * 0.4, p * 0.8, p * 0.8);
+      g.fillStyle = '#4a4a4a';
+      g.fillRect(-p * 2.8, -p * 1.4, p * 5.6, p * 3.2);
+      g.fillRect(-p * 2.4, -p * 2.8, p * 1.1, p * 1.4);
+      g.fillRect(p * 1.3, -p * 2.8, p * 1.1, p * 1.4);
+      g.fillStyle = '#ffffff';
+      g.fillRect(-p * 1.3, -p * 0.4, p * 0.75, p * 0.75);
+      g.fillRect(p * 0.55, -p * 0.4, p * 0.75, p * 0.75);
     } else {
-      // Cute Route 1 pixel bird / sprout
-      g.fillStyle = '#7d6247';
-      g.fillRect(-p * 2.2, -p * 1.6, p * 4.4, p * 3.4);
-      g.fillStyle = '#e7d5ad';
-      g.fillRect(-p * 1.4, 0, p * 2.8, p * 1.6);
-      g.fillStyle = '#e09a2b';
-      g.fillRect(p * 2, -p * 0.6, p * 1.2, p * 0.9);
+      g.fillStyle = '#6f5c47';
+      g.fillRect(-p * 2.1, -p * 1.5, p * 4.2, p * 3.2);
+      g.fillStyle = '#ebe0c5';
+      g.fillRect(-p * 1.3, 0, p * 2.6, p * 1.5);
       g.fillStyle = '#111111';
-      g.fillRect(p * 0.4, -p * 0.9, p * 0.8, p * 0.8);
+      g.fillRect(p * 0.4, -p * 0.8, p * 0.75, p * 0.75);
     }
     g.restore();
   }
 
-  function drawSparkline(g: CanvasRenderingContext2D) {
-    const stripY = mapY + mapH + 14;
-    const stripH = Math.max(36, ctxInfo.height - stripY - 10);
+  function drawMinimalProgression(g: CanvasRenderingContext2D) {
+    const stripY = mapY + mapH + 12;
     const leftX = mapX;
     const rightX = mapX + mapW;
 
-    // Hairline separator
-    g.strokeStyle = '#e5e5e5';
-    g.lineWidth = 1;
-    g.beginPath();
-    g.moveTo(leftX, stripY - 4);
-    g.lineTo(rightX, stripY - 4);
-    g.stroke();
-
-    // Left stats block
-    g.font = '600 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    g.font = '500 12px ui-monospace, SFMono-Regular, Menlo, monospace';
     g.textAlign = 'left';
-    g.textBaseline = 'top';
-    g.fillStyle = '#111111';
-    g.fillText(`STARTER LV.${trainerLevel}`, leftX, stripY + 3);
-
-    g.font = '500 10.5px ui-sans-serif, system-ui, sans-serif';
+    g.textBaseline = 'middle';
     g.fillStyle = '#6a6a6a';
-    g.fillText(`Wild Lv.${wildLevel}  ·  ${wins} wins  ·  ${wipes} wipes`, leftX, stripY + 19);
+    g.fillText(`Lv. ${trainerLevel}`, leftX, stripY + 12, Math.max(60, mapW * 0.35));
 
-    // Right sparkline: Balance Curve
-    const chartW = Math.min(168, mapW * 0.42);
+    const chartW = Math.min(180, mapW * 0.48);
     const chartX = rightX - chartW;
-    const chartY = stripY + 4;
-    const chartH = Math.min(28, stripH - 8);
+    const chartY = stripY + 2;
+    const chartH = 20;
 
-    // Ideal gentle curve dashed baseline
     g.save();
     g.setLineDash([2, 3]);
-    g.strokeStyle = '#d4d4d4';
+    g.strokeStyle = '#dddddd';
+    g.lineWidth = 1;
     g.beginPath();
-    g.moveTo(chartX, chartY + chartH - 3);
-    g.lineTo(chartX + chartW, chartY + 4);
+    g.moveTo(chartX, chartY + chartH - 2);
+    g.lineTo(chartX + chartW, chartY + 2);
     g.stroke();
     g.restore();
 
@@ -515,16 +507,11 @@ export function createRomLab(): LabInstance {
         if (i === 0) g.moveTo(px, py);
         else g.lineTo(px, py);
       }
-      g.strokeStyle = broken ? '#b83232' : '#3e8e46';
-      g.lineWidth = 1.8;
+      g.strokeStyle = broken ? '#111111' : '#3d7a47';
+      g.lineWidth = 1.6;
       g.lineJoin = 'round';
       g.stroke();
     }
-
-    g.font = '500 9.5px ui-sans-serif, system-ui, sans-serif';
-    g.textAlign = 'right';
-    g.fillStyle = '#888888';
-    g.fillText('progression curve', rightX, chartY + chartH + 2);
   }
 
   return {
@@ -533,7 +520,6 @@ export function createRomLab(): LabInstance {
       ctxInfo = ctx;
       cloneDefaultMap();
       computeLayout();
-      emitStatus();
     },
     resize(width, height, dpr) {
       ctxInfo.width = width;
@@ -541,7 +527,29 @@ export function createRomLab(): LabInstance {
       ctxInfo.dpr = dpr;
       computeLayout();
     },
+    setReducedMotion(reduced) {
+      ctxInfo.reducedMotion = reduced;
+      if (reduced) {
+        if (moveT < 1) {
+          trainerCol = targetCol;
+          trainerRow = targetRow;
+          fromCol = targetCol;
+          fromRow = targetRow;
+          moveT = 1;
+        }
+        if (encounter.active) {
+          finishEncounter();
+        }
+        shakeTimer = 0;
+        levelUpFlash = 0;
+        particles.length = 0;
+      }
+    },
     update(dt) {
+      if (ctxInfo.reducedMotion) {
+        return false;
+      }
+
       shakeTimer = Math.max(0, shakeTimer - dt);
       levelUpFlash = Math.max(0, levelUpFlash - dt);
 
@@ -559,22 +567,21 @@ export function createRomLab(): LabInstance {
         if (encounter.timer >= encounter.duration) {
           finishEncounter();
         }
-        return;
+        return true;
       }
 
       if (moveT < 1) {
-        const speed = ctxInfo.reducedMotion ? 8 : 3.4;
-        moveT = Math.min(1, moveT + dt * speed);
+        moveT = Math.min(1, moveT + dt * 3.4);
         if (moveT >= 1) {
           trainerCol = targetCol;
           trainerRow = targetRow;
-          idleTimer = ctxInfo.reducedMotion ? 0.55 : 0.14;
+          idleTimer = 0.16;
           stepsSinceEncounter++;
 
           if (grid[trainerRow][trainerCol] === 1 && stepsSinceEncounter >= 2) {
             const chance = wildLevel >= 50 ? 0.48 : 0.34;
             if (Math.random() < chance) {
-              triggerEncounter();
+              triggerEncounter(false);
             }
           }
         }
@@ -584,21 +591,21 @@ export function createRomLab(): LabInstance {
           pickNextAutoStep();
         }
       }
+
+      return true;
     },
     draw(g, time) {
       g.save();
       g.scale(ctxInfo.dpr, ctxInfo.dpr);
       g.clearRect(0, 0, ctxInfo.width, ctxInfo.height);
 
-      // Subtle screen shake on instant KO
+      // Decaying-sine shake on instant KO (not raw Math.random)
       if (shakeTimer > 0 && !ctxInfo.reducedMotion) {
-        const mag = shakeTimer * 10;
-        g.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+        const norm = shakeTimer / 0.42;
+        const sx = Math.sin(shakeTimer * 74) * 5 * norm * norm;
+        const sy = Math.cos(shakeTimer * 51) * 2.5 * norm * norm;
+        g.translate(sx, sy);
       }
-
-      // Draw crisp outer frame around Route 1 map
-      g.fillStyle = '#f8f8f6';
-      g.fillRect(mapX - 2, mapY - 2, mapW + 4, mapH + 4);
 
       for (let r = 0; r < ROWS; r++) {
         for (let c = 0; c < COLS; c++) {
@@ -606,108 +613,103 @@ export function createRomLab(): LabInstance {
         }
       }
 
-      // Subtle tile grid hairlines on interior playable area
+      // Batched interior tile grid hairlines (single beginPath/stroke)
       g.strokeStyle = 'rgba(17, 17, 17, 0.06)';
       g.lineWidth = 1;
+      g.beginPath();
       for (let c = 1; c < COLS; c++) {
-        g.beginPath();
-        g.moveTo(mapX + c * tileSize + 0.5, mapY + tileSize);
-        g.lineTo(mapX + c * tileSize + 0.5, mapY + mapH - tileSize);
-        g.stroke();
+        const gx = mapX + c * tileSize + 0.5;
+        g.moveTo(gx, mapY + tileSize);
+        g.lineTo(gx, mapY + mapH - tileSize);
       }
       for (let r = 1; r < ROWS; r++) {
-        g.beginPath();
-        g.moveTo(mapX + tileSize, mapY + r * tileSize + 0.5);
-        g.lineTo(mapX + mapW - tileSize, mapY + r * tileSize + 0.5);
-        g.stroke();
+        const gy = mapY + r * tileSize + 0.5;
+        g.moveTo(mapX + tileSize, gy);
+        g.lineTo(mapX + mapW - tileSize, gy);
       }
+      g.stroke();
 
-      // Outer 1px drafting border
+      // Crisp 1px outer map frame
       g.strokeStyle = '#111111';
-      g.lineWidth = 1.25;
+      g.lineWidth = 1.2;
       g.strokeRect(mapX - 0.5, mapY - 0.5, mapW + 1, mapH + 1);
 
-      // Trainer position
       const tx = mapX + (lerp(fromCol, targetCol, moveT) + 0.5) * tileSize;
       const ty = mapY + (lerp(fromRow, targetRow, moveT) + 0.5) * tileSize;
+
+      // Highlight tile directly on encounter
+      if (encounter.active) {
+        const tileX = mapX + trainerCol * tileSize;
+        const tileY = mapY + trainerRow * tileSize;
+        g.strokeStyle = encounter.won ? '#3d7a47' : '#111111';
+        g.lineWidth = 2;
+        g.strokeRect(tileX + 1, tileY + 1, tileSize - 2, tileSize - 2);
+      }
+
       drawTrainer(g, tx, ty, tileSize);
 
-      // Level-up tiny floating +1 badge
       if (levelUpFlash > 0) {
         g.save();
         g.globalAlpha = clamp(levelUpFlash * 1.6, 0, 1);
-        g.font = '700 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+        g.font = '600 12px ui-monospace, SFMono-Regular, Menlo, monospace';
         g.textAlign = 'center';
-        g.fillStyle = '#2d7a36';
-        g.fillText(`+1 LV`, tx, ty - tileSize * 0.65 - (0.7 - levelUpFlash) * 16);
+        g.textBaseline = 'bottom';
+        g.fillStyle = '#3d7a47';
+        g.fillText('+1', tx, ty - tileSize * 0.55 - (0.65 - levelUpFlash) * 14);
         g.restore();
       }
 
-      // Particles
       for (const pt of particles) {
-        const alpha = 1 - pt.life / pt.maxLife;
         g.fillStyle = pt.color;
-        g.globalAlpha = alpha;
+        g.globalAlpha = 1 - pt.life / pt.maxLife;
         g.fillRect(pt.x - pt.size * 0.5, pt.y - pt.size * 0.5, pt.size, pt.size);
       }
       g.globalAlpha = 1;
 
-      // Encounter pop-up card
+      // On-tile encounter display (no popup card box)
       if (encounter.active) {
         const progress = encounter.timer / encounter.duration;
-        const popScale = progress < 0.14 ? progress / 0.14 : 1;
-
-        // Crisp "!" bubble above trainer on initial frame
-        if (progress < 0.35) {
-          g.fillStyle = '#ffffff';
-          g.strokeStyle = '#111111';
-          g.lineWidth = 1.2;
-          g.fillRect(tx - 8, ty - tileSize * 0.95, 16, 15);
-          g.strokeRect(tx - 8, ty - tileSize * 0.95, 16, 15);
-          g.font = '700 11px ui-monospace, monospace';
+        if (progress < 0.28) {
+          g.font = '700 12px ui-monospace, SFMono-Regular, Menlo, monospace';
           g.textAlign = 'center';
-          g.textBaseline = 'middle';
-          g.fillStyle = encounter.won ? '#111111' : '#b83232';
-          g.fillText('!', tx, ty - tileSize * 0.95 + 8);
+          g.textBaseline = 'bottom';
+          g.fillStyle = '#111111';
+          g.fillText('!', tx, ty - tileSize * 0.52);
         } else {
-          // Miniature crisp battle card floating neatly inside map bounds
-          const cardW = 132;
-          const cardH = 54;
-          const cardX = clamp(tx - cardW * 0.5, mapX + 8, mapX + mapW - cardW - 8);
-          const cardY = clamp(ty - tileSize * 0.7 - cardH, mapY + 8, mapY + mapH - cardH - 8);
+          // Wild sprite emerges directly beside/above the trainer on the tile
+          const side = trainerCol < COLS - 3 ? 1 : -1;
+          const spriteX = clamp(tx + side * tileSize * 0.72, mapX + tileSize + 14, mapX + mapW - tileSize - 14);
+          const spriteY = clamp(ty - tileSize * 0.12, mapY + tileSize + 14, mapY + mapH - tileSize - 10);
+          const pop = clamp((progress - 0.28) / 0.14, 0, 1);
 
           g.save();
-          g.translate(cardX + cardW * 0.5, cardY + cardH * 0.5);
-          g.scale(popScale, popScale);
-          g.translate(-cardW * 0.5, -cardH * 0.5);
+          g.globalAlpha = pop;
+          drawWildSprite(g, spriteX, spriteY, encounter.wildLevel, time);
 
-          g.fillStyle = '#ffffff';
-          g.fillRect(0, 0, cardW, cardH);
-          g.strokeStyle = encounter.won ? '#111111' : '#b83232';
-          g.lineWidth = 1.5;
-          g.strokeRect(0, 0, cardW, cardH);
+          const labelY = Math.max(mapY + tileSize + 2, spriteY - tileSize * 0.58);
+          const badge =
+            progress > 0.62
+              ? encounter.won
+                ? `Lv.${encounter.wildLevel} · +1`
+                : `Lv.${encounter.wildLevel} · KO`
+              : `Lv.${encounter.wildLevel}`;
 
-          drawWildSprite(g, 28, 28, encounter.wildLevel, time);
+          g.font = '600 12px ui-monospace, SFMono-Regular, Menlo, monospace';
+          const tw = g.measureText(badge).width + 10;
+          const bx = clamp(spriteX - tw * 0.5, mapX + 6, mapX + mapW - tw - 6);
+          const by = Math.max(mapY + 6, labelY - 14);
 
-          g.textAlign = 'left';
-          g.textBaseline = 'top';
-          g.font = '700 11px ui-monospace, SFMono-Regular, Menlo, monospace';
-          g.fillStyle = '#111111';
-          g.fillText(`WILD LV.${encounter.wildLevel}`, 54, 10);
-
-          g.font = '600 10.5px ui-sans-serif, system-ui, sans-serif';
-          if (progress > 0.6) {
-            g.fillStyle = encounter.won ? '#2e7d36' : '#b83232';
-            g.fillText(encounter.won ? 'Victory (+1 Lv)' : 'Instant KO!', 54, 29);
-          } else {
-            g.fillStyle = '#6a6a6a';
-            g.fillText(`vs Lv.${trainerLevel}`, 54, 29);
-          }
+          g.fillStyle = 'rgba(255, 255, 255, 0.92)';
+          g.fillRect(bx, by, tw, 18);
+          g.fillStyle = encounter.won ? '#3d7a47' : '#111111';
+          g.textAlign = 'center';
+          g.textBaseline = 'middle';
+          g.fillText(badge, bx + tw * 0.5, by + 9, tw - 4);
           g.restore();
         }
       }
 
-      drawSparkline(g);
+      drawMinimalProgression(g);
       g.restore();
     },
     onPointerDown(x, y) {
@@ -716,7 +718,6 @@ export function createRomLab(): LabInstance {
       painting = true;
       lastPaintedKey = '';
       const desired: TileType = brush === 'grass' ? 1 : brush === 'water' ? 2 : 0;
-      // Clicking a tile that already matches the active brush toggles it back to path
       paintTarget = grid[hit.r][hit.c] === desired ? 0 : desired;
       paintTile(hit.c, hit.r, paintTarget);
       return true;
@@ -732,26 +733,22 @@ export function createRomLab(): LabInstance {
     },
     onKeyDown(key) {
       if (encounter.active || moveT < 0.7) return false;
-      if (key === 'ArrowUp' || key === 'w' || key === 'W') return startMove(trainerCol, trainerRow - 1);
-      if (key === 'ArrowDown' || key === 's' || key === 'S') return startMove(trainerCol, trainerRow + 1);
-      if (key === 'ArrowLeft' || key === 'a' || key === 'A') return startMove(trainerCol - 1, trainerRow);
-      if (key === 'ArrowRight' || key === 'd' || key === 'D') return startMove(trainerCol + 1, trainerRow);
+      if (key === 'ArrowUp' || key === 'w' || key === 'W') return startMove(trainerCol, trainerRow - 1, true);
+      if (key === 'ArrowDown' || key === 's' || key === 'S') return startMove(trainerCol, trainerRow + 1, true);
+      if (key === 'ArrowLeft' || key === 'a' || key === 'A') return startMove(trainerCol - 1, trainerRow, true);
+      if (key === 'ArrowRight' || key === 'd' || key === 'D') return startMove(trainerCol + 1, trainerRow, true);
       return false;
     },
     setParam(name, value) {
       if (name === 'wildLevel') {
         wildLevel = clamp(Number(value), 3, 100);
-        emitStatus();
+        emitUserCaption();
       } else if (name === 'brush' && (value === 'grass' || value === 'path' || value === 'water')) {
         brush = value;
       }
     },
     triggerAction(action) {
       if (action === 'reset') resetAll();
-      if (action === 'lv100') {
-        wildLevel = 100;
-        emitStatus();
-      }
     },
     getState() {
       return { wildLevel, brush, trainerLevel };
