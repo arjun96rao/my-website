@@ -698,9 +698,9 @@ export function eggWholeGeometry() {
 
 function crackJag(ang, seed) {
   return (
-    0.007 * Math.sin(ang * 6 + seed) +
-    0.004 * Math.sin(ang * 11 - seed * 1.4) +
-    0.003 * Math.cos(ang * 16 + seed)
+    0.012 * Math.sin(ang * 5 + seed) +
+    0.006 * Math.sin(ang * 9 - seed * 1.3) +
+    0.004 * Math.cos(ang * 13 + seed)
   );
 }
 
@@ -767,25 +767,49 @@ export function shellHalfGeometry(top = 1, seed = 1) {
   return finish(positions, uvs, indices);
 }
 
-function leafOutlineGeometry(length, width, segs, curl, tip) {
-  const positions = [0, curl * 0.4, 0];
-  const uvs = [0.5, 0.5];
+function leafOutlineGeometry(length, width, segs, curl, kind) {
+  const half = Math.max(8, Math.floor(segs / 2));
+  const positions = [0, curl * 0.55, length * 0.38];
+  const uvs = [0.5, 0.38];
   const indices = [];
-  for (let i = 0; i <= segs; i++) {
-    const t = i / segs;
-    const ang = t * Math.PI * 2;
-    const along = 0.5 - 0.5 * Math.cos(ang);
-    const side = Math.sin(ang);
-    const belly = Math.sin(Math.pow(along, 0.85) * Math.PI);
-    const point = along > 0.72 ? 1 - (along - 0.72) * tip : 1;
-    const x = side * width * belly * point;
-    const z = (along - 0.22) * length;
-    const y = curl * belly * (0.25 + 0.75 * along);
-    positions.push(x, y, z);
-    uvs.push(0.5 + x / (width * 2.4), along);
+
+  function halfWidth(t, side) {
+    const u = clamp(t, 0, 1);
+    if (kind === 'petal') {
+      const cap = Math.sin(Math.PI * u);
+      const round = Math.pow(Math.max(0, cap), 0.55);
+      return width * round;
+    }
+    let w;
+    if (u < 0.14) {
+      const k = u / 0.14;
+      w = 0.42 + 0.58 * Math.sqrt(k);
+    } else if (u < 0.62) {
+      w = 0.96 + 0.04 * Math.sin(((u - 0.14) / 0.48) * Math.PI);
+    } else {
+      const k = (u - 0.62) / 0.38;
+      w = Math.pow(Math.max(0, 1 - k), 1.05);
+    }
+    const serr = 1 + 0.07 * Math.sin(u * 18 + side * 1.4);
+    return width * w * serr;
   }
-  for (let i = 1; i <= segs; i++) {
-    indices.push(0, i, i + 1);
+
+  const outline = [];
+  for (let i = 0; i <= half; i++) outline.push([-1, i / half]);
+  for (let i = half - 1; i >= 1; i--) outline.push([1, i / half]);
+
+  for (let i = 0; i < outline.length; i++) {
+    const side = outline[i][0];
+    const t = outline[i][1];
+    const x = side * halfWidth(t, side);
+    const z = t * length;
+    const y = curl * Math.sin(t * Math.PI) * (0.35 + 0.65 * t);
+    positions.push(x, y, z);
+    uvs.push(0.5 + x / (width * 2.2), t);
+  }
+  const count = outline.length;
+  for (let i = 0; i < count; i++) {
+    indices.push(0, 1 + i, 1 + ((i + 1) % count));
   }
   const geo = new BufferGeometry();
   geo.setAttribute('position', new Float32BufferAttribute(positions, 3));
@@ -796,11 +820,11 @@ function leafOutlineGeometry(length, width, segs, curl, tip) {
 }
 
 export function cilantroGeometry() {
-  return leafOutlineGeometry(0.168, 0.062, 40, 0.016, 1.45);
+  return leafOutlineGeometry(0.22, 0.072, 36, 0.012, 'leaf');
 }
 
 export function petalGeometry() {
-  return leafOutlineGeometry(0.11, 0.052, 36, 0.012, 0.42);
+  return leafOutlineGeometry(0.13, 0.058, 32, 0.01, 'petal');
 }
 
 export function chiliGeometry() {
