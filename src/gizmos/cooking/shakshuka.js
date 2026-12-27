@@ -8,6 +8,7 @@ import {
   Sprite,
   SpriteMaterial,
   DoubleSide,
+  FrontSide,
 } from 'three';
 import { mulberry32, clamp, yieldMain } from './noise.js';
 import {
@@ -17,9 +18,10 @@ import {
   kidneyGeometry,
   eggWhiteGeometry,
   yolkGeometry,
+  eggBlobGeometry,
+  eggWholeGeometry,
   shellHalfGeometry,
   chiliGeometry,
-  onionGeometry,
   tomatoChunkGeometry,
   bubbleGeometry,
   rippleGeometry,
@@ -29,13 +31,13 @@ import {
 
 const dummy = new Object3D();
 
-const HOVER = 0.35;
-const OPEN = 0.18;
-const FALL = 0.43;
+const HOVER = 0.72;
+const OPEN = 0.22;
+const FALL = 0.55;
 const SPREAD = 0.9;
 const SETTLE = 1.5;
 const STAGGER = 0.55;
-const SHELL_LEAVE = 0.4;
+const SHELL_LEAVE = 0.28;
 
 export async function buildShakshuka(maps) {
   const root = new Group();
@@ -48,9 +50,9 @@ export async function buildShakshuka(maps) {
   const ironMat = new MeshStandardMaterial({
     map: maps.iron.map,
     roughnessMap: maps.iron.roughnessMap,
-    color: 0x3a3835,
-    roughness: 0.68,
-    metalness: 0.15,
+    color: 0x5c5046,
+    roughness: 0.46,
+    metalness: 0.38,
   });
   const skillet = new Group();
   const panGeo = skilletGeometry();
@@ -58,73 +60,68 @@ export async function buildShakshuka(maps) {
   geometries.push(panGeo, handleGeo);
   const pan = new Mesh(panGeo, ironMat);
   const handle = new Mesh(handleGeo, ironMat);
-  pan.castShadow = true;
-  pan.receiveShadow = false;
+  pan.castShadow = false;
+  pan.receiveShadow = true;
   handle.castShadow = true;
-  handle.receiveShadow = false;
   skillet.add(pan, handle);
   skillet.userData.layer = { id: 'skillet', name: 'Cast iron skillet', tradition: 'Shared' };
   root.add(skillet);
   layers.push(skillet);
 
-  const sauceMat = new MeshPhysicalMaterial({
+  const sauceMat = new MeshStandardMaterial({
     map: maps.tomato.map,
     roughnessMap: maps.tomato.roughnessMap,
     color: 0xffffff,
-    roughness: 0.26,
+    roughness: 0.46,
     metalness: 0.0,
-    clearcoat: 0.62,
-    clearcoatRoughness: 0.18,
-    vertexColors: true,
-    side: DoubleSide,
+    side: FrontSide,
   });
   const sauce = new Group();
-  const sauceGeo = skilletSauceGeometry(33, 1.53, 112);
+  const sauceGeo = skilletSauceGeometry(33, 1.55, 96);
   geometries.push(sauceGeo);
   const sauceMesh = new Mesh(sauceGeo, sauceMat);
-  sauceMesh.receiveShadow = true;
+  sauceMesh.receiveShadow = false;
   sauce.add(sauceMesh);
 
-  const onionMat = new MeshStandardMaterial({
-    color: 0xe4c48a,
-    roughness: 0.5,
-    transparent: true,
-    opacity: 0.92,
-  });
-  const onionGeo = onionGeometry();
-  geometries.push(onionGeo);
-  const onions = new InstancedMesh(onionGeo, onionMat, 36);
-  for (let i = 0; i < 36; i++) {
-    const a = rand() * Math.PI * 2;
-    const r = rand() * 1.28;
-    dummy.position.set(Math.cos(a) * r, 0.078, Math.sin(a) * r);
-    dummy.rotation.set(rand() * 0.4, rand() * 6, rand() * 0.4);
-    dummy.scale.setScalar(0.95 + rand() * 0.7);
-    dummy.updateMatrix();
-    onions.setMatrixAt(i, dummy.matrix);
-  }
-  onions.instanceMatrix.needsUpdate = true;
-  sauce.add(onions);
-
   const chunkMat = new MeshStandardMaterial({
-    color: 0xc44532,
-    roughness: 0.42,
+    color: 0xb43a22,
+    roughness: 0.46,
   });
   const chunkGeo = tomatoChunkGeometry();
   geometries.push(chunkGeo);
-  const chunks = new InstancedMesh(chunkGeo, chunkMat, 32);
-  for (let i = 0; i < 32; i++) {
+  const chunks = new InstancedMesh(chunkGeo, chunkMat, 48);
+  for (let i = 0; i < 48; i++) {
     const a = rand() * Math.PI * 2;
-    const r = 0.1 + rand() * 1.26;
-    dummy.position.set(Math.cos(a) * r, 0.072, Math.sin(a) * r);
-    dummy.rotation.set(rand(), rand() * 6, rand());
-    dummy.scale.setScalar(0.85 + rand() * 0.7);
+    const r = 0.12 + rand() * 1.18;
+    dummy.position.set(Math.cos(a) * r, 0.432, Math.sin(a) * r);
+    dummy.rotation.set(rand() * 0.5, rand() * 6, rand() * 0.4);
+    dummy.scale.set(1.05 + rand() * 0.38, 0.82 + rand() * 0.2, 0.98 + rand() * 0.32);
     dummy.updateMatrix();
     chunks.setMatrixAt(i, dummy.matrix);
   }
   chunks.instanceMatrix.needsUpdate = true;
   sauce.add(chunks);
-  sauce.position.y = 0.02;
+
+  const onionMat = new MeshStandardMaterial({
+    color: 0xf8f0dc,
+    roughness: 0.32,
+    metalness: 0,
+    transparent: true,
+    opacity: 0.62,
+  });
+  const onions = new InstancedMesh(chunkGeo, onionMat, 22);
+  for (let i = 0; i < 22; i++) {
+    const a = rand() * Math.PI * 2;
+    const r = 0.16 + rand() * 1.12;
+    dummy.position.set(Math.cos(a) * r, 0.436, Math.sin(a) * r);
+    dummy.rotation.set(rand() * 0.4, rand() * 6, rand() * 0.3);
+    dummy.scale.set(0.28 + rand() * 0.08, 0.16 + rand() * 0.05, 0.26 + rand() * 0.07);
+    dummy.updateMatrix();
+    onions.setMatrixAt(i, dummy.matrix);
+  }
+  onions.instanceMatrix.needsUpdate = true;
+  sauce.add(onions);
+  sauce.position.y = 0.0;
   sauce.userData.layer = { id: 'sauce', name: 'Tomato and onion sauce', tradition: 'North African' };
   root.add(sauce);
   layers.push(sauce);
@@ -132,30 +129,56 @@ export async function buildShakshuka(maps) {
 
   const beanMat = new MeshPhysicalMaterial({
     map: maps.bean.map,
-    color: 0xd46a52,
-    roughness: 0.34,
-    metalness: 0.02,
-    clearcoat: 0.42,
-    clearcoatRoughness: 0.24,
+    color: 0xffffff,
+    roughness: 0.18,
+    metalness: 0.0,
+    clearcoat: 0.88,
+    clearcoatRoughness: 0.12,
   });
   const beansG = new Group();
   const beanCount = 90;
   const beanGeo = kidneyGeometry();
   geometries.push(beanGeo);
   const beans = new InstancedMesh(beanGeo, beanMat, beanCount);
-  beans.castShadow = true;
-  for (let i = 0; i < beanCount; i++) {
+  beans.castShadow = false;
+  const placed = [];
+  let guard = 0;
+  while (placed.length < beanCount && guard < 8000) {
+    guard += 1;
     const a = rand() * Math.PI * 2;
-    const r = 0.12 + rand() * 1.18;
-    dummy.position.set(Math.cos(a) * r, 0.034 + rand() * 0.014, Math.sin(a) * r);
-    dummy.rotation.set((rand() - 0.5) * 0.55, rand() * 6, (rand() - 0.5) * 0.45);
-    dummy.scale.setScalar(0.078 + rand() * 0.02);
+    const r = Math.sqrt(rand()) * 1.28;
+    const x = Math.cos(a) * r;
+    const z = Math.sin(a) * r;
+    const nearEgg = (x + 0.48) * (x + 0.48) + (z - 0.16) * (z - 0.16) < 0.055;
+    if (nearEgg) continue;
+    let ok = true;
+    for (let p = 0; p < placed.length; p++) {
+      const dx = x - placed[p][0];
+      const dz = z - placed[p][1];
+      if (dx * dx + dz * dz < 0.016) {
+        ok = false;
+        break;
+      }
+    }
+    if (!ok) continue;
+    placed.push([x, z]);
+    dummy.position.set(x, 0.404 + rand() * 0.005, z);
+    dummy.rotation.set((rand() - 0.5) * 0.5, rand() * 6, (rand() - 0.5) * 0.4);
+    dummy.scale.setScalar(0.108 + rand() * 0.016);
     dummy.updateMatrix();
-    beans.setMatrixAt(i, dummy.matrix);
+    beans.setMatrixAt(placed.length - 1, dummy.matrix);
+  }
+  while (placed.length < beanCount) {
+    dummy.position.set((rand() - 0.5) * 1.4, 0.404, (rand() - 0.5) * 1.4);
+    dummy.rotation.set(0, rand() * 6, 0);
+    dummy.scale.setScalar(0.11);
+    dummy.updateMatrix();
+    beans.setMatrixAt(placed.length, dummy.matrix);
+    placed.push([0, 0]);
   }
   beans.instanceMatrix.needsUpdate = true;
   beansG.add(beans);
-  beansG.position.y = 0.03;
+  beansG.position.y = 0.0;
   beansG.userData.layer = { id: 'rajma', name: 'Spiced rajma', tradition: 'Indian' };
   root.add(beansG);
   layers.push(beansG);
@@ -163,22 +186,22 @@ export async function buildShakshuka(maps) {
 
   const tadka = new Group();
   const gheeMat = new MeshPhysicalMaterial({
-    color: 0xc43314,
-    roughness: 0.14,
-    clearcoat: 0.85,
+    color: 0xa83216,
+    roughness: 0.16,
+    clearcoat: 0.8,
     transparent: true,
-    opacity: 0.78,
+    opacity: 0.72,
   });
-  const chiliMat = new MeshStandardMaterial({ color: 0x8e1c14, roughness: 0.42 });
+  const chiliMat = new MeshStandardMaterial({ color: 0x7a1812, roughness: 0.42 });
   const oilGeo = oilDropGeometry();
   const chiliGeo = chiliGeometry();
   geometries.push(oilGeo, chiliGeo);
-  const oils = new InstancedMesh(oilGeo, gheeMat, 22);
-  for (let i = 0; i < 22; i++) {
+  const oils = new InstancedMesh(oilGeo, gheeMat, 18);
+  for (let i = 0; i < 18; i++) {
     const a = rand() * Math.PI * 2;
-    const r = rand() * 1.2;
-    dummy.position.set(Math.cos(a) * r, 0.062, Math.sin(a) * r);
-    dummy.scale.setScalar(0.022 + rand() * 0.02);
+    const r = rand() * 1.12;
+    dummy.position.set(Math.cos(a) * r, 0.434, Math.sin(a) * r);
+    dummy.scale.setScalar(0.02 + rand() * 0.016);
     dummy.rotation.set(0, rand() * 6, 0);
     dummy.updateMatrix();
     oils.setMatrixAt(i, dummy.matrix);
@@ -188,8 +211,8 @@ export async function buildShakshuka(maps) {
   const chilies = new InstancedMesh(chiliGeo, chiliMat, 7);
   for (let i = 0; i < 7; i++) {
     const a = rand() * Math.PI * 2;
-    const r = 0.22 + rand() * 0.9;
-    dummy.position.set(Math.cos(a) * r, 0.07, Math.sin(a) * r);
+    const r = 0.22 + rand() * 0.82;
+    dummy.position.set(Math.cos(a) * r, 0.436, Math.sin(a) * r);
     dummy.rotation.set(Math.PI / 2, rand() * 6, rand());
     dummy.scale.setScalar(0.85 + rand() * 0.3);
     dummy.updateMatrix();
@@ -197,7 +220,7 @@ export async function buildShakshuka(maps) {
   }
   chilies.instanceMatrix.needsUpdate = true;
   tadka.add(chilies);
-  tadka.position.y = 0.04;
+  tadka.position.y = 0.0;
   tadka.userData.layer = { id: 'tadka', name: 'Chili-ghee tadka', tradition: 'Indian' };
   root.add(tadka);
   layers.push(tadka);
@@ -205,53 +228,70 @@ export async function buildShakshuka(maps) {
   const eggs = new Group();
   const whiteMat = new MeshPhysicalMaterial({
     map: maps.white.map,
-    color: 0xfffdf8,
-    roughness: 0.26,
+    color: 0xfff8ee,
+    roughness: 0.58,
     metalness: 0,
-    transparent: true,
-    opacity: 0.94,
-    clearcoat: 0.34,
-    clearcoatRoughness: 0.32,
-    side: DoubleSide,
+    transparent: false,
+    opacity: 1,
+    clearcoat: 0.04,
+    clearcoatRoughness: 0.7,
+    side: FrontSide,
+    depthWrite: true,
   });
   const yolkMat = new MeshPhysicalMaterial({
     map: maps.yolk.map,
     color: 0xffffff,
-    roughness: 0.14,
-    clearcoat: 0.85,
-    clearcoatRoughness: 0.12,
+    roughness: 0.38,
+    clearcoat: 0.08,
+    clearcoatRoughness: 0.55,
   });
   const shellMat = new MeshStandardMaterial({
-    color: 0xefe0c4,
-    roughness: 0.52,
+    map: maps.shell.map,
+    color: 0xffffff,
+    roughness: 0.58,
     side: DoubleSide,
+  });
+  const blobMat = new MeshPhysicalMaterial({
+    color: 0xfffdf8,
+    roughness: 0.22,
+    transparent: true,
+    opacity: 0.96,
+    clearcoat: 0.22,
   });
 
   const eggSlots = [
-    { x: -0.5, z: 0.18, seed: 2.2, preset: true },
-    { x: 0.5, z: -0.3, seed: 5.8, preset: false },
-    { x: 0.02, z: 0.52, seed: 8.4, preset: false },
+    { x: -0.48, z: 0.16, seed: 2.2, preset: true },
+    { x: 0.48, z: -0.28, seed: 5.8, preset: false },
+    { x: 0.02, z: 0.5, seed: 8.4, preset: false },
   ];
   const whiteGeos = eggSlots.map((slot) => {
-    const geo = eggWhiteGeometry(slot.seed, 0.44);
+    const geo = eggWhiteGeometry(slot.seed, 0.5);
     geometries.push(geo);
     return geo;
   });
   const yolkGeo = yolkGeometry();
-  const shellGeo = shellHalfGeometry();
-  geometries.push(yolkGeo, shellGeo);
+  const blobGeo = eggBlobGeometry();
+  const wholeGeo = eggWholeGeometry();
+  const shellLGeo = shellHalfGeometry(1, 2.4);
+  const shellRGeo = shellHalfGeometry(-1, 2.4);
+  geometries.push(yolkGeo, blobGeo, wholeGeo, shellLGeo, shellRGeo);
 
   const eggViews = eggSlots.map((slot, i) => {
     const g = new Group();
     const white = new Mesh(whiteGeos[i], whiteMat.clone());
     const yolk = new Mesh(yolkGeo, yolkMat);
-    yolk.position.y = 0.062;
-    const shellL = new Mesh(shellGeo, shellMat);
-    const shellR = new Mesh(shellGeo, shellMat);
-    g.add(white, yolk, shellL, shellR);
-    g.position.set(slot.x, 0.128, slot.z);
+    yolk.position.y = 0.028;
+    yolk.scale.set(1.34, 0.58, 1.34);
+    const blob = new Mesh(blobGeo, blobMat);
+    blob.visible = false;
+    const whole = new Mesh(wholeGeo, shellMat);
+    whole.visible = false;
+    const shellL = new Mesh(shellLGeo, shellMat);
+    const shellR = new Mesh(shellRGeo, shellMat);
+    g.add(white, yolk, blob, whole, shellL, shellR);
+    g.position.set(slot.x, 0.438, slot.z);
     eggs.add(g);
-    return { g, white, yolk, shellL, shellR, slot };
+    return { g, white, yolk, blob, whole, shellL, shellR, slot };
   });
 
   eggs.userData.layer = { id: 'eggs', name: 'Eggs in tomato sauce', tradition: 'Middle Eastern' };
@@ -259,11 +299,11 @@ export async function buildShakshuka(maps) {
   layers.push(eggs);
 
   const bubbleMat = new MeshPhysicalMaterial({
-    color: 0xc44828,
-    roughness: 0.12,
-    clearcoat: 0.8,
+    color: 0x9a341c,
+    roughness: 0.14,
+    clearcoat: 0.75,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.4,
   });
   const bubbleCount = 12;
   const bubbleGeo = bubbleGeometry();
@@ -272,8 +312,8 @@ export async function buildShakshuka(maps) {
   const bubbleMeta = [];
   for (let i = 0; i < bubbleCount; i++) {
     bubbleMeta.push({
-      x: (rand() - 0.5) * 2.1,
-      z: (rand() - 0.5) * 2.1,
+      x: (rand() - 0.5) * 1.9,
+      z: (rand() - 0.5) * 1.9,
       phase: rand() * Math.PI * 2,
       speed: 0.7 + rand() * 0.8,
       s: 0.016 + rand() * 0.014,
@@ -282,8 +322,8 @@ export async function buildShakshuka(maps) {
   sauce.add(bubbles);
 
   const splashMat = new MeshPhysicalMaterial({
-    color: 0xc45030,
-    roughness: 0.2,
+    color: 0x9a3820,
+    roughness: 0.22,
     transparent: true,
     opacity: 0,
   });
@@ -291,8 +331,8 @@ export async function buildShakshuka(maps) {
   geometries.push(splashGeo);
   const ripples = eggSlots.map((slot) => {
     const mat = new MeshPhysicalMaterial({
-      color: 0xd06038,
-      roughness: 0.2,
+      color: 0xb04428,
+      roughness: 0.22,
       transparent: true,
       opacity: 0,
       side: DoubleSide,
@@ -300,12 +340,12 @@ export async function buildShakshuka(maps) {
     const rippleGeo = rippleGeometry();
     geometries.push(rippleGeo);
     const m = new Mesh(rippleGeo, mat);
-    m.position.set(slot.x, 0.15, slot.z);
+    m.position.set(slot.x, 0.444, slot.z);
     m.visible = false;
     root.add(m);
     const splash = new InstancedMesh(splashGeo, splashMat.clone(), 6);
     splash.visible = false;
-    splash.position.set(slot.x, 0.15, slot.z);
+    splash.position.set(slot.x, 0.444, slot.z);
     root.add(splash);
     return { ripple: m, splash };
   });
@@ -327,27 +367,32 @@ export async function buildShakshuka(maps) {
   }
 
   const platedY = layers.map((l) => l.position.y);
-  const explodeGap = [0, 0.22, 0.46, 0.7, 1.02];
+  const explodeGap = [0, 0.2, 0.42, 0.64, 0.92];
 
   function setExplode(t) {
     for (let i = 0; i < layers.length; i++) {
       layers[i].position.y = platedY[i] + explodeGap[i] * t;
     }
     ripples.forEach((r) => {
-      r.ripple.position.y = 0.15 + explodeGap[1] * t;
-      r.splash.position.y = 0.15 + explodeGap[1] * t;
+      r.ripple.position.y = 0.444 + explodeGap[1] * t;
+      r.splash.position.y = 0.444 + explodeGap[1] * t;
     });
   }
 
   function placeEgg(e, plated) {
     e.g.visible = plated;
-    e.g.position.set(e.slot.x, 0.128, e.slot.z);
+    e.g.position.set(e.slot.x, 0.438, e.slot.z);
+    e.white.visible = true;
     e.white.scale.set(1, 1, 1);
     e.white.position.set(0, 0, 0);
-    e.white.material.opacity = 0.97;
-    e.white.material.roughness = 0.3;
-    e.yolk.scale.set(1, 1, 1);
-    e.yolk.position.set(0, 0.062, 0);
+    e.white.material.opacity = 1;
+    e.white.material.transparent = false;
+    e.white.material.roughness = 0.36;
+    e.yolk.visible = true;
+    e.yolk.scale.set(1.34, 0.58, 1.34);
+    e.yolk.position.set(0, 0.028, 0);
+    e.blob.visible = false;
+    e.whole.visible = false;
     e.shellL.visible = false;
     e.shellR.visible = false;
     e.shellL.scale.setScalar(1);
@@ -371,13 +416,7 @@ export async function buildShakshuka(maps) {
     });
   }
 
-  function applyCrack(time, reduced) {
-    if (reduced) {
-      if (time <= 0) setEggsIdle();
-      else setEggsPlated();
-      return time >= 0.01;
-    }
-
+  function applyCrack(time) {
     const fresh = eggViews.filter((e) => !e.slot.preset);
     eggViews.forEach((e) => {
       if (e.slot.preset) placeEgg(e, true);
@@ -391,68 +430,75 @@ export async function buildShakshuka(maps) {
         return;
       }
       e.g.visible = true;
-      e.g.position.set(e.slot.x, 0.128, e.slot.z);
-      const hoverY = 1.18;
-      const tap = t < HOVER ? Math.sin((t / HOVER) * Math.PI * 2) * 0.035 : 0;
+      e.g.position.set(e.slot.x, 0.438, e.slot.z);
+      const hoverY = 1.28;
+      const tap = t < HOVER ? Math.sin((t / HOVER) * Math.PI * 2) * 0.03 : 0;
 
       if (t < HOVER) {
-        const k = t / HOVER;
-        e.shellL.visible = true;
-        e.shellR.visible = true;
-        e.shellL.position.set(-0.09, hoverY + tap, 0.01);
-        e.shellR.position.set(0.09, hoverY + tap, -0.01);
-        e.shellL.rotation.set(0.2, 0.8, 0.85);
-        e.shellR.rotation.set(0.2, -0.8, -0.85);
-        e.shellL.scale.setScalar(1.15);
-        e.shellR.scale.setScalar(1.15);
-        e.white.scale.setScalar(0.22);
-        e.yolk.scale.setScalar(0.4);
-        e.white.position.y = hoverY - 0.04 + tap;
-        e.yolk.position.y = hoverY - 0.01 + tap;
-        e.white.material.opacity = 0.35;
-        void k;
+        e.whole.visible = true;
+        e.whole.position.set(0, hoverY + tap, 0);
+        e.whole.rotation.set(0.08, 0.35, 0.04);
+        e.shellL.visible = false;
+        e.shellR.visible = false;
+        e.white.visible = false;
+        e.white.position.y = 0;
+        e.yolk.visible = false;
+        e.blob.visible = false;
       } else if (t < HOVER + OPEN) {
         const k = (t - HOVER) / OPEN;
+        e.whole.visible = false;
         e.shellL.visible = true;
         e.shellR.visible = true;
-        e.shellL.position.set(-0.03 - k * 0.12, hoverY, 0);
-        e.shellR.position.set(0.03 + k * 0.12, hoverY, 0);
-        e.shellL.rotation.z = 0.2 + k * 0.9;
-        e.shellR.rotation.z = -0.2 - k * 0.9;
-        e.white.scale.setScalar(0.28);
-        e.yolk.scale.setScalar(0.62);
-        e.white.position.y = hoverY - 0.08;
-        e.yolk.position.y = hoverY - 0.04;
-        e.white.material.opacity = 0.4;
+        e.shellL.position.set(-0.02 - k * 0.1, hoverY + 0.02 + k * 0.05, 0.01);
+        e.shellR.position.set(0.02 + k * 0.1, hoverY - 0.01 - k * 0.04, -0.01);
+        e.shellL.rotation.set(0.12 + k * 0.5, 0.3, 0.18 + k * 0.75);
+        e.shellR.rotation.set(-0.08 - k * 0.42, -0.22, -0.12 - k * 0.7);
+        e.white.visible = false;
+        e.white.position.y = 0;
+        e.white.scale.set(0.08, 0.08, 0.08);
+        e.yolk.visible = false;
+        e.blob.visible = true;
+        e.blob.position.set(0, hoverY - 0.2, 0);
+        e.blob.scale.set(0.72, 1.15 + k * 0.55, 0.7);
       } else if (t < HOVER + OPEN + FALL) {
         const u = (t - HOVER - OPEN) / FALL;
-        const y = hoverY * (1 - u * u);
+        const y = (hoverY - 0.12) * (1 - u * u) + 0.06;
+        e.whole.visible = false;
         e.shellL.visible = true;
         e.shellR.visible = true;
-        e.shellL.position.set(-0.16, hoverY + 0.04, 0.05);
-        e.shellR.position.set(0.16, hoverY + 0.02, -0.04);
-        e.shellL.rotation.z = 1.1;
-        e.shellR.rotation.z = -1.05;
-        e.white.position.y = y;
-        e.yolk.position.y = y + 0.04;
-        e.white.scale.set(0.55 + u * 0.12, 0.85, 0.55 + u * 0.12);
-        e.yolk.scale.setScalar(0.86);
-        e.white.material.opacity = 0.72;
+        e.shellL.position.set(-0.16, hoverY + 0.06, 0.04);
+        e.shellR.position.set(0.16, hoverY + 0.02, -0.03);
+        e.shellL.rotation.set(0.18, 0.4, 0.32);
+        e.shellR.rotation.set(-0.14, -0.32, -0.28);
+        e.white.visible = false;
+        e.white.position.y = 0;
+        e.white.scale.set(0.08, 0.08, 0.08);
+        e.blob.visible = true;
+        e.blob.position.set(0, y, 0);
+        e.blob.scale.set(0.92 - u * 0.08, 1.35 + u * 0.7, 0.88 - u * 0.08);
+        e.yolk.visible = false;
       } else {
         const land = t - HOVER - OPEN - FALL;
         const spread = clamp(land / SPREAD, 0, 1);
         const set = clamp(land / SETTLE, 0, 1);
         const squash = Math.exp(-6 * land) * Math.cos(20 * land);
+        e.whole.visible = false;
+        e.blob.visible = spread < 0.18;
+        e.blob.position.set(0, 0.02, 0);
+        e.blob.scale.set(0.55 * (1 - spread), 0.22 * (1 - spread), 0.55 * (1 - spread));
+        e.white.visible = true;
         e.white.position.y = 0;
-        e.yolk.position.y = 0.062 + squash * 0.03;
-        e.yolk.scale.set(1 + squash * 0.18, 1 - squash * 0.22, 1 + squash * 0.18);
-        const ws = 0.28 + spread * 0.72;
+        e.yolk.visible = spread > 0.38;
+        e.yolk.position.y = 0.028 + squash * 0.003;
+        e.yolk.scale.set(1.34 + squash * 0.03, 0.58 - squash * 0.04, 1.34 + squash * 0.03);
+        const ws = 0.42 + spread * 0.58;
         e.white.scale.set(ws, 0.7 + spread * 0.3, ws);
-        e.white.material.opacity = 0.38 + set * 0.59;
-        e.white.material.roughness = 0.22 + set * 0.14;
+        e.white.material.transparent = false;
+        e.white.material.opacity = 1;
+        e.white.material.roughness = 0.34 + set * 0.08;
         const leave = clamp(land / SHELL_LEAVE, 0, 1);
-        e.shellL.position.set(-0.18 - leave * 0.08, 0.2 + leave * 0.55, 0.08);
-        e.shellR.position.set(0.18 + leave * 0.08, 0.18 + leave * 0.58, -0.06);
+        e.shellL.position.set(-0.2 - leave * 0.1, 0.42 + leave * 0.7, 0.08);
+        e.shellR.position.set(0.2 + leave * 0.1, 0.4 + leave * 0.72, -0.06);
         e.shellL.visible = leave < 1;
         e.shellR.visible = leave < 1;
         if (rip) {
@@ -494,7 +540,7 @@ export async function buildShakshuka(maps) {
     for (let i = 0; i < bubbleCount; i++) {
       const m = bubbleMeta[i];
       const pulse = 0.55 + 0.45 * Math.sin(t * m.speed + m.phase);
-      dummy.position.set(m.x, 0.055 + pulse * 0.01, m.z);
+      dummy.position.set(m.x, 0.432 + pulse * 0.01, m.z);
       dummy.scale.setScalar(m.s * pulse);
       dummy.rotation.set(0, 0, 0);
       dummy.updateMatrix();
@@ -504,8 +550,8 @@ export async function buildShakshuka(maps) {
     steam.forEach((sp) => {
       sp.visible = true;
       const p = (t * 0.12 + sp.userData.phase) % 1;
-      sp.position.y = 0.34 + p * 0.5;
-      sp.material.opacity = 0.22 * (1 - p);
+      sp.position.y = 0.58 + p * 0.5;
+      sp.material.opacity = 0.2 * (1 - p);
       sp.scale.set(0.2 + p * 0.18, 0.32 + p * 0.2, 1);
     });
   }
@@ -525,8 +571,8 @@ export async function buildShakshuka(maps) {
   function dispose() {
     geometries.forEach((g) => g.dispose());
     beans.dispose();
-    onions.dispose();
     chunks.dispose();
+    onions.dispose();
     oils.dispose();
     chilies.dispose();
     bubbles.dispose();
@@ -552,14 +598,15 @@ export async function buildShakshuka(maps) {
     materials: [
       ironMat,
       sauceMat,
-      onionMat,
       chunkMat,
+      onionMat,
       beanMat,
       gheeMat,
       chiliMat,
       whiteMat,
       yolkMat,
       shellMat,
+      blobMat,
       bubbleMat,
       steamMat,
     ],

@@ -15,15 +15,15 @@ import {
   Vector2,
   Vector3,
   Box3,
+  Matrix4,
   SRGBColorSpace,
-  NeutralToneMapping,
+  ACESFilmicToneMapping,
   PMREMGenerator,
   PCFShadowMap,
   EquirectangularReflectionMapping,
   CanvasTexture,
 } from 'three';
 import {
-  bakeRotiMaps,
   bakeMasalaMaps,
   bakeTomatoMaps,
   bakeIronMaps,
@@ -33,6 +33,7 @@ import {
   bakeBeanMaps,
   bakeYolkMaps,
   bakeWhiteMaps,
+  bakeShellMaps,
   disposeMaps,
 } from './textures.js';
 import { buildLasagna } from './lasagna.js';
@@ -108,17 +109,18 @@ export async function mountCooking(root) {
     antialias: true,
     alpha: true,
     powerPreference: 'high-performance',
+    preserveDrawingBuffer: true,
   });
   renderer.setClearColor(0xffffff, 0);
   renderer.outputColorSpace = SRGBColorSpace;
-  renderer.toneMapping = NeutralToneMapping;
-  renderer.toneMappingExposure = 1.2;
-  renderer.shadowMap.enabled = false;
+  renderer.toneMapping = ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.1;
+  renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
 
   const scene = new Scene();
-  scene.environmentIntensity = 0.45;
-  const camera = new PerspectiveCamera(32, 1, 0.1, 40);
+  scene.environmentIntensity = 0.11;
+  const camera = new PerspectiveCamera(32, 1, 0.08, 40);
   let envMap = null;
 
   function applyEnvironment() {
@@ -128,14 +130,14 @@ export async function mountCooking(root) {
     c.height = 32;
     const ctx = c.getContext('2d');
     const sky = ctx.createLinearGradient(0, 0, 0, 32);
-    sky.addColorStop(0, '#fff7ec');
-    sky.addColorStop(0.42, '#f3e6d4');
-    sky.addColorStop(1, '#cbbba8');
+    sky.addColorStop(0, '#fff6ea');
+    sky.addColorStop(0.45, '#eadccb');
+    sky.addColorStop(1, '#c4b5a4');
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, 64, 32);
-    const lamp = ctx.createRadialGradient(42, 8, 1, 42, 8, 16);
-    lamp.addColorStop(0, 'rgba(255,226,184,0.95)');
-    lamp.addColorStop(1, 'rgba(255,226,184,0)');
+    const lamp = ctx.createRadialGradient(42, 8, 1, 42, 8, 14);
+    lamp.addColorStop(0, 'rgba(255,226,184,0.82)');
+    lamp.addColorStop(1, 'rgba(255,220,176,0)');
     ctx.fillStyle = lamp;
     ctx.fillRect(0, 0, 64, 32);
     const tex = new CanvasTexture(c);
@@ -149,41 +151,41 @@ export async function mountCooking(root) {
     pmrem.dispose();
   }
 
-  scene.add(new AmbientLight(0xfff6ea, 0.12));
-  scene.add(new HemisphereLight(0xfff1dc, 0xd8cfc4, 0.72));
-  const key = new DirectionalLight(0xffe2b8, 1.55);
-  key.position.set(-2.4, 4.2, 2.6);
+  scene.add(new AmbientLight(0xfff1e4, 0.045));
+  scene.add(new HemisphereLight(0xffe8d0, 0x564e46, 0.24));
+  const key = new DirectionalLight(0xffd7a4, 1.18);
+  key.position.set(-3.4, 2.5, 2.5);
   key.castShadow = true;
-  key.shadow.mapSize.set(512, 512);
+  key.shadow.mapSize.set(1024, 1024);
   key.shadow.camera.near = 0.5;
   key.shadow.camera.far = 14;
-  key.shadow.camera.left = -3.2;
-  key.shadow.camera.right = 3.2;
-  key.shadow.camera.top = 3.2;
-  key.shadow.camera.bottom = -3.2;
-  key.shadow.radius = 3.5;
-  key.shadow.bias = -0.0008;
+  key.shadow.camera.left = -3.4;
+  key.shadow.camera.right = 3.4;
+  key.shadow.camera.top = 3.4;
+  key.shadow.camera.bottom = -3.4;
+  key.shadow.radius = 2.4;
+  key.shadow.bias = -0.00055;
+  key.shadow.normalBias = 0.08;
   scene.add(key);
-  const fill = new DirectionalLight(0xf0e6d8, 0.78);
-  fill.position.set(2.8, 2.4, 2.2);
+  const fill = new DirectionalLight(0xe8dccb, 0.26);
+  fill.position.set(2.8, 2.2, 2.0);
   scene.add(fill);
-  const panFill = new DirectionalLight(0xffe8cc, 1.55);
-  panFill.position.set(0.1, 2.2, 4.1);
-  scene.add(panFill);
-  const rim = new DirectionalLight(0xfff4e4, 0.62);
-  rim.position.set(-1.6, 1.8, -2.2);
+  const topFill = new DirectionalLight(0xfff4e6, 0.06);
+  topFill.position.set(0.15, 5.4, 0.35);
+  scene.add(topFill);
+  const rim = new DirectionalLight(0xffead4, 0.22);
+  rim.position.set(-1.4, 1.6, -2.4);
   scene.add(rim);
-  const camFill = new DirectionalLight(0xfff6ea, 0.48);
-  camFill.position.set(0.4, 1.6, 4.6);
-  scene.add(camFill);
   const broiler = new PointLight(0xffb060, 0, 7, 1.6);
   broiler.position.set(0.1, 2.6, 0.15);
   scene.add(broiler);
 
+  applyEnvironment();
+
   const steamTex = bakeSteamTexture(64);
   const shadowTex = bakeShadowTexture(256);
   const shadow = new Mesh(
-    new PlaneGeometry(4.4, 4.4),
+    new PlaneGeometry(3.5, 3.5),
     new MeshBasicMaterial({
       map: shadowTex,
       transparent: true,
@@ -196,7 +198,7 @@ export async function mountCooking(root) {
 
   const ground = new Mesh(
     new CircleGeometry(2.3, 40),
-    new ShadowMaterial({ opacity: 0.14 }),
+    new ShadowMaterial({ opacity: 0.18 }),
   );
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = 0.0;
@@ -206,12 +208,11 @@ export async function mountCooking(root) {
   const maps = {
     steam: steamTex,
     shadow: shadowTex,
-    plate: bakePlateMaps(128),
+    plate: bakePlateMaps(160),
   };
 
   await yieldMain();
-  maps.roti = await bakeRotiMaps(80);
-  maps.masala = await bakeMasalaMaps(96);
+  maps.masala = await bakeMasalaMaps(384);
 
   await yieldMain();
   const lasagna = await buildLasagna(maps);
@@ -236,7 +237,6 @@ export async function mountCooking(root) {
     running: true,
     visible: true,
     dragging: false,
-    rotating: false,
     axis: null,
     pointerId: null,
     startX: 0,
@@ -249,7 +249,6 @@ export async function mountCooking(root) {
     height: 1,
     dirty: true,
     elapsed: 0,
-    booted: false,
     steamUntil: 0,
     pendingCrack: false,
   };
@@ -257,8 +256,16 @@ export async function mountCooking(root) {
   const pointer = new Vector2();
   const raycaster = new Raycaster();
   const bounds = new Box3();
+  const instMat = new Matrix4();
+  const sampleMat = new Matrix4();
+  let cameraKey = '';
   const center = new Vector3();
-  const size = new Vector3();
+  const camDir = new Vector3(0.24, 0.46, 0.85).normalize();
+  const corner = new Vector3();
+  const look = new Vector3();
+  const camRight = new Vector3();
+  const camUp = new Vector3();
+  const fitCorners = [];
   let raf = 0;
   let lastTs = 0;
   let disposed = false;
@@ -277,12 +284,23 @@ export async function mountCooking(root) {
     raf = 0;
   }
 
+  function momentLocked() {
+    return state.crackTime >= 0 || state.broiling;
+  }
+
+  function syncScrubLock() {
+    if (!explodeRange) return;
+    explodeRange.disabled = momentLocked();
+    explodeRange.value = String(Math.round(state.explodeTarget * 100));
+  }
+
   function busy() {
     if (reducedMotion) return false;
     if (Math.abs(state.explodeTarget - state.explode) > 0.001) return true;
     if (state.broiling) return true;
     if (state.crackTime >= 0) return true;
     if (state.dish === 'lasagna' && performance.now() < state.steamUntil) return true;
+    if (state.dish === 'shakshuka' && shakshuka) return true;
     return false;
   }
 
@@ -300,16 +318,15 @@ export async function mountCooking(root) {
     if (shakshukaReady) return shakshukaReady;
     shakshukaReady = (async () => {
       await yieldMain();
-      maps.tomato = await bakeTomatoMaps(96);
+      maps.tomato = await bakeTomatoMaps(192);
       maps.iron = await bakeIronMaps(96);
       maps.bean = bakeBeanMaps(64);
       maps.yolk = bakeYolkMaps(64);
       maps.white = bakeWhiteMaps(96);
+      maps.shell = bakeShellMaps(64);
       shakshuka = await buildShakshuka(maps);
       shakshuka.root.visible = state.dish === 'shakshuka';
       scene.add(shakshuka.root);
-      await yieldMain();
-      await renderer.compileAsync(scene, camera);
       return shakshuka;
     })();
     return shakshukaReady;
@@ -340,6 +357,7 @@ export async function mountCooking(root) {
     shadow.scale.setScalar(id === 'lasagna' ? 1 : 1.22);
     ground.scale.setScalar(id === 'lasagna' ? 1 : 1.2);
     syncSignatureLabel();
+    syncScrubLock();
     state.dirty = true;
     if (id === 'shakshuka') {
       ensureShakshuka().then(() => {
@@ -360,7 +378,10 @@ export async function mountCooking(root) {
   }
 
   function setExplodeTarget(v) {
-    if (state.crackTime >= 0 || state.broiling) return;
+    if (momentLocked()) {
+      syncScrubLock();
+      return;
+    }
     state.explodeTarget = clamp(v, 0, 1);
     if (explodeRange) explodeRange.value = String(Math.round(state.explodeTarget * 100));
     if (reducedMotion) state.explode = state.explodeTarget;
@@ -397,30 +418,134 @@ export async function mountCooking(root) {
     return hits[0].object.userData.layerGroup || null;
   }
 
+  function visibleInTree(obj) {
+    let node = obj;
+    while (node) {
+      if (!node.visible) return false;
+      node = node.parent;
+    }
+    return true;
+  }
+
+  function pushWorldPoint(x, y, z) {
+    fitCorners.push(x, y, z);
+    bounds.expandByPoint(corner.set(x, y, z));
+  }
+
+  function sampleMesh(obj, matrix) {
+    const pos = obj.geometry && obj.geometry.attributes.position;
+    if (!pos) return;
+    const step = obj.isInstancedMesh ? 6 : pos.count > 400 ? 4 : 1;
+    for (let i = 0; i < pos.count; i += step) {
+      corner.fromBufferAttribute(pos, i).applyMatrix4(matrix);
+      pushWorldPoint(corner.x, corner.y, corner.z);
+    }
+    corner.fromBufferAttribute(pos, pos.count - 1).applyMatrix4(matrix);
+    pushWorldPoint(corner.x, corner.y, corner.z);
+  }
+
+  function collectFitCorners(dish) {
+    fitCorners.length = 0;
+    bounds.makeEmpty();
+    dish.root.updateWorldMatrix(true, true);
+    dish.root.traverse((obj) => {
+      if (!obj.isMesh || !visibleInTree(obj)) return;
+      if (obj.isInstancedMesh) {
+        for (let i = 0; i < obj.count; i++) {
+          obj.getMatrixAt(i, instMat);
+          sampleMat.multiplyMatrices(obj.matrixWorld, instMat);
+          sampleMesh(obj, sampleMat);
+        }
+      } else {
+        sampleMesh(obj, obj.matrixWorld);
+      }
+    });
+    if (state.dish === 'shakshuka' && state.crackTime >= 0) {
+      bounds.max.y = Math.max(bounds.max.y, 1.78);
+      fitCorners.push(0, 1.78, 0, 0.2, 1.78, 0.2, -0.2, 1.78, -0.2);
+    }
+  }
+
+  function projectedExtent() {
+    let minX = 1;
+    let maxX = -1;
+    let minY = 1;
+    let maxY = -1;
+    for (let i = 0; i < fitCorners.length; i += 3) {
+      corner.set(fitCorners[i], fitCorners[i + 1], fitCorners[i + 2]).project(camera);
+      minX = Math.min(minX, corner.x);
+      maxX = Math.max(maxX, corner.x);
+      minY = Math.min(minY, corner.y);
+      maxY = Math.max(maxY, corner.y);
+    }
+    return { minX, maxX, minY, maxY };
+  }
+
+  function placeCamera(dist) {
+    camera.position.copy(look).addScaledVector(camDir, dist);
+    camera.lookAt(look);
+    camera.updateMatrixWorld();
+    camera.updateProjectionMatrix();
+  }
+
+  function recenter(dist) {
+    camera.matrixWorld.extractBasis(camRight, camUp, corner);
+    const ext = projectedExtent();
+    const cx = (ext.minX + ext.maxX) * 0.5;
+    const cy = (ext.minY + ext.maxY) * 0.5;
+    const worldH = 2 * dist * Math.tan((camera.fov * Math.PI) / 360);
+    const worldW = worldH * camera.aspect;
+    look.addScaledVector(camRight, cx * worldW * 0.5);
+    look.addScaledVector(camUp, cy * worldH * 0.5);
+    placeCamera(dist);
+  }
+
   function frameCamera() {
     const dish = currentDish();
     if (!dish) return;
-    dish.root.updateWorldMatrix(true, true);
-    bounds.setFromObject(dish.root);
-    if (state.dish === 'shakshuka') {
-      if (state.crackTime >= 0) bounds.max.y = Math.max(bounds.max.y, 1.38);
-      bounds.min.x = Math.min(bounds.min.x, -1.75);
-      bounds.max.x = Math.max(bounds.max.x, 2.4);
-    } else {
-      bounds.min.x = Math.min(bounds.min.x, -1.58);
-      bounds.max.x = Math.max(bounds.max.x, 1.58);
+    collectFitCorners(dish);
+    if (bounds.isEmpty()) return;
+    if (![bounds.min.x, bounds.min.y, bounds.min.z, bounds.max.x, bounds.max.y, bounds.max.z].every(Number.isFinite)) {
+      return;
     }
-    bounds.max.y = Math.max(bounds.max.y, 0.32 + state.explode * 1.4);
     bounds.getCenter(center);
-    bounds.getSize(size);
-    const fov = (camera.fov * Math.PI) / 180;
-    const aspect = Math.max(0.4, camera.aspect);
-    const fitH = (size.y * 0.56 + 0.14) / Math.tan(fov / 2);
-    const fitW = (Math.max(size.x, size.z) * 0.52) / (Math.tan(fov / 2) * aspect);
-    const dist = Math.max(fitH, fitW, 2.05) * 1.02;
-    camera.position.set(center.x + dist * 0.24, center.y + dist * 0.38, center.z + dist * 0.9);
-    camera.lookAt(center.x, center.y * 0.5 + 0.06, center.z);
-    camera.updateProjectionMatrix();
+    look.copy(center);
+
+    const plated = state.explode < 0.06 && state.crackTime < 0;
+    const limit = plated ? 0.78 : 0.66;
+    let dist = 6;
+    for (let pass = 0; pass < 4; pass++) {
+      let lo = 1.1;
+      let hi = 16;
+      for (let i = 0; i < 16; i++) {
+        const mid = (lo + hi) * 0.5;
+        placeCamera(mid);
+        const ext = projectedExtent();
+        const overflow =
+          ext.minX < -limit || ext.maxX > limit || ext.minY < -limit || ext.maxY > limit;
+        if (overflow) lo = mid;
+        else hi = mid;
+      }
+      dist = hi * 1.03;
+      placeCamera(dist);
+      recenter(dist);
+    }
+
+    if (plated) {
+      const ext = projectedExtent();
+      const fillAmt = Math.max(ext.maxX - ext.minX, ext.maxY - ext.minY) / 2;
+      if (fillAmt > 0.01 && (fillAmt < 0.75 || fillAmt > 0.83)) {
+        dist *= fillAmt / 0.785;
+        placeCamera(dist);
+        recenter(dist);
+      }
+      const ext2 = projectedExtent();
+      if (ext2.minX < -0.86 || ext2.maxX > 0.86 || ext2.minY < -0.86 || ext2.maxY > 0.86) {
+        dist *= 1.08;
+        placeCamera(dist);
+        recenter(dist);
+      }
+    }
   }
 
   function resize() {
@@ -434,6 +559,7 @@ export async function mountCooking(root) {
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    cameraKey = '';
     frameCamera();
     state.dirty = true;
     requestDraw();
@@ -445,12 +571,12 @@ export async function mountCooking(root) {
       state.broil = 0;
       state.broilTime = 0;
       state.broilTarget = 1;
-      lasagna.setBroil(0, state.elapsed);
+      lasagna.setBroil(0, state.elapsed, false);
       if (reducedMotion) {
         state.broil = 1;
         state.broilTarget = 1;
-        lasagna.setBroil(1, 0);
-        broiler.intensity = 0.35;
+        lasagna.setBroil(1, 0, false);
+        broiler.intensity = 0.28;
         state.steamUntil = 0;
       } else {
         state.broiling = true;
@@ -458,6 +584,7 @@ export async function mountCooking(root) {
         state.steamUntil = 0;
       }
       syncSignatureLabel();
+      syncScrubLock();
       if (live) live.textContent = 'Paneer broiled golden.';
     } else {
       if (!shakshuka) {
@@ -481,6 +608,7 @@ export async function mountCooking(root) {
       state.eggsDone = false;
       shakshuka.setEggsIdle();
       syncSignatureLabel();
+      syncScrubLock();
       if (live) live.textContent = 'Eggs cracking into the sauce.';
     }
     state.dirty = true;
@@ -647,68 +775,48 @@ export async function mountCooking(root) {
         state.broilTarget = 1;
         state.steamUntil = performance.now() + 2200;
         syncSignatureLabel();
+        syncScrubLock();
       }
     }
 
     lasagna.setExplode(state.explode);
     if (shakshuka) shakshuka.setExplode(state.explode);
 
-    if (state.broiling || state.broil !== lasagna._lastBroil) {
-      lasagna.setBroil(state.broil, state.elapsed);
-      lasagna._lastBroil = state.broil;
-    } else if (state.broil > 0.72 && performance.now() < state.steamUntil) {
-      lasagna.setBroil(state.broil, state.elapsed);
-    } else if (state.broil > 0.72) {
-      lasagna.setBroil(state.broil, 0);
-    }
+    const steamLive = state.broiling || performance.now() < state.steamUntil;
+    lasagna.setBroil(state.broil, steamLive ? state.elapsed : 0, steamLive);
 
     if (state.broiling) {
       const pulse = 0.55 + 0.45 * Math.sin(state.elapsed * 7.5);
-      broiler.intensity = 1.4 * pulse * Math.min(1, state.broil * 1.4);
+      broiler.intensity = 1.05 * pulse * Math.min(1, state.broil * 1.4);
     } else {
-      broiler.intensity = state.broil > 0.5 ? 0.22 : 0;
+      broiler.intensity = state.broil > 0.5 ? 0.16 : 0;
     }
-
-    frameCamera();
 
     if (state.crackTime >= 0 && shakshuka) {
       state.crackTime = (performance.now() - state.crackStart) / 1000;
-      const done = shakshuka.applyCrack(state.crackTime, reducedMotion);
+      const done = shakshuka.applyCrack(state.crackTime);
       if (done) {
         state.crackTime = -1;
         state.eggsDone = true;
         shakshuka.setEggsPlated();
         syncSignatureLabel();
+        syncScrubLock();
         if (live) live.textContent = 'Eggs settled in the sauce.';
       }
     }
 
+    const nextCamKey = `${state.dish}|${state.explode.toFixed(3)}|${state.yaw.toFixed(3)}|${state.crackTime.toFixed(2)}|${state.width}|${state.height}`;
+    if (nextCamKey !== cameraKey) {
+      cameraKey = nextCamKey;
+      frameCamera();
+    }
+
     if (shakshuka && state.dish === 'shakshuka') {
-      shakshuka.tickAmbient(state.elapsed, true);
+      shakshuka.tickAmbient(state.elapsed, reducedMotion);
     }
     renderer.render(scene, camera);
     canvas.dataset.ready = '1';
-    canvas.dataset.calls = String(renderer.info.render.calls);
-    canvas.dataset.triangles = String(renderer.info.render.triangles);
     state.dirty = false;
-
-    if (!state.booted) {
-      state.booted = true;
-      const idle = window.requestIdleCallback || ((cb) => setTimeout(cb, 180));
-      idle(async () => {
-        if (disposed) return;
-        applyEnvironment();
-        renderer.shadowMap.enabled = true;
-        key.castShadow = true;
-        state.dirty = true;
-        requestDraw();
-        await yieldMain();
-        if (disposed) return;
-        await renderer.compileAsync(scene, camera);
-        await yieldMain();
-        if (!disposed) ensureShakshuka();
-      });
-    }
 
     if (busy() || state.dirty) requestDraw();
   }
@@ -743,11 +851,11 @@ export async function mountCooking(root) {
 
   setDish('lasagna');
   setExplodeTarget(0);
-  lasagna.setBroil(0, 0);
-  lasagna._lastBroil = 0;
+  lasagna.setBroil(0, 0, false);
   signatureBtn && (signatureBtn.textContent = 'Broil the paneer');
   resize();
   requestDraw();
+  ensureShakshuka();
 
   root._cookingDispose = disposeAll;
 }
