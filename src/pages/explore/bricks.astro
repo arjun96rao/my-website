@@ -1,0 +1,218 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { site } from '../../site';
+
+const chapters = [
+  {
+    id: 'origins',
+    name: 'Origins and making',
+    years: '2004-2014',
+    note: 'I inherited my older brother\'s mixed LEGO bucket, added Bionicle and Technic, and never followed the manuals.',
+  },
+  {
+    id: 'manipal',
+    name: 'Manipal, computer science',
+    years: '2014-2018',
+    note: 'I studied computer science at Manipal Institute of Technology, drawn to networks and cryptography. My capstone was a sensor glove for working in 3D space in VR.',
+  },
+  {
+    id: 'cerner',
+    name: 'Cerner',
+    years: '2018-2021',
+    note: 'As a software engineer in Population Health, I moved one filter and cut a shared Hadoop job\'s cluster load by 90%. I spoke at Cerner\'s DevCon twice, starting in my first year.',
+    href: '/stories/hadoop/',
+  },
+  {
+    id: 'design',
+    name: 'Design thinking',
+    years: '2021',
+    note: 'I spent nine months on a design thinking diploma. It ended in a redesigned walking assistant for older people and people recovering from injuries.',
+  },
+  {
+    id: 'rady',
+    name: 'UC San Diego, Rady',
+    years: '2022-2024',
+    note: 'During my MBA I co-founded Sitewise with a PhD researcher. We tested 3D Wi-Fi sensing in three markets, then made an honest stop.',
+    href: '/stories/sitewise/',
+  },
+  {
+    id: 'print',
+    name: '3D printing',
+    years: '2023-2025',
+    note: 'I started in the UCSD Design Lab, then bought my own printer to explore print-in-place joints.',
+  },
+  {
+    id: 'platform',
+    name: 'AmbyTech, AI platform',
+    years: '2024-Present',
+    note: 'I am the sole product manager for an agentic platform that turns messy factory manuals and videos into verified procedures.',
+    href: '/stories/agentic-platform/',
+  },
+  {
+    id: 'ambykit',
+    name: 'AmbyTech, AmbyKit',
+    years: '2024-Present',
+    note: 'I took our hands-free support kit from $3,000+ AR glasses to a one-tap call on an iPad.',
+    href: '/stories/support-kit/',
+  },
+];
+---
+<Layout
+  title={`Experience | ${site.name}`}
+  description="Chapters from Arjun Rao's experience, as a small brick sculpture."
+  showBackNav={true}
+>
+  <article class="bricks" data-bricks>
+    <h1>Chapters</h1>
+    <div class="stage">
+      <canvas class="canvas" aria-hidden="true"></canvas>
+    </div>
+    <ol class="chapters">
+      {chapters.map((chapter) => (
+        <li>
+          <button type="button" class="chapter" data-chapter={chapter.id} aria-pressed="false">
+            <span class="meta">{chapter.years}</span>
+            <span class="chapter-name">{chapter.name}</span>
+          </button>
+          <div class="chapter-copy" data-chapter-copy>
+            <p class="meta copy-kicker">{chapter.years}</p>
+            <h2>{chapter.name}</h2>
+            <p>{chapter.note}</p>
+            {chapter.href && (
+              <a href={chapter.href} aria-label={`Read more: ${chapter.name}`}>Read the story →</a>
+            )}
+          </div>
+        </li>
+      ))}
+    </ol>
+    <div class="notes" data-notes></div>
+  </article>
+</Layout>
+
+<script>
+  import { mountBricks } from '../../scripts/bricks.js';
+
+  const root = document.querySelector('[data-bricks]');
+  if (root) mountBricks(root);
+</script>
+
+<style>
+  :global(main) { padding-block: 1.15rem 1.75rem; }
+
+  .bricks h1 {
+    font-size: 1.25rem;
+    margin-bottom: 0.35rem;
+  }
+
+  .stage {
+    width: 100%;
+    height: clamp(260px, 42svh, 360px);
+  }
+
+  .canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    cursor: grab;
+  }
+
+  .canvas:active { cursor: grabbing; }
+
+  .chapters {
+    list-style: none;
+    margin: 1.5rem 0 0;
+    padding: 0;
+  }
+
+  .chapters li { margin: 0 0 1.35rem; }
+
+  .chapter {
+    display: block;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .chapter .meta { display: block; margin-bottom: 0.15rem; }
+  .chapter-name { font-weight: 500; }
+  .chapter-copy { margin-top: 0.35rem; }
+  .chapter-copy p { margin-bottom: 0.45rem; }
+  .copy-kicker,
+  .chapter-copy h2 { display: none; }
+  .notes { display: none; }
+
+  .chapter:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 3px;
+  }
+
+  .bricks[data-ready] h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .bricks:not([data-ready]) .stage { display: none; }
+
+  .bricks[data-ready] .chapters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.1rem 0.7rem;
+    margin: 0.1rem 0 0;
+  }
+
+  .bricks[data-ready] .chapters li { margin: 0; }
+
+  .bricks[data-ready] .chapter {
+    display: inline-flex;
+    align-items: center;
+    width: auto;
+    min-height: 36px;
+    padding: 0.2rem 0;
+    color: var(--quiet);
+    font-size: 0.8125rem;
+    line-height: 1.3;
+  }
+
+  .bricks[data-ready] .chapter .meta { display: none; }
+  .bricks[data-ready] .chapter[aria-pressed='true'] { color: var(--ink); }
+
+  .bricks[data-ready] .notes {
+    display: block;
+    min-height: 11.1rem;
+    margin-top: 0.3rem;
+  }
+
+  .bricks[data-ready] .chapter-copy { display: none; margin: 0; }
+  .bricks[data-ready] .chapter-copy.is-open { display: block; }
+
+  .bricks[data-ready] .copy-kicker,
+  .bricks[data-ready] .chapter-copy.is-open h2 { display: block; }
+
+  .bricks[data-ready] .chapter-copy h2 {
+    margin-top: 0;
+    margin-bottom: 0.4rem;
+    font-size: 1.25rem;
+  }
+
+  .bricks[data-ready] .chapter-copy p { margin-bottom: 0.55rem; }
+
+  @media (min-width: 40rem) {
+    .stage { height: min(30.6rem, calc(100svh - 25.6rem)); }
+  }
+
+  @media (max-width: 24.5rem) {
+    .bricks[data-ready] .notes { min-height: 12.2rem; }
+    .bricks[data-ready] .chapter-copy h2 { font-size: 1.125rem; }
+  }
+</style>
