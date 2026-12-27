@@ -1,29 +1,17 @@
 import { BRICK_UNIT } from '../../data/bricks';
 
 export interface BrickMeshData {
-  /** Interleaved float32: pos(3), normal(3), ao(1) = 7 floats per vertex. */
   vertices: Float32Array;
   indices: Uint16Array;
   halfWidth: number;
   halfDepth: number;
-  height: number;
   studTopY: number;
 }
 
-interface MeshBuilder {
-  verts: number[];
-  idx: number[];
-}
+interface MeshBuilder { verts: number[]; idx: number[]; }
 
 function addVert(
-  b: MeshBuilder,
-  x: number,
-  y: number,
-  z: number,
-  nx: number,
-  ny: number,
-  nz: number,
-  ao: number,
+  b: MeshBuilder, x: number, y: number, z: number, nx: number, ny: number, nz: number, ao: number,
 ): number {
   const len = Math.hypot(nx, ny, nz) || 1;
   const i = b.verts.length / 7;
@@ -35,222 +23,118 @@ function addQuad(b: MeshBuilder, a: number, c: number, d: number, e: number): vo
   b.idx.push(a, c, d, a, d, e);
 }
 
-/**
- * Generates a rounded-edge rectangular box centered on X/Z, resting on y = yMin..yMax.
- * Smooth curved bevels along all 12 edges and 8 corners give authentic satin ABS edge glints.
- */
-function addRoundedBox(
-  b: MeshBuilder,
-  hx: number,
-  hz: number,
-  yMin: number,
-  yMax: number,
-  bevel: number,
-  skipBottomCenter: boolean,
-): void {
-  const r = Math.min(bevel, hx * 0.25, hz * 0.25, (yMax - yMin) * 0.25);
-  const seg = 3; // 3 segments per 90-deg corner -> crisp smooth normals
+function addRoundedBox(b: MeshBuilder, hx: number, hz: number, yMax: number, bevel: number): void {
+  const r = Math.min(bevel, hx * 0.25, hz * 0.25, yMax * 0.25);
+  const cy = yMax * 0.5, hy = cy;
+  const ix = hx - r, iy = hy - r, iz = hz - r;
 
-  const cy = (yMin + yMax) * 0.5;
-  const hy = (yMax - yMin) * 0.5;
-  const ix = hx - r;
-  const iy = hy - r;
-  const iz = hz - r;
-
-  /**
-   * Computes exact 1D coordinates along an axis of half-length `half` so that
-   * 3 subdivisions land smoothly across each rounded bevel edge [half-r, half],
-   * plus a clean interior margin for the underside cutout.
-   */
+  // Subdivisions cluster across each beveled edge and leave a central cutout for the hollow underside.
   const axisSamples = (half: number): number[] => {
     const inner = (half - r) / half;
     const inset = Math.max(0.72, (half - 1.35) / half);
-    const b1 = inner + (1 - inner) * 0.38;
-    const b2 = inner + (1 - inner) * 0.76;
+    const b1 = inner + (1 - inner) * 0.38, b2 = inner + (1 - inner) * 0.76;
     return [-1, -b2, -b1, -inner, -inset, inset, inner, b1, b2, 1];
   };
 
-  const samplesByAxis = [axisSamples(hx), axisSamples(hy), axisSamples(hz)];
-
-  const mapPoint = (sx: number, sy: number, sz: number): [number, number, number, number, number, number] => {
-    const px = sx * hx;
-    const py = sy * hy;
-    const pz = sz * hz;
-
-    const cx0 = Math.max(-ix, Math.min(ix, px));
-    const cy0 = Math.max(-iy, Math.min(iy, py));
-    const cz0 = Math.max(-iz, Math.min(iz, pz));
-
-    let dx = px - cx0;
-    let dy = py - cy0;
-    let dz = pz - cz0;
-    const len = Math.hypot(dx, dy, dz);
-
-    if (len > 1e-6) {
-      dx /= len;
-      dy /= len;
-      dz /= len;
-      return [cx0 + dx * r, cy + cy0 + dy * r, cz0 + dz * r, dx, dy, dz];
-    }
-    let nx = 0, ny = 0, nz = 0;
-    if (Math.abs(sx) === 1) nx = Math.sign(sx);
-    else if (Math.abs(sy) === 1) ny = Math.sign(sy);
-    else nz = Math.sign(sz);
-    return [px, cy + py, pz, nx, ny, nz];
-  };
-
-  const faces: {
-    dir: [number, number, number];
-    u: [number, number, number];
-    v: [number, number, number];
-    uAxis: number;
-    vAxis: number;
-    isBottom?: boolean;
-  }[] = [
-    { dir: [0, 1, 0], u: [1, 0, 0], v: [0, 0, -1], uAxis: 0, vAxis: 2 }, // +Y top
-    { dir: [0, -1, 0], u: [1, 0, 0], v: [0, 0, 1], uAxis: 0, vAxis: 2, isBottom: true }, // -Y bottom
-    { dir: [0, 0, 1], u: [1, 0, 0], v: [0, 1, 0], uAxis: 0, vAxis: 1 }, // +Z front
-    { dir: [0, 0, -1], u: [-1, 0, 0], v: [0, 1, 0], uAxis: 0, vAxis: 1 }, // -Z back
-    { dir: [1, 0, 0], u: [0, 0, -1], v: [0, 1, 0], uAxis: 2, vAxis: 1 }, // +X right
-    { dir: [-1, 0, 0], u: [0, 0, 1], v: [0, 1, 0], uAxis: 2, vAxis: 1 }, // -X left
+  const samples = [axisSamples(hx), axisSamples(hy), axisSamples(hz)];
+  const faces: [number[], number[], number[], number, number, boolean?][] = [
+    [[0, 1, 0], [1, 0, 0], [0, 0, -1], 0, 2],
+    [[0, -1, 0], [1, 0, 0], [0, 0, 1], 0, 2, true],
+    [[0, 0, 1], [1, 0, 0], [0, 1, 0], 0, 1],
+    [[0, 0, -1], [-1, 0, 0], [0, 1, 0], 0, 1],
+    [[1, 0, 0], [0, 0, -1], [0, 1, 0], 2, 1],
+    [[-1, 0, 0], [0, 0, 1], [0, 1, 0], 2, 1],
   ];
 
-  for (const f of faces) {
-    const uSamples = samplesByAxis[f.uAxis];
-    const vSamples = samplesByAxis[f.vAxis];
-    const nU = uSamples.length;
-    const nV = vSamples.length;
-    const grid: number[][] = [];
-    for (let j = 0; j < nV; j++) {
-      const row: number[] = [];
-      const sv = vSamples[j];
-      for (let i = 0; i < nU; i++) {
-        const su = uSamples[i];
-        const sx = f.dir[0] + f.u[0] * su + f.v[0] * sv;
-        const sy = f.dir[1] + f.u[1] * su + f.v[1] * sv;
-        const sz = f.dir[2] + f.u[2] * su + f.v[2] * sv;
-        const [x, y, z, nx, ny, nz] = mapPoint(sx, sy, sz);
+  for (const [dir, u, v, uAxis, vAxis, isBottom] of faces) {
+    const uS = samples[uAxis], vS = samples[vAxis];
+    const grid = vS.map((sv) => uS.map((su) => {
+      const sx = dir[0] + u[0] * su + v[0] * sv;
+      const sy = dir[1] + u[1] * su + v[1] * sv;
+      const sz = dir[2] + u[2] * su + v[2] * sv;
+      const px = sx * hx, py = sy * hy, pz = sz * hz;
+      const cx0 = Math.max(-ix, Math.min(ix, px));
+      const cy0 = Math.max(-iy, Math.min(iy, py));
+      const cz0 = Math.max(-iz, Math.min(iz, pz));
+      let dx = px - cx0, dy = py - cy0, dz = pz - cz0;
+      const len = Math.hypot(dx, dy, dz);
 
-        // Subtle physical crease AO along bottom and top seams of vertical walls
-        let ao = 1.0;
-        if (f.isBottom) {
-          ao = 0.74;
-        } else if (f.dir[1] === 0) {
-          const yNorm = (y - yMin) / (yMax - yMin);
-          if (yNorm < 0.08) ao = 0.87 + (yNorm / 0.08) * 0.13;
-          else if (yNorm > 0.92) ao = 0.93 + ((1 - yNorm) / 0.08) * 0.07;
-        }
-        row.push(addVert(b, x, y, z, nx, ny, nz, ao));
+      let x = px, y = cy + py, z = pz, nx = 0, ny = 0, nz = 0;
+      if (len > 1e-6) {
+        dx /= len; dy /= len; dz /= len;
+        x = cx0 + dx * r; y = cy + cy0 + dy * r; z = cz0 + dz * r;
+        nx = dx; ny = dy; nz = dz;
+      } else if (Math.abs(sx) === 1) nx = Math.sign(sx);
+      else if (Math.abs(sy) === 1) ny = Math.sign(sy);
+      else nz = Math.sign(sz);
+
+      let ao = isBottom ? 0.74 : 1.0;
+      if (!isBottom && dir[1] === 0) {
+        const yn = y / yMax;
+        if (yn < 0.08) ao = 0.87 + (yn / 0.08) * 0.13;
+        else if (yn > 0.92) ao = 0.93 + ((1 - yn) / 0.08) * 0.07;
       }
-      grid.push(row);
-    }
+      return addVert(b, x, y, z, nx, ny, nz, ao);
+    }));
 
-    for (let j = 0; j < nV - 1; j++) {
-      for (let i = 0; i < nU - 1; i++) {
-        // Leave the central interior of the bottom open for the hollow underside cavity
-        if (skipBottomCenter && f.isBottom && i === 4 && j === 4) {
-          continue;
-        }
+    for (let j = 0; j < vS.length - 1; j++) {
+      for (let i = 0; i < uS.length - 1; i++) {
+        if (isBottom && i === 4 && j === 4) continue;
         addQuad(b, grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]);
       }
     }
   }
 }
 
-/**
- * Adds a hollow recessed underside cavity and authentic inner clutch tubes
- * so lifted or bottom-viewed bricks read as genuine molded ABS pieces.
- */
-function addHollowUnderside(
-  b: MeshBuilder,
-  hx: number,
-  hz: number,
-  wStuds: number,
-  dStuds: number,
-  yMin: number,
-): void {
-  // Match the bottom face's open center cutout exactly
-  const ix = hx * Math.max(0.72, (hx - 1.35) / hx);
-  const iz = hz * Math.max(0.72, (hz - 1.35) / hz);
-  const ceilingY = yMin + 3.2;
+function addHollowUnderside(b: MeshBuilder, hx: number, hz: number, wStuds: number, dStuds: number): void {
+  const ix = hx * Math.max(0.72, (hx - 1.35) / hx), iz = hz * Math.max(0.72, (hz - 1.35) / hz);
+  const ceilY = 3.2;
 
-  // Inner dark cavity ceiling facing downward (-Y)
-  const c0 = addVert(b, -ix, ceilingY, -iz, 0, -1, 0, 0.36);
-  const c1 = addVert(b, ix, ceilingY, -iz, 0, -1, 0, 0.36);
-  const c2 = addVert(b, ix, ceilingY, iz, 0, -1, 0, 0.36);
-  const c3 = addVert(b, -ix, ceilingY, iz, 0, -1, 0, 0.36);
-  addQuad(b, c0, c1, c2, c3);
+  addQuad(
+    b,
+    addVert(b, -ix, ceilY, -iz, 0, -1, 0, 0.36), addVert(b, ix, ceilY, -iz, 0, -1, 0, 0.36),
+    addVert(b, ix, ceilY, iz, 0, -1, 0, 0.36), addVert(b, -ix, ceilY, iz, 0, -1, 0, 0.36),
+  );
 
-  // Four inner skirt walls facing inward
-  const walls: [number, number, number, number, number, number][] = [
-    [-ix, -iz, ix, -iz, 0, 1], // back wall facing +Z
-    [ix, iz, -ix, iz, 0, -1], // front wall facing -Z
-    [-ix, iz, -ix, -iz, 1, 0], // left wall facing +X
-    [ix, -iz, ix, iz, -1, 0], // right wall facing -X
-  ];
-
-  for (const [x0, z0, x1, z1, nx, nz] of walls) {
-    const v0 = addVert(b, x0, yMin, z0, nx, 0, nz, 0.64);
-    const v1 = addVert(b, x1, yMin, z1, nx, 0, nz, 0.64);
-    const v2 = addVert(b, x1, ceilingY, z1, nx, 0, nz, 0.40);
-    const v3 = addVert(b, x0, ceilingY, z0, nx, 0, nz, 0.40);
-    addQuad(b, v0, v1, v2, v3);
+  for (const [x0, z0, x1, z1, nx, nz] of [
+    [-ix, -iz, ix, -iz, 0, 1], [ix, iz, -ix, iz, 0, -1],
+    [-ix, iz, -ix, -iz, 1, 0], [ix, -iz, ix, iz, -1, 0],
+  ]) {
+    addQuad(
+      b,
+      addVert(b, x0, 0, z0, nx, 0, nz, 0.64), addVert(b, x1, 0, z1, nx, 0, nz, 0.64),
+      addVert(b, x1, ceilY, z1, nx, 0, nz, 0.40), addVert(b, x0, ceilY, z0, nx, 0, nz, 0.40),
+    );
   }
 
-  // Authentic inner clutch tubes centered between studs for >=2x2 bricks
-  if (wStuds >= 2 && dStuds >= 2) {
-    const pitch = BRICK_UNIT.pitch;
-    const outerR = 3.1;
-    const innerR = 2.3;
-    const segs = 16;
-    const tubeBottom = yMin + 0.12;
-
-    for (let tx = 0; tx < wStuds - 1; tx++) {
-      for (let tz = 0; tz < dStuds - 1; tz++) {
-        const cx = (tx - (wStuds - 2) * 0.5) * pitch;
-        const cz = (tz - (dStuds - 2) * 0.5) * pitch;
-        if (Math.abs(cx) + outerR > ix - 0.1 || Math.abs(cz) + outerR > iz - 0.1) continue;
-
-        const outBot: number[] = [];
-        const outTop: number[] = [];
-        const inBot: number[] = [];
-        const inTop: number[] = [];
-        const rimOut: number[] = [];
-        const rimIn: number[] = [];
-
-        for (let s = 0; s <= segs; s++) {
-          const a = (s / segs) * Math.PI * 2;
-          const ca = Math.cos(a);
-          const sa = Math.sin(a);
-          outBot.push(addVert(b, cx + ca * outerR, tubeBottom, cz + sa * outerR, ca, 0, sa, 0.58));
-          outTop.push(addVert(b, cx + ca * outerR, ceilingY, cz + sa * outerR, ca, 0, sa, 0.38));
-          inBot.push(addVert(b, cx + ca * innerR, tubeBottom, cz + sa * innerR, -ca, 0, -sa, 0.52));
-          inTop.push(addVert(b, cx + ca * innerR, ceilingY, cz + sa * innerR, -ca, 0, -sa, 0.34));
-          rimOut.push(addVert(b, cx + ca * outerR, tubeBottom, cz + sa * outerR, 0, -1, 0, 0.62));
-          rimIn.push(addVert(b, cx + ca * innerR, tubeBottom, cz + sa * innerR, 0, -1, 0, 0.56));
-        }
-
-        for (let s = 0; s < segs; s++) {
-          addQuad(b, outBot[s + 1], outBot[s], outTop[s], outTop[s + 1]);
-          addQuad(b, inBot[s], inBot[s + 1], inTop[s + 1], inTop[s]);
-          addQuad(b, rimOut[s], rimOut[s + 1], rimIn[s + 1], rimIn[s]);
-        }
+  const { pitch } = BRICK_UNIT;
+  const outerR = 3.1, innerR = 2.3, segs = 16, bot = 0.12;
+  for (let tx = 0; tx < wStuds - 1; tx++) {
+    for (let tz = 0; tz < dStuds - 1; tz++) {
+      const cx = (tx - (wStuds - 2) * 0.5) * pitch, cz = (tz - (dStuds - 2) * 0.5) * pitch;
+      if (Math.abs(cx) + outerR > ix - 0.1 || Math.abs(cz) + outerR > iz - 0.1) continue;
+      const rings: number[][] = [[], [], [], [], [], []];
+      for (let s = 0; s <= segs; s++) {
+        const a = (s / segs) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+        rings[0].push(addVert(b, cx + ca * outerR, bot, cz + sa * outerR, ca, 0, sa, 0.58));
+        rings[1].push(addVert(b, cx + ca * outerR, ceilY, cz + sa * outerR, ca, 0, sa, 0.38));
+        rings[2].push(addVert(b, cx + ca * innerR, bot, cz + sa * innerR, -ca, 0, -sa, 0.52));
+        rings[3].push(addVert(b, cx + ca * innerR, ceilY, cz + sa * innerR, -ca, 0, -sa, 0.34));
+        rings[4].push(addVert(b, cx + ca * outerR, bot, cz + sa * outerR, 0, -1, 0, 0.62));
+        rings[5].push(addVert(b, cx + ca * innerR, bot, cz + sa * innerR, 0, -1, 0, 0.56));
+      }
+      for (let s = 0; s < segs; s++) {
+        addQuad(b, rings[0][s + 1], rings[0][s], rings[1][s], rings[1][s + 1]);
+        addQuad(b, rings[2][s], rings[2][s + 1], rings[3][s + 1], rings[3][s]);
+        addQuad(b, rings[4][s], rings[4][s + 1], rings[5][s + 1], rings[5][s]);
       }
     }
   }
 }
 
-/**
- * Adds a clean beveled cylindrical stud (no logo/wordmark) with smooth shoulder catchlights
- * and subtle ambient occlusion right at the base seam.
- */
 function addStud(b: MeshBuilder, cx: number, yBase: number, cz: number): void {
-  const R = BRICK_UNIT.studRadius;
-  const H = BRICK_UNIT.studHeight;
-  const bevel = 0.22;
-  const segs = 24;
-
-  // Profile rings from base up to top bevel: [radius, y, nr, ny, ao]
+  const { studRadius: R, studHeight: H } = BRICK_UNIT;
+  const bevel = 0.22, segs = 24;
   const rings: [number, number, number, number, number][] = [
     [R, yBase - 0.05, 1, 0, 0.68],
     [R, yBase + 0.45, 1, 0, 0.94],
@@ -259,56 +143,38 @@ function addStud(b: MeshBuilder, cx: number, yBase: number, cz: number): void {
     [R - bevel, yBase + H, 0, 1, 1.0],
   ];
 
-  const ringVerts: number[][] = [];
-  for (const [rad, y, nr, ny, ao] of rings) {
+  const rv = rings.map(([rad, y, nr, ny, ao]) => {
     const row: number[] = [];
     for (let s = 0; s <= segs; s++) {
-      const a = (s / segs) * Math.PI * 2;
-      const ca = Math.cos(a);
-      const sa = Math.sin(a);
+      const a = (s / segs) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
       row.push(addVert(b, cx + ca * rad, y, cz + sa * rad, ca * nr, ny, sa * nr, ao));
     }
-    ringVerts.push(row);
-  }
+    return row;
+  });
 
-  for (let r = 0; r < rings.length - 1; r++) {
-    for (let s = 0; s < segs; s++) {
-      addQuad(b, ringVerts[r][s + 1], ringVerts[r][s], ringVerts[r + 1][s], ringVerts[r + 1][s + 1]);
-    }
+  for (let r = 0; r < rv.length - 1; r++) {
+    for (let s = 0; s < segs; s++) addQuad(b, rv[r][s + 1], rv[r][s], rv[r + 1][s], rv[r + 1][s + 1]);
   }
-
-  // Flat top cap (clean, no logo)
-  const capCenter = addVert(b, cx, yBase + H, cz, 0, 1, 0, 1.0);
-  const topRing = ringVerts[rings.length - 1];
-  for (let s = 0; s < segs; s++) {
-    b.idx.push(capCenter, topRing[s + 1], topRing[s]);
-  }
+  const cap = addVert(b, cx, yBase + H, cz, 0, 1, 0, 1.0);
+  const top = rv[rv.length - 1];
+  for (let s = 0; s < segs; s++) b.idx.push(cap, top[s + 1], top[s]);
 }
 
 export function createBrickGeometry(wStuds: number, dStuds: number): BrickMeshData {
   const { pitch, height, clearance, bevel, studHeight } = BRICK_UNIT;
   const halfWidth = (wStuds * pitch - clearance) * 0.5;
   const halfDepth = (dStuds * pitch - clearance) * 0.5;
-
   const builder: MeshBuilder = { verts: [], idx: [] };
 
-  addRoundedBox(builder, halfWidth, halfDepth, 0, height, bevel, true);
-  addHollowUnderside(builder, halfWidth, halfDepth, wStuds, dStuds, 0);
-
+  addRoundedBox(builder, halfWidth, halfDepth, height, bevel);
+  addHollowUnderside(builder, halfWidth, halfDepth, wStuds, dStuds);
   for (let ix = 0; ix < wStuds; ix++) {
     const sx = (ix - (wStuds - 1) * 0.5) * pitch;
-    for (let iz = 0; iz < dStuds; iz++) {
-      const sz = (iz - (dStuds - 1) * 0.5) * pitch;
-      addStud(builder, sx, height, sz);
-    }
+    for (let iz = 0; iz < dStuds; iz++) addStud(builder, sx, height, (iz - (dStuds - 1) * 0.5) * pitch);
   }
-
   return {
     vertices: new Float32Array(builder.verts),
     indices: new Uint16Array(builder.idx),
-    halfWidth,
-    halfDepth,
-    height,
-    studTopY: height + studHeight,
+    halfWidth, halfDepth, studTopY: height + studHeight,
   };
 }
