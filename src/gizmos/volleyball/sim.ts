@@ -1,6 +1,6 @@
 import {
   AIR_DRAG, AWAY, BALL_EASE, BALL_GRAVITY, BALL_R, COURT_L, COURT_R, DT, GRAVITY, HOME,
-  JUMP_V, MATE, MAX_TOUCHES, MOVE_SPEED, NET_H, NET_W, NET_X, OPP_BACK, OPP_FRONT,
+  JUMP_V, MATE, MAX_TOUCHES, MOVE_SPEED, NET_H, NET_ROOM, NET_W, NET_X, OPP_BACK, OPP_FRONT,
   POINT_BOUNCE, POSE_HOLD, POSE_IN, POSE_OUT, PREP_WINDOW, REACH_DIVE, REACH_JUMP,
   REACH_STAND, REACT_ATTACK, REACT_TOUCH, SERVE_HOLD, TEAMMATE_GAP, VISITOR, WORLD_W,
 } from './constants';
@@ -855,8 +855,8 @@ function moveToward(p: Player, tx: number, dt: number, speed = MOVE_SPEED): void
 }
 
 function clampPlayer(p: Player): void {
-  if (p.side === HOME) p.x = clamp(p.x, COURT_L + 10, NET_X - 16);
-  else p.x = clamp(p.x, NET_X + 16, COURT_R - 10);
+  if (p.side === HOME) p.x = clamp(p.x, COURT_L + 10, NET_X - NET_ROOM);
+  else p.x = clamp(p.x, NET_X + NET_ROOM, COURT_R - 10);
 }
 
 function jump(p: Player): void {
@@ -996,7 +996,7 @@ function teammateBrain(match: Match, dt: number): void {
   }
 
   tx = separateFromVisitor(tx, visitor.x);
-  tx = clamp(tx, COURT_L + 12, NET_X - 18);
+  tx = clamp(tx, COURT_L + 12, NET_X - 28);
   if (!waiting) moveToward(mate, tx, dt, 230);
   else mate.vx = 0;
   clampPlayer(mate);
@@ -1112,6 +1112,7 @@ function updateFacing(p: Player, dt: number): void {
   if (p.vx > 26) p.faceT = Math.min(0.2, p.faceT + dt);
   else if (p.vx < -26) p.faceT = Math.max(-0.2, p.faceT - dt);
   else p.faceT *= 0.86;
+  if (Math.abs(p.faceT) < 0.01) p.facing = p.side === HOME ? 1 : -1;
   if (p.faceT > 0.08) p.facing = 1;
   if (p.faceT < -0.08) p.facing = -1;
 }

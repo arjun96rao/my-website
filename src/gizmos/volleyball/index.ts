@@ -80,7 +80,6 @@ export function mountVolleyball(root: HTMLElement): () => void {
   const beginDrag = (e: PointerEvent, target: HTMLElement) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (dragId !== null) return;
-    canvas.focus({ preventScroll: true });
     target.setPointerCapture(e.pointerId);
     dragId = e.pointerId;
     pointerX = pointerWorld(e.clientX);
@@ -182,15 +181,12 @@ export function mountVolleyball(root: HTMLElement): () => void {
     else stopLoop();
   };
 
-  const focusStage = () => canvas.focus({ preventScroll: true });
-
   canvas.addEventListener('pointerdown', onCanvasDown);
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', onPointerUp);
   canvas.addEventListener('pointercancel', onPointerUp);
   canvas.addEventListener('keydown', onKeyDown);
   canvas.addEventListener('keyup', onKeyUp);
-  canvas.addEventListener('click', focusStage);
   steer?.addEventListener('pointerdown', onSteerDown);
   steer?.addEventListener('pointermove', onPointerMove);
   steer?.addEventListener('pointerup', onPointerUp);
@@ -198,7 +194,6 @@ export function mountVolleyball(root: HTMLElement): () => void {
   window.addEventListener('resize', onResize);
   document.addEventListener('visibilitychange', onVis);
   jumpBtn?.addEventListener('pointerdown', onJumpBtn);
-  root.addEventListener('pointerdown', focusStage);
 
   startLoop();
 
@@ -213,7 +208,6 @@ export function mountVolleyball(root: HTMLElement): () => void {
     canvas.removeEventListener('pointercancel', onPointerUp);
     canvas.removeEventListener('keydown', onKeyDown);
     canvas.removeEventListener('keyup', onKeyUp);
-    canvas.removeEventListener('click', focusStage);
     steer?.removeEventListener('pointerdown', onSteerDown);
     steer?.removeEventListener('pointermove', onPointerMove);
     steer?.removeEventListener('pointerup', onPointerUp);
@@ -221,6 +215,5 @@ export function mountVolleyball(root: HTMLElement): () => void {
     window.removeEventListener('resize', onResize);
     document.removeEventListener('visibilitychange', onVis);
     jumpBtn?.removeEventListener('pointerdown', onJumpBtn);
-    root.removeEventListener('pointerdown', focusStage);
   };
 }

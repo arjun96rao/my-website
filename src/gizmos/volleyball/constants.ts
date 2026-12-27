@@ -37,6 +37,7 @@ export const POINT_BOUNCE = 0.75;
 export const BALL_EASE = 0.25;
 export const SERVE_HOLD = 0.38;
 export const TEAMMATE_GAP = 70;
+export const NET_ROOM = 26;
 export const PREP_WINDOW = 0.14;
 export const POSE_IN = 0.09;
 export const POSE_HOLD = 0.06;
