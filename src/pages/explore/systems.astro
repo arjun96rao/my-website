@@ -1,0 +1,309 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { site } from '../../site';
+import { DISKS, RINGS, TIPS } from '../../lib/systems/parts';
+---
+<Layout
+  title={`Systems & Constraints | ${site.name}`}
+  description="An interactive custom Beyblade and mechanical constraints sandbox exploring mass, inertia, friction, and arena trade-offs."
+  showBackNav={true}
+>
+  <article class="systems-page">
+    <p class="meta">Origins · Systems &amp; mechanics</p>
+    <h1>Constraints in motion</h1>
+    <p>
+      Growing up, I rarely kept toys stock, swapping attack rings, weight disks, and tips across
+      first-generation Beyblades, piecing together custom LEGO Technic linkages without manuals, and
+      editing Pokémon ROMs to tune encounter tables and difficulty curves. The same build that
+      dominated a pocketed plastic stadium would lose inside a deep steel kadai wok, where nothing
+      could be knocked out and friction decided the match. Pulling systems apart taught me the same
+      rule across hardware and software: heavier or faster is rarely better on its own, because
+      every part is a trade-off against the environment it runs in.
+    </p>
+
+    <section class="sandbox" data-systems-sandbox aria-label="Custom Beyblade mechanical constraints sandbox">
+      <div class="build-stage">
+        <canvas
+          class="studio-canvas"
+          data-studio-canvas
+          aria-label="Layered Beyblade assembly preview. Click a layer to swap parts."
+        ></canvas>
+
+        <div class="parts-controls">
+          <div class="part-group">
+            <span class="part-name">Ring</span>
+            <div class="seg-row" role="group" aria-label="Attack and defense ring">
+              {RINGS.map((ring) => (
+                <button
+                  type="button"
+                  class="seg-btn"
+                  data-part-layer="ring"
+                  data-part-value={ring.id}
+                  aria-pressed={ring.id === 'tri-blade' ? 'true' : 'false'}
+                >
+                  {ring.name}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div class="part-group">
+            <span class="part-name">Weight disk</span>
+            <div class="seg-row" role="group" aria-label="Weight disk">
+              {DISKS.map((disk) => (
+                <button
+                  type="button"
+                  class="seg-btn"
+                  data-part-layer="disk"
+                  data-part-value={disk.id}
+                  aria-pressed={disk.id === 'wide-rim' ? 'true' : 'false'}
+                >
+                  {disk.name}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div class="part-group">
+            <span class="part-name">Tip</span>
+            <div class="seg-row" role="group" aria-label="Tip and base">
+              {TIPS.map((tip) => (
+                <button
+                  type="button"
+                  class="seg-btn"
+                  data-part-layer="tip"
+                  data-part-value={tip.id}
+                  aria-pressed={tip.id === 'flat' ? 'true' : 'false'}
+                >
+                  {tip.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="ripcord-stage">
+        <canvas
+          class="ripcord-canvas"
+          data-ripcord-canvas
+          tabindex="0"
+          role="button"
+          aria-label="Toothed ripcord launcher. Drag the ring right to launch, or press Enter for a smooth pull."
+        ></canvas>
+      </div>
+
+      <div class="arena-block">
+        <div class="arena-toggle" role="group" aria-label="Arena surface">
+          <button type="button" class="seg-btn is-active" data-arena="plastic" aria-pressed="true">
+            Plastic stadium
+          </button>
+          <button type="button" class="seg-btn" data-arena="wok" aria-pressed="false">
+            Kadai wok
+          </button>
+        </div>
+
+        <div class="arena-stage">
+          <canvas
+            class="arena-canvas"
+            data-arena-canvas
+            aria-label="Live top battle physics arena"
+          ></canvas>
+        </div>
+
+        <p class="match-status" data-match-status data-tone="idle" aria-live="polite">
+          Pull the cord to launch.
+        </p>
+
+        <canvas
+          class="graph-canvas"
+          data-graph-canvas
+          aria-label="Rotational speed decay curve comparing your top against the rival"
+        ></canvas>
+      </div>
+    </section>
+  </article>
+</Layout>
+
+<script>
+  import { initSystemsSandbox } from '../../lib/systems/sandbox';
+
+  const root = document.querySelector<HTMLElement>('[data-systems-sandbox]');
+  if (root) {
+    initSystemsSandbox(root);
+  }
+</script>
+
+<style>
+  .sandbox {
+    margin-top: 2.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 2.25rem;
+  }
+
+  .seg-btn:focus-visible,
+  .ripcord-canvas:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+
+  .build-stage {
+    display: grid;
+    grid-template-columns: 210px minmax(0, 1fr);
+    gap: 1.5rem;
+    align-items: center;
+  }
+
+  .studio-canvas {
+    display: block;
+    width: 100%;
+    height: 196px;
+    touch-action: manipulation;
+  }
+
+  .parts-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    min-width: 0;
+  }
+
+  .part-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .part-name {
+    font-size: 0.875rem;
+    color: var(--quiet);
+  }
+
+  .seg-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.45rem;
+  }
+
+  .seg-btn {
+    appearance: none;
+    background: transparent;
+    color: var(--quiet);
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+    min-height: 2.5rem;
+    padding: 0.5rem 0.5rem;
+    font: 400 0.875rem/1.2 ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+    cursor: pointer;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  }
+
+  .seg-btn:hover {
+    border-color: #a8a39b;
+    color: var(--ink);
+  }
+
+  .seg-btn.is-active {
+    color: var(--ink);
+    font-weight: 500;
+    border-color: var(--ink);
+    box-shadow: inset 0 -1.5px 0 var(--ink);
+  }
+
+  .ripcord-stage {
+    width: 100%;
+  }
+
+  .ripcord-canvas {
+    display: block;
+    width: 100%;
+    height: 62px;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: grab;
+  }
+
+  .ripcord-canvas:active {
+    cursor: grabbing;
+  }
+
+  .arena-block {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .arena-toggle {
+    display: inline-grid;
+    grid-template-columns: repeat(2, minmax(0, auto));
+    gap: 0.45rem;
+    align-self: flex-start;
+  }
+
+  .arena-toggle .seg-btn {
+    padding: 0.5rem 0.9rem;
+  }
+
+  .arena-stage {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+  }
+
+  .arena-canvas {
+    display: block;
+    width: min(100%, 400px);
+    aspect-ratio: 1 / 1;
+    height: auto;
+  }
+
+  .match-status {
+    margin: 0;
+    min-height: 1.5em;
+    font-size: 0.9375rem;
+    line-height: 1.5;
+    color: var(--quiet);
+  }
+
+  .match-status[data-tone='done'] {
+    color: var(--ink);
+  }
+
+  .graph-canvas {
+    display: block;
+    width: 100%;
+    height: 92px;
+  }
+
+  @media (max-width: 580px) {
+    .sandbox {
+      gap: 1.75rem;
+    }
+
+    .build-stage {
+      grid-template-columns: 1fr;
+      gap: 1rem;
+    }
+
+    .studio-canvas {
+      height: 184px;
+    }
+
+    .seg-btn {
+      font-size: 0.8125rem;
+      padding: 0.5rem 0.35rem;
+    }
+
+    .arena-toggle {
+      align-self: stretch;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+</style>
