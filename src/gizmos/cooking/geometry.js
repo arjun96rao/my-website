@@ -6,13 +6,10 @@ import {
   Vector2,
   CylinderGeometry,
   Shape,
+  Path,
   ExtrudeGeometry,
 } from 'three';
 import { hash2, smoothstep, clamp, fbm } from './noise.js';
-
-function clamp01(v) {
-  return clamp(v, 0, 1);
-}
 
 function averageCoincidentNormals(geo, eps = 1e-5) {
   const pos = geo.attributes.position;
@@ -304,12 +301,15 @@ export function sauceGeometry(seed, radius = 1.22, thickness = 0.009, segs = 96)
   return geo;
 }
 
+export const SKILLET_SAUCE_LEVEL = 0.4;
+export const SKILLET_RIM_Y = 0.575;
+
 export function skilletSauceGeometry(seed, radius = 1.586, segs = 96) {
-  const rings = 22;
+  const rings = 28;
   const positions = [];
   const uvs = [];
   const indices = [];
-  const level = 0.428;
+  const level = SKILLET_SAUCE_LEVEL;
   const wallR = skilletInnerRadius(level) - 0.018;
   const fitR = Math.min(radius, wallR);
 
@@ -319,10 +319,13 @@ export function skilletSauceGeometry(seed, radius = 1.586, segs = 96) {
     const x = Math.cos(ang) * rad;
     const z = Math.sin(ang) * rad;
     const chunks =
-      0.006 * Math.sin(ang * 6 + seed) * Math.cos(rt * 10 + seed * 0.4) +
-      0.0035 * Math.sin(ang * 11 - rt * 7);
-    const wall = smoothstep(0.96, 1, rt);
-    const y = level + chunks * (1 - wall) * 0.55;
+      0.018 * Math.sin(ang * 5.2 + seed) * Math.cos(rt * 8.4 + seed * 0.4) +
+      0.012 * Math.sin(ang * 9.6 - rt * 6.2) +
+      0.01 * Math.cos(ang * 13.4 + rt * 4.1 - seed) +
+      (fbm(x * 3.6 + seed, z * 3.6 - seed, 3) - 0.5) * 0.034 +
+      (fbm(x * 8.8 - seed, z * 8.2 + seed, 2) - 0.5) * 0.016;
+    const wall = smoothstep(0.94, 1, rt);
+    const y = level + chunks * (1 - wall);
     return [x, y, z];
   }
 
@@ -371,13 +374,7 @@ export function skilletSauceGeometry(seed, radius = 1.586, segs = 96) {
     indices.push(a, a + 1, n, n, a + 1, n + 1);
     indices.push(topRim + s, a, topRim + ((s + 1) % segs), topRim + ((s + 1) % segs), a, n);
   }
-  const geo = finish(positions, uvs, indices);
-  const nrm = geo.attributes.normal;
-  for (let i = 0; i < 1 + rings * segs; i++) {
-    nrm.setXYZ(i, 0, 1, 0);
-  }
-  nrm.needsUpdate = true;
-  return geo;
+  return finish(positions, uvs, indices);
 }
 
 export function skilletInnerRadius(y) {
@@ -385,10 +382,11 @@ export function skilletInnerRadius(y) {
   if (y <= 0.036) return lerp(1.28, 1.42, (y - 0.028) / 0.008);
   if (y <= 0.1) return lerp(1.42, 1.438, (y - 0.036) / 0.064);
   if (y <= 0.22) return lerp(1.438, 1.458, (y - 0.1) / 0.12);
-  if (y <= 0.305) return lerp(1.458, 1.472, (y - 0.22) / 0.085);
-  if (y <= 0.36) return lerp(1.472, 1.498, (y - 0.305) / 0.055);
-  if (y <= 0.4) return lerp(1.498, 1.532, (y - 0.36) / 0.04);
-  if (y <= 0.43) return lerp(1.532, 1.575, (y - 0.4) / 0.03);
+  if (y <= 0.32) return lerp(1.458, 1.472, (y - 0.22) / 0.1);
+  if (y <= 0.4) return lerp(1.472, 1.488, (y - 0.32) / 0.08);
+  if (y <= 0.48) return lerp(1.488, 1.512, (y - 0.4) / 0.08);
+  if (y <= 0.54) return lerp(1.512, 1.54, (y - 0.48) / 0.06);
+  if (y <= 0.568) return lerp(1.54, 1.575, (y - 0.54) / 0.028);
   return 1.575;
 }
 
@@ -505,47 +503,56 @@ export function plateGeometry() {
 
 export function skilletGeometry() {
   const pts = [
-    new Vector2(0.0, 0.028),
-    new Vector2(1.28, 0.028),
-    new Vector2(1.42, 0.036),
-    new Vector2(1.438, 0.1),
-    new Vector2(1.458, 0.22),
-    new Vector2(1.472, 0.305),
-    new Vector2(1.498, 0.36),
-    new Vector2(1.532, 0.4),
-    new Vector2(1.575, 0.43),
-    new Vector2(1.655, 0.434),
-    new Vector2(1.712, 0.392),
-    new Vector2(1.668, 0.24),
-    new Vector2(1.59, 0.1),
-    new Vector2(1.51, 0.0),
     new Vector2(0.0, 0.0),
+    new Vector2(1.51, 0.0),
+    new Vector2(1.59, 0.16),
+    new Vector2(1.668, 0.36),
+    new Vector2(1.712, 0.528),
+    new Vector2(1.655, SKILLET_RIM_Y),
+    new Vector2(1.575, 0.568),
+    new Vector2(1.54, 0.54),
+    new Vector2(1.512, 0.48),
+    new Vector2(1.488, 0.4),
+    new Vector2(1.472, 0.32),
+    new Vector2(1.458, 0.22),
+    new Vector2(1.438, 0.1),
+    new Vector2(1.42, 0.036),
+    new Vector2(1.28, 0.028),
+    new Vector2(0.0, 0.028),
   ];
   return new LatheGeometry(pts, 80);
 }
 
 export function skilletHandleGeometry() {
   const shape = new Shape();
-  shape.moveTo(0, -0.068);
-  shape.lineTo(0.64, -0.058);
-  shape.quadraticCurveTo(0.8, -0.046, 0.82, 0);
-  shape.quadraticCurveTo(0.8, 0.046, 0.64, 0.058);
-  shape.lineTo(0, 0.068);
-  shape.quadraticCurveTo(-0.04, 0, 0, -0.068);
+  shape.moveTo(0.0, -0.118);
+  shape.lineTo(0.1, -0.108);
+  shape.quadraticCurveTo(0.24, -0.078, 0.4, -0.058);
+  shape.lineTo(0.56, -0.05);
+  shape.quadraticCurveTo(0.7, -0.046, 0.7, 0);
+  shape.quadraticCurveTo(0.7, 0.046, 0.56, 0.05);
+  shape.lineTo(0.4, 0.058);
+  shape.quadraticCurveTo(0.24, 0.078, 0.1, 0.108);
+  shape.lineTo(0.0, 0.118);
+  shape.quadraticCurveTo(-0.028, 0, 0.0, -0.118);
+  const hole = new Path();
+  hole.absarc(0.575, 0, 0.026, 0, Math.PI * 2, true);
+  shape.holes.push(hole);
   const geo = new ExtrudeGeometry(shape, {
-    depth: 0.032,
+    depth: 0.06,
     bevelEnabled: true,
-    bevelThickness: 0.006,
-    bevelSize: 0.006,
-    bevelSegments: 1,
+    bevelThickness: 0.008,
+    bevelSize: 0.007,
+    bevelSegments: 2,
     steps: 1,
+    curveSegments: 12,
   });
   geo.rotateX(Math.PI / 2);
-  geo.translate(1.54, 0.368, 0.016);
+  geo.translate(1.5, SKILLET_RIM_Y - 0.012, 0.03);
   return geo;
 }
 
-export function eggWhiteGeometry(seed, radius = 0.46) {
+export function eggWhiteGeometry(seed, radius = 0.39) {
   const segs = 72;
   const rings = 16;
   const positions = [];
@@ -555,33 +562,33 @@ export function eggWhiteGeometry(seed, radius = 0.46) {
   function outline(ang) {
     return (
       1 +
-      0.16 * Math.sin(ang * 2 + seed) +
-      0.1 * Math.sin(ang * 3.4 + seed * 1.1) +
-      0.07 * Math.cos(ang * 5.2 - seed) +
-      0.045 * Math.sin(ang * 8.1 + seed * 0.5)
+      0.045 * Math.sin(ang * 2 + seed) +
+      0.028 * Math.sin(ang * 3.4 + seed * 1.1) +
+      0.02 * Math.cos(ang * 5.2 - seed) +
+      0.014 * Math.sin(ang * 8.1 + seed * 0.5)
     );
   }
 
   function sample(rt, ang) {
     const lace =
       outline(ang) +
-      0.12 * Math.sin(ang * 6.8 + seed * 1.6) * Math.pow(rt, 1.25) +
-      0.07 * Math.cos(ang * 10.4 - seed) * Math.pow(rt, 1.7) +
-      0.04 * Math.sin(ang * 13.2 + seed) * Math.pow(rt, 2.1);
-    const rad = radius * Math.pow(rt, 0.88) * lace;
+      0.032 * Math.sin(ang * 6.8 + seed * 1.6) * Math.pow(rt, 1.25) +
+      0.02 * Math.cos(ang * 10.4 - seed) * Math.pow(rt, 1.7) +
+      0.012 * Math.sin(ang * 13.2 + seed) * Math.pow(rt, 2.1);
+    const rad = radius * Math.pow(rt, 0.9) * lace;
     const x = Math.cos(ang) * rad;
-    const z = Math.sin(ang) * rad * (0.9 + 0.06 * Math.sin(seed * 0.7));
-    const well = Math.exp(-rt * rt * 5.4) * 0.036;
-    const dome = Math.pow(Math.max(0, 1 - rt * rt), 0.58) * 0.118;
-    const thin = smoothstep(0.28, 1, rt);
-    const y = 0.022 + dome * (1 - thin * 0.94) - well;
-    return [x, Math.max(0.003, y), z];
+    const z = Math.sin(ang) * rad * (0.92 + 0.05 * Math.sin(seed * 0.7));
+    const well = Math.exp(-rt * rt * 6.2) * 0.028;
+    const dome = Math.pow(Math.max(0, 1 - rt * rt), 0.62) * 0.072;
+    const thin = smoothstep(0.32, 1, rt);
+    const y = 0.028 + dome * (1 - thin * 0.88) - well;
+    return [x, Math.max(0.004, y), z];
   }
 
   function bottom(rt, ang) {
     const p = sample(rt, ang);
-    const edge = smoothstep(0.72, 1, rt);
-    const thick = (0.022 + (1 - smoothstep(0.34, 1, rt)) * 0.05) * (1 - edge);
+    const edge = smoothstep(0.78, 1, rt);
+    const thick = (0.032 + (1 - smoothstep(0.28, 1, rt)) * 0.016) * (1 - edge * 0.35);
     return [p[0], p[1] - thick, p[2]];
   }
 
@@ -638,15 +645,13 @@ export function eggWhiteGeometry(seed, radius = 0.46) {
 }
 
 export function yolkGeometry() {
-  const geo = new SphereGeometry(0.168, 28, 16);
+  const geo = new SphereGeometry(0.16, 28, 18);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     let x = pos.getX(i);
     let y = pos.getY(i);
     let z = pos.getZ(i);
-    x *= 1.52;
-    z *= 1.46;
-    y = y < 0 ? y * 0.08 : y * 0.52;
+    y = y < 0 ? y * 0.28 : y * 0.7;
     pos.setXYZ(i, x, y, z);
   }
   geo.computeVertexNormals();
@@ -654,17 +659,16 @@ export function yolkGeometry() {
 }
 
 export function eggBlobGeometry() {
-  const geo = new SphereGeometry(0.086, 16, 12);
+  const geo = new SphereGeometry(0.118, 20, 14);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     let x = pos.getX(i);
     let y = pos.getY(i);
     let z = pos.getZ(i);
-    const t = clamp01((y + 0.072) / 0.144);
-    const pinch = 0.58 + 0.42 * Math.pow(1 - t, 0.55);
-    x *= pinch * 1.15;
-    z *= pinch * 1.08;
-    y = y * 2.15 - 0.01;
+    const wobble = 1 + 0.06 * Math.sin(x * 18 + z * 11) + 0.04 * Math.cos(y * 14 - x * 9);
+    x *= 1.12 * wobble;
+    z *= 1.06 * wobble;
+    y *= 0.94 * wobble;
     pos.setXYZ(i, x, y, z);
   }
   geo.computeVertexNormals();
@@ -679,10 +683,10 @@ export function eggWholeGeometry() {
     let y = pos.getY(i);
     let z = pos.getZ(i);
     const t = (y + 0.168) / 0.336;
-    const taper = 1 - 0.28 * (t * 2 - 1);
+    const taper = 1 - 0.1 * (t * 2 - 1);
     x *= taper;
     z *= taper;
-    y *= 1.92;
+    y *= 1.3;
     pos.setXYZ(i, x, y, z);
   }
   geo.computeVertexNormals();
@@ -691,16 +695,15 @@ export function eggWholeGeometry() {
 
 function crackJag(ang, seed) {
   return (
-    0.034 * Math.sin(ang * 5 + seed) +
-    0.022 * Math.sin(ang * 9 - seed * 1.4) +
-    0.016 * Math.cos(ang * 14 + seed) +
-    0.01 * Math.sin(ang * 21 - seed)
+    0.012 * Math.sin(ang * 5 + seed) +
+    0.008 * Math.sin(ang * 9 - seed * 1.4) +
+    0.005 * Math.cos(ang * 14 + seed)
   );
 }
 
 function eggRadiusAt(t) {
   const y = t * 2 - 1;
-  return Math.sqrt(Math.max(0, 1 - y * y)) * (1 - 0.28 * y);
+  return Math.sqrt(Math.max(0, 1 - y * y)) * (1 - 0.1 * y);
 }
 
 export function shellHalfGeometry(top = 1, seed = 1) {
@@ -712,14 +715,14 @@ export function shellHalfGeometry(top = 1, seed = 1) {
   const t0 = top > 0 ? 0.5 : 0.0;
   const t1 = top > 0 ? 1.0 : 0.5;
   const rad = 0.168;
-  const height = 0.34;
+  const height = 0.168 * 2 * 1.3;
 
   function point(rt, ang, inset) {
     const t = t0 + (t1 - t0) * rt;
-    const jag = (top > 0 ? rt < 0.42 : rt > 0.58) ? crackJag(ang, seed + (top > 0 ? 0.4 : 1.1)) * 2.15 : 0;
-    const cut = top > 0 ? rt < 0.28 : rt > 0.72;
-    const y = (t - 0.5) * height + (cut ? jag * (top > 0 ? -1 : 1) : 0);
-    const r = eggRadiusAt(t) * rad * (inset ? 0.88 : 1);
+    const nearCut = top > 0 ? rt < 0.1 : rt > 0.9;
+    const jag = nearCut ? crackJag(ang, seed + (top > 0 ? 0.4 : 1.1)) : 0;
+    const y = (t - 0.5) * height + jag * (top > 0 ? -1 : 1);
+    const r = eggRadiusAt(t) * rad * (inset ? 0.9 : 1);
     return [Math.cos(ang) * r, y, Math.sin(ang) * r];
   }
 
@@ -761,18 +764,26 @@ export function shellHalfGeometry(top = 1, seed = 1) {
   return finish(positions, uvs, indices);
 }
 
-export function cilantroGeometry() {
+function leafOutlineGeometry(length, width, segs, curl) {
+  const positions = [0, curl * 0.35, 0];
+  const uvs = [0.5, 0.5];
+  const indices = [];
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const ang = t * Math.PI * 2;
+    const along = 0.5 - 0.5 * Math.cos(ang);
+    const side = Math.sin(ang);
+    const pinch = Math.pow(Math.sin(along * Math.PI), 0.72);
+    const x = side * width * pinch * (0.92 + 0.08 * Math.cos(ang * 2));
+    const z = (along - 0.18) * length;
+    const y = curl * pinch * (0.35 + 0.65 * along);
+    positions.push(x, y, z);
+    uvs.push(0.5 + x / (width * 2.2), along);
+  }
+  for (let i = 1; i <= segs; i++) {
+    indices.push(0, i, i + 1);
+  }
   const geo = new BufferGeometry();
-  const positions = [
-    0, 0, 0,
-    0.07, 0.006, 0.024,
-    0.03, 0.01, 0.11,
-    -0.034, 0.008, 0.1,
-    -0.072, 0.005, 0.022,
-    0, 0.012, 0.046,
-  ];
-  const uvs = [0.5, 0, 1, 0.3, 0.7, 1, 0.3, 1, 0, 0.3, 0.5, 0.45];
-  const indices = [0, 1, 5, 1, 2, 5, 2, 3, 5, 3, 4, 5, 4, 0, 5];
   geo.setAttribute('position', new Float32BufferAttribute(positions, 3));
   geo.setAttribute('uv', new Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
@@ -780,10 +791,12 @@ export function cilantroGeometry() {
   return geo;
 }
 
+export function cilantroGeometry() {
+  return leafOutlineGeometry(0.118, 0.042, 28, 0.012);
+}
+
 export function petalGeometry() {
-  const geo = new SphereGeometry(0.05, 8, 6);
-  geo.scale(1.5, 0.14, 0.86);
-  return geo;
+  return leafOutlineGeometry(0.078, 0.034, 24, 0.008);
 }
 
 export function chiliGeometry() {

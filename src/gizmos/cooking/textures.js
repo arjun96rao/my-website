@@ -295,8 +295,8 @@ export function bakePlateMaps(size = 160) {
       const n = fbm(u * 8, v * 8, 3);
       const speck = fbm(u * 36, v * 36, 2);
       const i = (y * size + x) * 4;
-      const cool = speck > 0.58 ? 14 : 0;
-      put(img, i, 206 + n * 8 - cool, 210 + n * 8 - cool * 0.3, 214 + n * 7);
+      const warm = speck > 0.58 ? 8 : 0;
+      put(img, i, 238 + n * 8 - warm, 228 + n * 7 - warm * 0.4, 210 + n * 6);
     }
   }
   ctx.putImageData(img, 0, 0);

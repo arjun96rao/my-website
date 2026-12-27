@@ -114,7 +114,7 @@ export async function mountCooking(root) {
   renderer.setClearColor(0xffffff, 0);
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.1;
+  renderer.toneMappingExposure = 1.32;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
 
@@ -153,7 +153,7 @@ export async function mountCooking(root) {
 
   scene.add(new AmbientLight(0xfff1e4, 0.042));
   scene.add(new HemisphereLight(0xffe8d0, 0x3f3832, 0.26));
-  const key = new DirectionalLight(0xffd7a4, 1.24);
+  const key = new DirectionalLight(0xffd7a4, 1.48);
   key.position.set(-3.4, 2.5, 2.5);
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);

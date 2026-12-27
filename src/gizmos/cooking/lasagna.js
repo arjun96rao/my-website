@@ -49,8 +49,8 @@ export async function buildLasagna(maps) {
 
   const plateMat = new MeshStandardMaterial({
     map: maps.plate.map,
-    color: 0xc9d3dc,
-    roughness: 0.62,
+    color: 0xf4eadc,
+    roughness: 0.58,
     metalness: 0.02,
   });
   const plateGeo = plateGeometry();
@@ -196,8 +196,8 @@ export async function buildLasagna(maps) {
   geometries.push(coatGeo);
   const coatMat = new MeshStandardMaterial({
     map: maps.masala.map,
-    color: 0xc45a22,
-    roughness: 0.62,
+    color: 0xffffff,
+    roughness: 0.68,
     metalness: 0,
   });
   const coat = new Mesh(coatGeo, coatMat);
@@ -359,8 +359,8 @@ export async function buildLasagna(maps) {
       writeBroilColors(t);
       paneerMat.roughness = 0.52 - t * 0.08;
       crumbMat.roughness = 0.58 - t * 0.06;
-      coatMat.color.setRGB(0.83 - t * 0.1, 0.42 - t * 0.08, 0.16 - t * 0.04);
-      coatMat.roughness = 0.56 - t * 0.08;
+      coatMat.color.setRGB(1 - t * 0.04, 0.96 - t * 0.06, 0.88 - t * 0.08);
+      coatMat.roughness = 0.64 - t * 0.08;
       lastBroil = t;
     }
     const steamOn = !!steamLive && t > 0.72;
