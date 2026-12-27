@@ -1,0 +1,405 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { site } from '../../site';
+import { LABS } from '../../scripts/curiosity/types';
+---
+<Layout
+  title={`Curiosity | ${site.name}`}
+  description="The Why? Engine: four small interactive experiments from a habit of taking things apart."
+  showBackNav={true}
+>
+  <article class="curiosity-page" data-curiosity-root>
+    <header class="curiosity-head">
+      <p class="meta">Curiosity · The "Why?" Engine</p>
+      <h1>Pull a thread, break a rule.</h1>
+      <p class="lead">
+        Four small playable experiments from a habit of taking things apart to see how they work.
+      </p>
+    </header>
+
+    <section class="thread-wrap" aria-label="Curiosity thread">
+      <canvas
+        class="thread-canvas"
+        data-thread-canvas
+        aria-hidden="true"
+      ></canvas>
+      <div class="sr-tabs" role="tablist" aria-label="Choose an experiment">
+        {LABS.map((lab, idx) => (
+          <button
+            type="button"
+            role="tab"
+            data-lab-tab={idx}
+            aria-selected={idx === 0 ? 'true' : 'false'}
+          >
+            {lab.index} {lab.label}
+          </button>
+        ))}
+      </div>
+    </section>
+
+    <div class="question-bar">
+      <h2 class="question" data-question>{LABS[0].question}</h2>
+      <button type="button" class="pill-btn next-why" data-next-why aria-label="Next curiosity experiment">
+        Why next →
+      </button>
+    </div>
+
+    <div class="stage-frame">
+      <div class="status-bar" aria-live="polite">
+        <span class="status-dot" data-status-dot aria-hidden="true"></span>
+        <span class="status-text" data-status>Balanced Route 1</span>
+      </div>
+      <canvas
+        class="stage-canvas"
+        data-stage-canvas
+        aria-label="Interactive curiosity workbench"
+      ></canvas>
+    </div>
+
+    <div class="controls" data-controls>
+      <!-- 01: Route 1 ROM Rule-Bender -->
+      <div class="control-row" data-lab-controls="rom">
+        <div class="btn-group" role="group" aria-label="Map tile brush">
+          <button type="button" class="pill-btn" data-param="brush" data-value="grass" aria-pressed="true">Grass</button>
+          <button type="button" class="pill-btn" data-param="brush" data-value="path" aria-pressed="false">Path</button>
+          <button type="button" class="pill-btn" data-param="brush" data-value="water" aria-pressed="false">Water</button>
+        </div>
+
+        <label class="slider-group">
+          <span class="slider-label">Wild</span>
+          <input type="range" min="3" max="100" value="5" data-param="wildLevel" />
+          <span class="slider-val" data-param-value="wildLevel">Lv. 5</span>
+        </label>
+
+        <div class="btn-group">
+          <button type="button" class="pill-btn" data-action="lv100">Lv. 100</button>
+          <button type="button" class="pill-btn" data-action="reset">Reset</button>
+        </div>
+      </div>
+
+      <!-- 02: 3D Print Overhang & Infill -->
+      <div class="control-row" data-lab-controls="print" hidden>
+        <label class="slider-group">
+          <span class="slider-label">Overhang</span>
+          <input type="range" min="0" max="70" value="35" data-param="angle" />
+          <span class="slider-val" data-param-value="angle">35°</span>
+        </label>
+
+        <div class="btn-group" role="group" aria-label="Infill density">
+          <button type="button" class="pill-btn" data-param="infill" data-value="10" aria-pressed="false">10%</button>
+          <button type="button" class="pill-btn" data-param="infill" data-value="25" aria-pressed="true">25%</button>
+          <button type="button" class="pill-btn" data-param="infill" data-value="50" aria-pressed="false">50%</button>
+        </div>
+
+        <label class="toggle-group">
+          <input type="checkbox" data-param="supports" />
+          <span>Supports</span>
+        </label>
+
+        <button type="button" class="pill-btn accent-btn" data-action="drop">Drop 500g</button>
+      </div>
+
+      <!-- 03: Poker Expected Value -->
+      <div class="control-row" data-lab-controls="poker" hidden>
+        <label class="slider-group">
+          <span class="slider-label">Call</span>
+          <input type="range" min="10" max="120" step="5" value="35" data-param="call" />
+          <span class="slider-val" data-param-value="call">$35</span>
+        </label>
+
+        <div class="btn-group">
+          <button type="button" class="pill-btn accent-btn" data-action="call">Call</button>
+          <button type="button" class="pill-btn" data-action="fold">Fold</button>
+          <button type="button" class="pill-btn" data-action="sim100">Sim 100x</button>
+          <button type="button" class="pill-btn" data-action="nextHand">New hand</button>
+        </div>
+      </div>
+
+      <!-- 04: Prism & Snell's Law Optics -->
+      <div class="control-row" data-lab-controls="optics" hidden>
+        <div class="btn-group" role="group" aria-label="Prism material">
+          <button type="button" class="pill-btn" data-param="material" data-value="water" aria-pressed="false">Water</button>
+          <button type="button" class="pill-btn" data-param="material" data-value="glass" aria-pressed="true">Glass</button>
+          <button type="button" class="pill-btn" data-param="material" data-value="diamond" aria-pressed="false">Diamond</button>
+        </div>
+
+        <div class="btn-group">
+          <button type="button" class="pill-btn" data-action="rainbowPreset">Split beam</button>
+          <button type="button" class="pill-btn accent-btn" data-action="tirPreset">Trap light (TIR)</button>
+        </div>
+      </div>
+    </div>
+
+    <footer class="discovery">
+      <p class="caption" data-caption>{LABS[0].caption}</p>
+      <p class="hint" data-hint>{LABS[0].hint}</p>
+    </footer>
+  </article>
+</Layout>
+
+<script>
+  import { mountCuriosityEngine } from '../../scripts/curiosity/engine';
+
+  const root = document.querySelector<HTMLElement>('[data-curiosity-root]');
+  if (root) {
+    const cleanup = mountCuriosityEngine(root);
+    window.addEventListener('pagehide', cleanup, { once: true });
+  }
+</script>
+
+<style>
+  .curiosity-page {
+    --lab-accent: #3e8e46;
+    overflow-x: clip;
+  }
+
+  .curiosity-head {
+    margin-bottom: 1.5rem;
+  }
+
+  .curiosity-head h1 {
+    margin-bottom: 0.65rem;
+  }
+
+  .lead {
+    color: var(--quiet);
+    margin-bottom: 0;
+  }
+
+  .thread-wrap {
+    position: relative;
+    margin: 1.25rem 0 0.75rem;
+  }
+
+  .thread-canvas {
+    display: block;
+    width: 100%;
+    height: 76px;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .sr-tabs {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .sr-tabs:focus-within {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0.4rem 0 0;
+    overflow: visible;
+    clip: auto;
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .question-bar {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+    margin-bottom: 0.85rem;
+    flex-wrap: wrap;
+  }
+
+  .question {
+    margin: 0;
+    font-size: 1.0625rem;
+    font-weight: 600;
+    line-height: 1.35;
+    flex: 1 1 16rem;
+  }
+
+  .stage-frame {
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    background: var(--paper);
+    overflow: hidden;
+  }
+
+  .status-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0.85rem;
+    border-bottom: 1px solid var(--rule);
+    font-size: 0.8125rem;
+    color: var(--quiet);
+    min-height: 2.15rem;
+  }
+
+  .status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--lab-accent);
+    flex: 0 0 auto;
+    transition: background-color 180ms ease;
+  }
+
+  .status-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .stage-canvas {
+    display: block;
+    width: 100%;
+    height: 348px;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    background: var(--paper);
+  }
+
+  .controls {
+    margin-top: 0.85rem;
+  }
+
+  .control-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.55rem 0.85rem;
+  }
+
+  .control-row[hidden] {
+    display: none;
+  }
+
+  .btn-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+
+  .pill-btn {
+    appearance: none;
+    font: 500 0.8125rem/1 ui-sans-serif, system-ui, -apple-system, sans-serif;
+    padding: 0.45rem 0.7rem;
+    border-radius: 999px;
+    border: 1px solid var(--rule);
+    background: var(--paper);
+    color: var(--ink);
+    cursor: pointer;
+    transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+  }
+
+  .pill-btn:hover,
+  .pill-btn:focus-visible {
+    border-color: var(--ink);
+  }
+
+  .pill-btn:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+
+  .pill-btn[aria-pressed='true'] {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--paper);
+  }
+
+  .accent-btn {
+    border-color: var(--ink);
+  }
+
+  .next-why {
+    color: var(--quiet);
+    white-space: nowrap;
+  }
+
+  .next-why:hover {
+    color: var(--ink);
+  }
+
+  .slider-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.8125rem;
+    color: var(--quiet);
+  }
+
+  .slider-group input[type='range'] {
+    width: 96px;
+    accent-color: var(--lab-accent);
+    cursor: pointer;
+    margin: 0;
+  }
+
+  .slider-val {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.78rem;
+    color: var(--ink);
+    min-width: 3.1rem;
+  }
+
+  .toggle-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.8125rem;
+    color: var(--ink);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .toggle-group input[type='checkbox'] {
+    accent-color: var(--lab-accent);
+    margin: 0;
+    cursor: pointer;
+  }
+
+  .discovery {
+    margin-top: 1.5rem;
+    padding-top: 1.15rem;
+    border-top: 1px solid var(--rule);
+  }
+
+  .caption {
+    font-size: 0.9375rem;
+    color: var(--ink);
+    margin-bottom: 0.35rem;
+  }
+
+  .hint {
+    font-size: 0.8125rem;
+    color: var(--quiet);
+    margin-bottom: 0;
+  }
+
+  @media (max-width: 480px) {
+    .stage-canvas {
+      height: 326px;
+    }
+
+    .slider-group input[type='range'] {
+      width: 78px;
+    }
+
+    .pill-btn {
+      padding: 0.42rem 0.62rem;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pill-btn,
+    .status-dot {
+      transition: none;
+    }
+  }
+</style>
