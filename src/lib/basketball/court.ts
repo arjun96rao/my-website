@@ -3,14 +3,11 @@ import {
   BufferAttribute,
   BufferGeometry,
   CylinderGeometry,
-  EdgesGeometry,
   Group,
-  Line,
   LineBasicMaterial,
   LineSegments,
   type Material,
   Mesh,
-  MeshPhysicalMaterial,
   MeshStandardMaterial,
   PlaneGeometry,
   ShadowMaterial,
@@ -22,6 +19,7 @@ import {
   BACKBOARD_HEIGHT,
   BACKBOARD_WIDTH,
   BACKBOARD_Z,
+  BALL_RADIUS,
   BASELINE_Z,
   COURT_CENTER_Z,
   COURT_LENGTH,
@@ -35,12 +33,10 @@ import {
 } from './constants';
 import { createCourtTexture } from './textures';
 
-/**
- * Spring-simulated 3D woven basketball net.
- * Deforms radially and downward when the ball passes through, creating a crisp swish whip.
- */
+const MAX_NET_DISPLACEMENT = 0.18;
+
 export class AnimatedNet {
-  readonly group: Group;
+  readonly group = new Group();
   private readonly lineSegments: LineSegments;
   private readonly geometry: BufferGeometry;
   private readonly rings = 6;
@@ -50,18 +46,18 @@ export class AnimatedNet {
   private readonly velocities: Float32Array;
   private readonly edgeIndices: number[] = [];
   private readonly linePositions: Float32Array;
+  private sleeping = true;
+  private swishDelay = -1;
+  private readonly pendingSwishVel = new Vector3();
 
   constructor() {
-    this.group = new Group();
     const count = this.rings * this.segments;
     this.restPositions = new Float32Array(count * 3);
     this.curPositions = new Float32Array(count * 3);
     this.velocities = new Float32Array(count * 3);
 
-    // Build tapered net cylinder vertices
     for (let r = 0; r < this.rings; r++) {
       const t = r / (this.rings - 1);
-      // Taper gently inward, slight flare at bottom edge
       const radius = RIM_RADIUS * (1 - 0.36 * t + 0.05 * t * t);
       const y = RIM_Y - t * NET_HEIGHT;
       const twist = (r % 2) * (Math.PI / this.segments);
@@ -80,118 +76,172 @@ export class AnimatedNet {
       }
     }
 
-    // Build diamond weave line indices
     for (let r = 0; r < this.rings - 1; r++) {
       for (let s = 0; s < this.segments; s++) {
         const a = r * this.segments + s;
-        const nextS = (s + 1) % this.segments;
-        const prevS = (s - 1 + this.segments) % this.segments;
-        if (r % 2 === 0) {
-          const b1 = (r + 1) * this.segments + s;
-          const b2 = (r + 1) * this.segments + prevS;
-          this.edgeIndices.push(a, b1, a, b2);
-        } else {
-          const b1 = (r + 1) * this.segments + s;
-          const b2 = (r + 1) * this.segments + nextS;
-          this.edgeIndices.push(a, b1, a, b2);
-        }
+        const other =
+          r % 2 === 0
+            ? (s - 1 + this.segments) % this.segments
+            : (s + 1) % this.segments;
+        this.edgeIndices.push(
+          a,
+          (r + 1) * this.segments + s,
+          a,
+          (r + 1) * this.segments + other
+        );
       }
     }
 
     this.linePositions = new Float32Array(this.edgeIndices.length * 3);
     this.geometry = new BufferGeometry();
-    this.geometry.setAttribute(
-      'position',
-      new BufferAttribute(this.linePositions, 3)
-    );
+    this.geometry.setAttribute('position', new BufferAttribute(this.linePositions, 3));
     this.syncLinePositions();
 
     const material = new LineBasicMaterial({
-      color: PALETTE.netIvory,
+      color: PALETTE.net,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.94,
     });
     this.lineSegments = new LineSegments(this.geometry, material);
     this.group.add(this.lineSegments);
   }
 
-  /**
-   * Injects a tactile swish ripple impulse as the ball travels through the net zone.
-   */
-  applyBallImpulse(ballPos: Vector3, ballVel: Vector3, intensity = 1): void {
-    const speed = ballVel.length();
+  /** Projects net vertices outside the ball surface and blends velocity cleanly. */
+  projectBallContact(ballPos: Vector3, ballVel: Vector3): void {
+    const minDist = BALL_RADIUS + 0.012;
+    const minDistSq = minDist * minDist;
+
     for (let r = 1; r < this.rings; r++) {
-      const t = r / (this.rings - 1);
       for (let s = 0; s < this.segments; s++) {
         const idx = (r * this.segments + s) * 3;
-        const vx = this.curPositions[idx];
-        const vy = this.curPositions[idx + 1];
-        const vz = this.curPositions[idx + 2];
-
-        const dx = vx - ballPos.x;
-        const dy = vy - ballPos.y;
-        const dz = vz - ballPos.z;
+        const dx = this.curPositions[idx] - ballPos.x;
+        const dy = this.curPositions[idx + 1] - ballPos.y;
+        const dz = this.curPositions[idx + 2] - ballPos.z;
         const distSq = dx * dx + dy * dy + dz * dz;
 
-        if (distSq < 0.24) {
-          const falloff = 1 - Math.sqrt(distSq) / 0.49;
-          const radialLen = Math.hypot(vx, vz) || 1;
-          const push = (1.6 + speed * 0.25) * falloff * intensity * (0.45 + t * 0.85);
-          this.velocities[idx] += (vx / radialLen) * push + ballVel.x * 0.22 * falloff;
-          this.velocities[idx + 1] += Math.min(-0.4, ballVel.y * 0.18) * falloff + t * 0.35 * falloff;
-          this.velocities[idx + 2] += (vz / radialLen) * push + ballVel.z * 0.22 * falloff;
+        if (distSq < minDistSq) {
+          const dist = Math.sqrt(distSq) || 0.0001;
+          const inv = minDist / dist;
+          let nx = ballPos.x + dx * inv;
+          let ny = ballPos.y + dy * inv;
+          let nz = ballPos.z + dz * inv;
+
+          // Clamp displacement from rest so the mesh never flares unnaturally
+          const rx = this.restPositions[idx];
+          const ry = this.restPositions[idx + 1];
+          const rz = this.restPositions[idx + 2];
+          const ox = nx - rx;
+          const oy = ny - ry;
+          const oz = nz - rz;
+          const disp = Math.hypot(ox, oy, oz);
+          if (disp > MAX_NET_DISPLACEMENT) {
+            const scale = MAX_NET_DISPLACEMENT / disp;
+            nx = rx + ox * scale;
+            ny = ry + oy * scale;
+            nz = rz + oz * scale;
+          }
+
+          this.curPositions[idx] = nx;
+          this.curPositions[idx + 1] = ny;
+          this.curPositions[idx + 2] = nz;
+
+          this.velocities[idx] = this.velocities[idx] * 0.5 + ballVel.x * 0.175;
+          this.velocities[idx + 1] = this.velocities[idx + 1] * 0.5 + ballVel.y * 0.175;
+          this.velocities[idx + 2] = this.velocities[idx + 2] * 0.5 + ballVel.z * 0.175;
+          this.sleeping = false;
         }
       }
     }
   }
 
-  /** Triggers a clean celebratory swish whip across all lower rings */
-  triggerSwish(ballVel: Vector3): void {
+  /** Schedules a crisp swish snap 0.1s after a make. */
+  scheduleSwish(ballVel: Vector3): void {
+    this.swishDelay = 0.1;
+    this.pendingSwishVel.copy(ballVel);
+    this.sleeping = false;
+  }
+
+  private triggerSwish(ballVel: Vector3): void {
     for (let r = 1; r < this.rings; r++) {
       const t = r / (this.rings - 1);
+      const t2 = t * t;
+      const flare = 0.9 * t2;
+      const vyKick = 1.6 * t2;
       for (let s = 0; s < this.segments; s++) {
         const idx = (r * this.segments + s) * 3;
         const rx = this.restPositions[idx];
         const rz = this.restPositions[idx + 2];
         const len = Math.hypot(rx, rz) || 1;
-        // Bottom rings flare upward and outward like a classic crisp swish snap
-        const flare = (1.4 + t * 2.4) * (r === this.rings - 1 ? 1.25 : 0.9);
-        this.velocities[idx] += (rx / len) * flare + ballVel.x * 0.28;
-        this.velocities[idx + 1] += (t > 0.55 ? 1.55 : -0.75);
-        this.velocities[idx + 2] += (rz / len) * flare + ballVel.z * 0.28;
+        this.velocities[idx] += (rx / len) * flare + ballVel.x * 0.12 * t;
+        this.velocities[idx + 1] += vyKick;
+        this.velocities[idx + 2] += (rz / len) * flare + ballVel.z * 0.12 * t;
       }
     }
   }
 
-  update(dt: number, elapsed: number): void {
+  update(dt: number): void {
+    if (this.sleeping) return;
+
     const step = Math.min(dt, 0.033);
+    if (this.swishDelay >= 0) {
+      this.swishDelay -= step;
+      if (this.swishDelay <= 0) {
+        this.swishDelay = -1;
+        this.triggerSwish(this.pendingSwishVel);
+      }
+    }
+
     const stiffness = 68;
     const damping = 5.4;
+    let maxEnergy = 0;
 
     for (let r = 1; r < this.rings; r++) {
-      const t = r / (this.rings - 1);
       for (let s = 0; s < this.segments; s++) {
         const idx = (r * this.segments + s) * 3;
-        // Whisper-light ambient air sway on the bottom rings
-        const swayX = Math.sin(elapsed * 1.6 + s * 0.6) * 0.004 * t;
-        const swayZ = Math.cos(elapsed * 1.3 + s * 0.5) * 0.004 * t;
+        const rx = this.restPositions[idx];
+        const ry = this.restPositions[idx + 1];
+        const rz = this.restPositions[idx + 2];
 
-        const targetX = this.restPositions[idx] + swayX;
-        const targetY = this.restPositions[idx + 1];
-        const targetZ = this.restPositions[idx + 2] + swayZ;
+        const dx = rx - this.curPositions[idx];
+        const dy = ry - this.curPositions[idx + 1];
+        const dz = rz - this.curPositions[idx + 2];
 
-        const ax = (targetX - this.curPositions[idx]) * stiffness - this.velocities[idx] * damping;
-        const ay = (targetY - this.curPositions[idx + 1]) * stiffness - this.velocities[idx + 1] * damping;
-        const az = (targetZ - this.curPositions[idx + 2]) * stiffness - this.velocities[idx + 2] * damping;
+        this.velocities[idx] += (dx * stiffness - this.velocities[idx] * damping) * step;
+        this.velocities[idx + 1] += (dy * stiffness - this.velocities[idx + 1] * damping) * step;
+        this.velocities[idx + 2] += (dz * stiffness - this.velocities[idx + 2] * damping) * step;
 
-        this.velocities[idx] += ax * step;
-        this.velocities[idx + 1] += ay * step;
-        this.velocities[idx + 2] += az * step;
+        let nx = this.curPositions[idx] + this.velocities[idx] * step;
+        let ny = this.curPositions[idx + 1] + this.velocities[idx + 1] * step;
+        let nz = this.curPositions[idx + 2] + this.velocities[idx + 2] * step;
 
-        this.curPositions[idx] += this.velocities[idx] * step;
-        this.curPositions[idx + 1] += this.velocities[idx + 1] * step;
-        this.curPositions[idx + 2] += this.velocities[idx + 2] * step;
+        const ox = nx - rx;
+        const oy = ny - ry;
+        const oz = nz - rz;
+        const disp = Math.hypot(ox, oy, oz);
+        if (disp > MAX_NET_DISPLACEMENT) {
+          const scale = MAX_NET_DISPLACEMENT / disp;
+          nx = rx + ox * scale;
+          ny = ry + oy * scale;
+          nz = rz + oz * scale;
+        }
+
+        this.curPositions[idx] = nx;
+        this.curPositions[idx + 1] = ny;
+        this.curPositions[idx + 2] = nz;
+
+        const speed = Math.hypot(
+          this.velocities[idx],
+          this.velocities[idx + 1],
+          this.velocities[idx + 2]
+        );
+        maxEnergy = Math.max(maxEnergy, disp, speed * 0.1);
       }
+    }
+
+    if (this.swishDelay < 0 && maxEnergy < 0.0008) {
+      this.curPositions.set(this.restPositions);
+      this.velocities.fill(0);
+      this.sleeping = true;
     }
 
     this.syncLinePositions();
@@ -217,180 +267,160 @@ export class AnimatedNet {
 export interface CourtBuildResult {
   group: Group;
   net: AnimatedNet;
-  floorMesh: Mesh;
   dispose: () => void;
 }
 
-/**
- * Constructs the sunlit architectural 3D half-court resting on the pure white paper plane.
- */
 export function buildCourt(maxAnisotropy: number): CourtBuildResult {
   const group = new Group();
   const disposables: Array<{ dispose: () => void }> = [];
 
-  // White shadow-catcher floor beneath the court slab so the architectural model
-  // casts a gentle ambient shadow directly onto the #ffffff page.
-  const paperShadowGeo = new PlaneGeometry(34, 34);
-  const paperShadowMat = new ShadowMaterial({ opacity: 0.08 });
-  const paperShadowMesh = new Mesh(paperShadowGeo, paperShadowMat);
+  const track = <T extends { dispose: () => void }>(item: T): T => {
+    disposables.push(item);
+    return item;
+  };
+
+  // Shadow-catcher plane on pure white paper
+  const paperShadowMesh = new Mesh(
+    track(new PlaneGeometry(34, 34)),
+    track(new ShadowMaterial({ opacity: 0.12 }))
+  );
   paperShadowMesh.rotation.x = -Math.PI / 2;
   paperShadowMesh.position.set(0, -COURT_SLAB_HEIGHT - 0.002, COURT_CENTER_Z);
   paperShadowMesh.receiveShadow = true;
   group.add(paperShadowMesh);
-  disposables.push(paperShadowGeo, paperShadowMat);
 
-  // Hardwood slab base (architectural plinth)
-  const slabGeo = new BoxGeometry(COURT_WIDTH, COURT_SLAB_HEIGHT, COURT_LENGTH);
-  const slabMat = new MeshStandardMaterial({
-    color: PALETTE.slabSide,
-    roughness: 0.85,
-    metalness: 0.05,
-  });
-  const slabMesh = new Mesh(slabGeo, slabMat);
+  // Warm end-grain court plinth
+  const slabMesh = new Mesh(
+    track(new BoxGeometry(COURT_WIDTH, COURT_SLAB_HEIGHT, COURT_LENGTH)),
+    track(new MeshStandardMaterial({ color: PALETTE.slabSide, roughness: 0.85, metalness: 0.04 }))
+  );
   slabMesh.position.set(0, -COURT_SLAB_HEIGHT * 0.5 - 0.002, COURT_CENTER_Z);
   slabMesh.castShadow = true;
   slabMesh.receiveShadow = true;
   group.add(slabMesh);
-  disposables.push(slabGeo, slabMat);
 
-  // Maple hardwood surface plane
-  const courtTex = createCourtTexture(maxAnisotropy);
-  const floorGeo = new PlaneGeometry(COURT_WIDTH, COURT_LENGTH);
-  const floorMat = new MeshStandardMaterial({
-    map: courtTex,
-    roughness: 0.54,
-    metalness: 0.04,
-  });
-  const floorMesh = new Mesh(floorGeo, floorMat);
+  // Hardwood floor
+  const courtTex = track(createCourtTexture(maxAnisotropy));
+  const floorMesh = new Mesh(
+    track(new PlaneGeometry(COURT_WIDTH, COURT_LENGTH)),
+    track(new MeshStandardMaterial({ map: courtTex, roughness: 0.56, metalness: 0.03 }))
+  );
   floorMesh.rotation.x = -Math.PI / 2;
   floorMesh.position.set(0, 0, COURT_CENTER_Z);
   floorMesh.receiveShadow = true;
   group.add(floorMesh);
-  disposables.push(courtTex, floorGeo, floorMat);
 
-  // Hoop stanchion assembly behind baseline
-  const stanchionMat = new MeshStandardMaterial({
-    color: PALETTE.stanchion,
-    roughness: 0.52,
-    metalness: 0.25,
-  });
-  disposables.push(stanchionMat);
+  // Hoop stanchion
+  const stanchionMat = track(
+    new MeshStandardMaterial({ color: PALETTE.stanchion, roughness: 0.52, metalness: 0.25 })
+  );
 
-  // Base pad
-  const padGeo = new BoxGeometry(0.46, 0.14, 0.56);
-  const padMesh = new Mesh(padGeo, stanchionMat);
+  const padMesh = new Mesh(track(new BoxGeometry(0.46, 0.14, 0.56)), stanchionMat);
   padMesh.position.set(0, 0.07, BASELINE_Z - 0.12);
   padMesh.castShadow = true;
   padMesh.receiveShadow = true;
   group.add(padMesh);
-  disposables.push(padGeo);
 
-  // Vertical main post
-  const postGeo = new BoxGeometry(0.14, 3.42, 0.14);
-  const postMesh = new Mesh(postGeo, stanchionMat);
+  const postMesh = new Mesh(track(new BoxGeometry(0.14, 3.42, 0.14)), stanchionMat);
   postMesh.position.set(0, 1.71, BASELINE_Z - 0.14);
   postMesh.castShadow = true;
   group.add(postMesh);
-  disposables.push(postGeo);
 
-  // Angled extension boom reaching backboard
   const armLen = Math.abs(BACKBOARD_Z - (BASELINE_Z - 0.14));
-  const armGeo = new BoxGeometry(0.11, 0.11, armLen + 0.04);
-  const armMesh = new Mesh(armGeo, stanchionMat);
+  const armMesh = new Mesh(track(new BoxGeometry(0.11, 0.11, armLen + 0.04)), stanchionMat);
   armMesh.position.set(0, BACKBOARD_CENTER_Y - 0.08, (BACKBOARD_Z + BASELINE_Z - 0.14) * 0.5 - 0.02);
   armMesh.castShadow = true;
   group.add(armMesh);
-  disposables.push(armGeo);
 
-  // Diagonal support strut under boom
-  const strutGeo = new CylinderGeometry(0.026, 0.026, 1.15, 8);
-  const strutMesh = new Mesh(strutGeo, stanchionMat);
+  const strutMesh = new Mesh(track(new CylinderGeometry(0.026, 0.026, 1.15, 8)), stanchionMat);
   strutMesh.position.set(0, BACKBOARD_CENTER_Y - 0.45, BASELINE_Z + 0.25);
   strutMesh.rotation.x = Math.PI * 0.26;
   group.add(strutMesh);
-  disposables.push(strutGeo);
 
-  // Clear architectural glass backboard
-  const boardGeo = new BoxGeometry(BACKBOARD_WIDTH, BACKBOARD_HEIGHT, 0.036);
-  const boardMat = new MeshPhysicalMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0.44,
-    roughness: 0.08,
-    metalness: 0.05,
-    reflectivity: 0.6,
-    depthWrite: false,
-  });
-  const boardMesh = new Mesh(boardGeo, boardMat);
-  boardMesh.position.set(0, BACKBOARD_CENTER_Y, BACKBOARD_Z - 0.018);
+  // Tinted glass backboard (lightweight MeshStandardMaterial)
+  const boardZ = BACKBOARD_Z - 0.018;
+  const boardMesh = new Mesh(
+    track(new BoxGeometry(BACKBOARD_WIDTH, BACKBOARD_HEIGHT, 0.036)),
+    track(
+      new MeshStandardMaterial({
+        color: 0xdfe8ec,
+        transparent: true,
+        opacity: 0.3,
+        roughness: 0.14,
+        metalness: 0.05,
+        depthWrite: false,
+      })
+    )
+  );
+  boardMesh.position.set(0, BACKBOARD_CENTER_Y, boardZ);
   group.add(boardMesh);
-  disposables.push(boardGeo, boardMat);
 
-  // Crisp backboard perimeter frame + shooter's square
-  const frameColor = 0x242424;
-  const frameMat = new LineBasicMaterial({ color: frameColor });
-  const outerEdges = new EdgesGeometry(boardGeo);
-  const outerFrame = new LineSegments(outerEdges, frameMat);
-  outerFrame.position.copy(boardMesh.position);
-  group.add(outerFrame);
-  disposables.push(outerEdges, frameMat);
+  // Crisp 3D box frame around backboard (0.035m bars)
+  const frameT = 0.035;
+  const frameD = 0.042;
+  const frameMat = track(new MeshStandardMaterial({ color: 0x242424, roughness: 0.6 }));
+  const hFrameGeo = track(new BoxGeometry(BACKBOARD_WIDTH + frameT, frameT, frameD));
+  const vFrameGeo = track(new BoxGeometry(frameT, BACKBOARD_HEIGHT - frameT, frameD));
 
-  // Shooter's square drawn cleanly on front face of backboard
+  for (const sign of [-1, 1]) {
+    const hBar = new Mesh(hFrameGeo, frameMat);
+    hBar.position.set(0, BACKBOARD_CENTER_Y + sign * (BACKBOARD_HEIGHT * 0.5), boardZ);
+    group.add(hBar);
+
+    const vBar = new Mesh(vFrameGeo, frameMat);
+    vBar.position.set(sign * (BACKBOARD_WIDTH * 0.5), BACKBOARD_CENTER_Y, boardZ);
+    group.add(vBar);
+  }
+
+  // Rim material shared with crisp 0.05m shooter's square boxes
+  const rimMat = track(
+    new MeshStandardMaterial({ color: PALETTE.rimOrange, roughness: 0.36, metalness: 0.32 })
+  );
+
   const sqW = 0.61;
   const sqH = 0.46;
+  const sqT = 0.05;
   const sqY = RIM_Y + 0.24;
   const sqZ = BACKBOARD_Z + 0.004;
-  const sqPoints = [
-    new Vector3(-sqW / 2, sqY - sqH / 2, sqZ),
-    new Vector3(sqW / 2, sqY - sqH / 2, sqZ),
-    new Vector3(sqW / 2, sqY + sqH / 2, sqZ),
-    new Vector3(-sqW / 2, sqY + sqH / 2, sqZ),
-    new Vector3(-sqW / 2, sqY - sqH / 2, sqZ),
-  ];
-  const sqGeo = new BufferGeometry().setFromPoints(sqPoints);
-  const sqMat = new LineBasicMaterial({ color: PALETTE.rimOrange });
-  const sqLine = new Line(sqGeo, sqMat);
-  group.add(sqLine);
-  disposables.push(sqGeo, sqMat);
+  const hSqGeo = track(new BoxGeometry(sqW, sqT, 0.008));
+  const vSqGeo = track(new BoxGeometry(sqT, sqH - sqT * 2, 0.008));
 
-  // Rim mount bracket
-  const rimMat = new MeshStandardMaterial({
-    color: PALETTE.rimOrange,
-    roughness: 0.36,
-    metalness: 0.32,
-  });
-  const bracketGeo = new BoxGeometry(0.15, 0.09, Math.abs(BACKBOARD_Z) - RIM_RADIUS + 0.03);
-  const bracketMesh = new Mesh(bracketGeo, rimMat);
-  bracketMesh.position.set(
-    0,
-    RIM_Y - 0.02,
-    (BACKBOARD_Z + (-RIM_RADIUS)) * 0.5
+  for (const sign of [-1, 1]) {
+    const hBar = new Mesh(hSqGeo, rimMat);
+    hBar.position.set(0, sqY + sign * ((sqH - sqT) * 0.5), sqZ);
+    group.add(hBar);
+
+    const vBar = new Mesh(vSqGeo, rimMat);
+    vBar.position.set(sign * ((sqW - sqT) * 0.5), sqY, sqZ);
+    group.add(vBar);
+  }
+
+  // Rim mount bracket & torus
+  const bracketMesh = new Mesh(
+    track(new BoxGeometry(0.15, 0.09, Math.abs(BACKBOARD_Z) - RIM_RADIUS + 0.03)),
+    rimMat
   );
+  bracketMesh.position.set(0, RIM_Y - 0.02, (BACKBOARD_Z - RIM_RADIUS) * 0.5);
   group.add(bracketMesh);
-  disposables.push(rimMat, bracketGeo);
 
-  // Orange rim torus centered at (0, RIM_Y, 0)
-  const rimGeo = new TorusGeometry(RIM_RADIUS, RIM_TUBE_RADIUS, 14, 36);
-  const rimMesh = new Mesh(rimGeo, rimMat);
+  const rimMesh = new Mesh(
+    track(new TorusGeometry(RIM_RADIUS, RIM_TUBE_RADIUS, 14, 36)),
+    rimMat
+  );
   rimMesh.rotation.x = Math.PI / 2;
   rimMesh.position.set(0, RIM_Y, 0);
   rimMesh.castShadow = true;
   group.add(rimMesh);
-  disposables.push(rimGeo);
 
-  // Animated woven net
   const net = new AnimatedNet();
   group.add(net.group);
 
   return {
     group,
     net,
-    floorMesh,
     dispose: () => {
       net.dispose();
-      for (const item of disposables) {
-        item.dispose();
-      }
+      for (const item of disposables) item.dispose();
     },
   };
 }

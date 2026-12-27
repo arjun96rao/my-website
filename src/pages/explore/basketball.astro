@@ -3,31 +3,27 @@ import Layout from '../../layouts/Layout.astro';
 import { site } from '../../site';
 ---
 <Layout
-  title={`Half-court rhythm · ${site.name}`}
-  description="Interactive 3D half-court basketball built around passing, defensive rotation, and creating the open look together."
+  title={`Basketball | ${site.name}`}
+  description="Interactive 3D half-court basketball built around passing, defensive rotation, and creating the open look."
   showBackNav={true}
 >
   <article class="bball-page">
     <header class="bball-copy">
-      <p class="meta">Off the keyboard · Basketball</p>
+      <p class="meta">Basketball · School and intraschool</p>
       <h1>Half-court rhythm</h1>
       <p>
-        School and intraschool basketball taught me that the cleanest shot rarely belongs to the first player with the ball. Swing the pass, pull the help defense across the paint, and let the open look come to you.
+        The cleanest shot rarely belongs to the first player with the ball. Swing the pass, pull the help defense across the paint, and take the open look.
       </p>
     </header>
 
     <div class="court-shell">
-      <div
-        id="basketball-stage"
-        class="court-stage"
-        aria-label="Interactive 3D half-court basketball canvas"
-      >
+      <div id="basketball-stage" class="court-stage">
         <noscript>
           <p class="court-fallback">Enable JavaScript to play the interactive 3D half-court.</p>
         </noscript>
       </div>
-      <p id="basketball-whisper" class="court-whisper" aria-live="polite">
-        Tap a teammate to pass. Drag upward to shoot.
+      <p id="basketball-hint" class="court-hint">
+        Tap a teammate to pass. Flick up to shoot.
       </p>
     </div>
   </article>
@@ -58,6 +54,7 @@ import { site } from '../../site';
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
   }
 
   .court-stage :global(canvas) {
@@ -65,20 +62,15 @@ import { site } from '../../site';
     width: 100%;
     height: 100%;
     outline: none;
+    -webkit-tap-highlight-color: transparent;
   }
 
-  .court-stage :global(canvas:focus-visible) {
-    outline: 2px solid var(--ink);
-    outline-offset: -2px;
-  }
-
-  .court-whisper {
+  .court-hint {
     margin: 0.65rem 0 0;
     color: var(--quiet);
     font-size: 0.875rem;
     line-height: 1.5;
-    min-height: 1.5em;
-    text-align: center;
+    text-align: left;
   }
 
   .court-fallback {
@@ -86,7 +78,6 @@ import { site } from '../../site';
     padding: 3rem 1rem;
     color: var(--quiet);
     font-size: 0.9375rem;
-    text-align: center;
   }
 
   @media (max-width: 480px) {
@@ -97,35 +88,37 @@ import { site } from '../../site';
 </style>
 
 <script>
-  import { BasketballGizmo } from '../../lib/basketball/engine';
+  import { BasketballGizmo, WebGLUnavailableError } from '../../lib/basketball/engine';
 
   const stage = document.getElementById('basketball-stage');
-  const whisper = document.getElementById('basketball-whisper');
+  const hint = document.getElementById('basketball-hint');
 
   if (stage) {
     let gizmo: BasketballGizmo | null = null;
-    try {
-      gizmo = new BasketballGizmo({
-        container: stage,
-        onWhisper: ({ text }) => {
-          if (whisper && whisper.textContent !== text) {
-            whisper.textContent = text;
-          }
-        },
-      });
-    } catch {
-      if (whisper) {
-        whisper.textContent = 'WebGL is unavailable in this browser.';
-      }
-    }
 
-    const cleanup = () => {
-      if (gizmo) {
-        gizmo.dispose();
-        gizmo = null;
+    const mount = () => {
+      if (gizmo) return;
+      try {
+        gizmo = new BasketballGizmo({ container: stage });
+      } catch (err) {
+        if (err instanceof WebGLUnavailableError) {
+          if (hint) hint.textContent = 'WebGL is unavailable in this browser.';
+        } else {
+          throw err;
+        }
       }
     };
 
-    window.addEventListener('pagehide', cleanup, { once: true });
+    const cleanup = () => {
+      if (!gizmo) return;
+      gizmo.dispose();
+      gizmo = null;
+    };
+
+    mount();
+    window.addEventListener('pagehide', cleanup);
+    window.addEventListener('pageshow', (e) => {
+      if (e.persisted) mount();
+    });
   }
 </script>
