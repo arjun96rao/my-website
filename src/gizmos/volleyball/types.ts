@@ -104,7 +104,7 @@ export const WORLD = {
   MAX_X: 5.45,
   COURT_HALF_W: 4.9,
   FLOOR_MARGIN: 0.48,
-  CEILING_Y: 6.32,
+  CEILING_Y: 5.55,
   NET_X: 0,
   NET_TOP_Y: 2.04,
   NET_BOTTOM_Y: 0.82,

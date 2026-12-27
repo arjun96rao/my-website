@@ -68,7 +68,7 @@ import { site } from '../../site';
     touch-action: none; user-select: none; -webkit-user-select: none;
   }
   .vb-canvas {
-    display: block; width: 100%; aspect-ratio: 16 / 10; border-radius: 0;
+    display: block; width: 100%; aspect-ratio: 16 / 8.8; border-radius: 0;
     touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair;
   }
   .vb-canvas:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
@@ -96,7 +96,7 @@ import { site } from '../../site';
   @media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
     .vb-lead { margin-bottom: 0.85rem; }
     .vb-play-area { display: flex; align-items: center; gap: 0.75rem; }
-    .vb-stage-wrap { width: min(100% - 6.5rem, calc(64svh * 1.6)); flex: 0 1 auto; }
+    .vb-stage-wrap { width: min(100% - 6.5rem, calc(64svh * 1.818)); flex: 0 1 auto; }
     .vb-canvas { max-height: 64svh; }
     .vb-drag-pad { height: 54px; }
     .vb-touch-row { margin-top: 0; flex: 0 0 auto; }

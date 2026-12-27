@@ -137,7 +137,6 @@ function solveArcVelocity(x0: number, y0: number, x1: number, y1: number, peakY:
   };
 }
 
-// Pure ballistic spike launch from contact point and timing; no net-clearance stretch
 function solveSpikeVelocity(x0: number, y0: number, targetX: number, speed: number, omega: number): { vx: number; vy: number } {
   const dir = targetX >= x0 ? 1 : -1;
   const d = Math.max(0.5, Math.abs(targetX - x0));
@@ -355,7 +354,7 @@ function updateAiPlayer(state: SimState, p: PlayerState, idx: number, dt: number
 
 function planAi(state: SimState, p: PlayerState, partner: PlayerState): void {
   const isLeft = p.side === 'left';
-  const sign = isLeft ? -1 : 1; // court half sign (-1 left, +1 right)
+  const sign = isLeft ? -1 : 1;
   const ball = state.ball;
   const predLow = predictBallAtHeight(ball, 1.02, 2.2);
   const predSet = predictBallAtHeight(ball, 1.92, 2.2);
@@ -423,6 +422,10 @@ function planAi(state: SimState, p: PlayerState, partner: PlayerState): void {
     const target = predSet.reaches && predSet.x * sign > 0.15 ? predSet : predLow;
     if (target.x * sign > 0.15 && target.x * sign < 5.1) {
       p.aiTargetX = clampOwn(target.x, 0.45, 4.65);
+      if (p.id === 'teammate' && ball.y > 2.15 && Math.abs(p.aiTargetX - partner.x) < 0.7) {
+        const side = p.x >= partner.x ? 1 : -1;
+        p.aiTargetX = clamp(partner.x + side * 0.72, -4.65, -0.45);
+      }
       if (isLeft && target.t < 0.55 && target.t > 0.22 && Math.abs(p.x - p.aiTargetX) < 0.35) p.aiGlanceTimer = 0.18;
     }
     return;
@@ -445,16 +448,18 @@ function planAi(state: SimState, p: PlayerState, partner: PlayerState): void {
   }
 }
 
-function getDigParams(ball: BallState, rallyDuration: number) {
+function rallyLooseness(rallyDuration: number): number {
+  return clamp((rallyDuration - 12) / 14, 0, 0.92);
+}
+
+function getDigParams(ball: BallState) {
   const speed = Math.hypot(ball.vx, ball.vy);
   const hard = speed > 10.6;
   const blistering = ball.isCleanSpike && speed > 11.2;
-  const fatigue = clamp((rallyDuration - 12) / 14, 0, 0.92);
   return {
     maxDigY: blistering ? 1.0 : hard ? 1.12 : 1.18,
-    standReach: (blistering ? 0.38 : hard ? 0.48 : 0.54) * (1 - fatigue * 0.84),
-    diveReach: (blistering ? 0.74 : hard ? 0.88 : 1.08) * (1 - fatigue * 0.84),
-    fatigue,
+    standReach: blistering ? 0.38 : hard ? 0.48 : 0.54,
+    diveReach: blistering ? 0.74 : hard ? 0.88 : 1.08,
   };
 }
 
@@ -464,7 +469,7 @@ function checkPreDives(state: SimState, rng: Rng): void {
   const pred = predictBallAtHeight(ball, 0.68, 0.28);
   if (!pred.reaches || pred.t <= 0.03 || pred.t > 0.22) return;
 
-  const { standReach, diveReach } = getDigParams(ball, state.rallyDuration);
+  const { standReach, diveReach } = getDigParams(ball);
   for (let i = 0; i < 4; i++) {
     const p = state.players[i];
     if (!p.grounded || p.action === 'dive' || p.touchCooldown > 0 || state.lastTouchPlayerId === p.id) continue;
@@ -491,7 +496,7 @@ function handlePlayerContacts(state: SimState, rng: Rng): void {
   const ball = state.ball;
   if (state.phase !== 'play') return;
 
-  const { maxDigY, standReach, diveReach } = getDigParams(ball, state.rallyDuration);
+  const { maxDigY, standReach, diveReach } = getDigParams(ball);
   let bestDist = Infinity;
   let bestPlayer: PlayerState | null = null;
   let bestKind: 'four' | 'air' | 'set' | 'dig' | 'dive' | null = null;
@@ -603,10 +608,10 @@ function executeGroundDig(state: SimState, p: PlayerState, nextTouch: number, dx
   }
 
   const hardIncoming = Math.hypot(ball.vx, ball.vy) > 10.0;
-  const fatigue = clamp((state.rallyDuration - 12) / 14, 0, 0.92);
-  const errorScale = (isDive ? 0.58 : 0.18 + offCenter * 0.44) + (hardIncoming ? 0.46 + fatigue * 0.78 : fatigue * 0.72);
+  const looseness = rallyLooseness(state.rallyDuration);
+  const errorScale = (isDive ? 0.58 : 0.18 + offCenter * 0.44) + (hardIncoming ? 0.46 + looseness * 0.78 : looseness * 0.72);
 
-  if (ball.isCleanSpike && (isDive || offCenter > 0.5 - fatigue * 0.42)) {
+  if (ball.isCleanSpike && (isDive || offCenter > 0.5 - looseness * 0.42)) {
     const awayDir = isLeft ? -1 : 1;
     const { vx, vy } = solveArcVelocity(ball.x, ball.y, ball.x + awayDir * rng.range(0.95, 2.25), 1.0, rng.range(3.1, 3.9));
     ball.vx = vx; ball.vy = vy; ball.omega = awayDir * rng.range(6, 12);
@@ -964,7 +969,6 @@ export function stepSim(state: SimState, input: InputState, dt: number, rng: Rng
     updateBallPhysics(state, dt, rng);
     checkPreDives(state, rng);
     handlePlayerContacts(state, rng);
-    // Motionless-ball guard only (no rally time cap)
     if (Math.hypot(state.ball.vx, state.ball.vy) < 0.06) {
       state.stuckTimer += dt;
       if (state.stuckTimer > 1.5) endRally(state, state.ball.x < 0 ? 'right' : 'left');
