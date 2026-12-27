@@ -109,7 +109,7 @@ export class Markings extends Group {
       sweep.value = p.open;
       turn.value = -Math.PI + Math.atan2(p.x, p.z - 1.6);
       const calm = game.phase === 'shot' || p.y > 0.02 ? 0 : 1;
-      const want = calm * (this.hover === i ? 0.95 : i === game.focus ? 0.62 : 0.18 + 0.52 * p.open);
+      const want = calm * (this.hover === i || i === game.focus ? 0.62 : 0.18 + 0.52 * p.open);
       alpha.value += (want - alpha.value) * ease(9, dt);
     });
 

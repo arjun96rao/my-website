@@ -29,8 +29,7 @@ import { site } from '../../site';
   const start = () => {
     try {
       unmount ??= mount(court, () => line.classList.add('gone'));
-    } catch (error) {
-      console.error(error);
+    } catch {
       court.hidden = true;
       line.textContent = 'The court needs WebGL, which this browser has turned off.';
     }
@@ -47,10 +46,11 @@ import { site } from '../../site';
 
 <style>
   .intro { text-wrap: pretty; }
-  /* The court breaks out of the column. A rounded-off pixel must not make the page scroll sideways. */
-  :global(body) { overflow-x: clip; }
 
-  /* Edge to edge on a phone, wider than the text on a desktop. */
+  /*
+   * Edge to edge on a phone, where the margins cancel the column's gutters. Wider than the text on a
+   * desktop, where 4.5rem is held back so a scrollbar, which 100vw counts, never makes it overflow.
+   */
   .court {
     height: clamp(21rem, 52svh, 27rem);
     margin: 0.5rem -1.25rem 0;
@@ -71,7 +71,7 @@ import { site } from '../../site';
     user-select: none;
     -webkit-user-select: none;
     -webkit-tap-highlight-color: transparent;
-    cursor: grab;
+    cursor: default;
     outline: none;
   }
   .court :global(canvas:focus-visible) { outline: 2px solid var(--ink); outline-offset: 3px; }

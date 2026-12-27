@@ -56,7 +56,7 @@ interface Drag {
  * A slow drag is exactly its length. A quick thumb flick is short but fast, so its speed
  * carries it on, up to a true shot and never past one.
  */
-export function flickPower(up: number, full: number, ms: number, speed: number) {
+function flickPower(up: number, full: number, ms: number, speed: number) {
   const drawn = Math.max(up, 0) / full;
   const carried = Math.min((up + Math.max(speed, 0) * 90) / full, 1.06);
   return drawn + Math.max(carried - drawn, 0) * smoothstep(220, 170, ms);
@@ -70,7 +70,7 @@ export function mount(host: HTMLElement, learned: () => void): () => void {
   const canvas = document.createElement('canvas');
   canvas.tabIndex = 0;
   canvas.setAttribute('role', 'img');
-  canvas.setAttribute('aria-label', 'Half court basketball game');
+  canvas.setAttribute('aria-label', 'Half court basketball game. Tap a teammate to pass. Flick up to shoot.');
 
   const coarse = matchMedia('(pointer: coarse)').matches;
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -111,11 +111,11 @@ export function mount(host: HTMLElement, learned: () => void): () => void {
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.025;
   Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 9, bottom: -9, near: 3, far: 32 });
+  const sky = new HemisphereLight(0xf4f8ff, 0xd9b48c, 1.35);
   scene.add(
     buildCourt(Math.min(8, renderer.capabilities.getMaxAnisotropy())),
     figures, markings, net.mesh, ball,
-    sun, sun.target,
-    new HemisphereLight(0xf4f8ff, 0xd9b48c, 1.35),
+    sun, sun.target, sky,
   );
 
   // ---- Size ----
@@ -202,7 +202,7 @@ export function mount(host: HTMLElement, learned: () => void): () => void {
     if (!drag) {
       if (e.pointerType === 'mouse') {
         markings.hover = teammateAt(x, y);
-        canvas.style.cursor = markings.hover >= 0 ? 'pointer' : 'grab';
+        canvas.style.cursor = markings.hover >= 0 ? 'pointer' : 'default';
       }
       return;
     }
@@ -224,7 +224,7 @@ export function mount(host: HTMLElement, learned: () => void): () => void {
     if (!drag.moved && drag.travel > TAP) {
       drag.moved = true;
       markings.hover = -1;
-      canvas.style.cursor = 'grabbing';
+      canvas.style.cursor = 'default';
     }
   };
   const lift = (e: PointerEvent) => {
@@ -232,7 +232,7 @@ export function mount(host: HTMLElement, learned: () => void): () => void {
     const d = drag;
     drag = null;
     markings.hover = -1;
-    canvas.style.cursor = 'grab';
+    canvas.style.cursor = 'default';
     const tap = !d.moved || (d.travel < TAP_LOOSE && d.y0 - d.y < TAP_RISE);
     if (e.type === 'pointercancel') game.cancelAim();
     else if (tap && d.target >= 0) {
@@ -372,6 +372,7 @@ export function mount(host: HTMLElement, learned: () => void): () => void {
     });
     for (const resource of owned) resource.dispose();
     sun.dispose();
+    sky.dispose();
     renderer.dispose();
     renderer.forceContextLoss();
     canvas.remove();
