@@ -39,4 +39,37 @@ const icons = {
       <a href={`/stories/${story.slug}/`} aria-label={`Read more: ${story.title}`}>Read more →</a>
     </section>
   ))}
+
+  <section class="more">
+    <h2>Explore other parts of my experience</h2>
+    <a href="/explore/volleyball/" aria-label="Play a little volleyball" title="Play a little volleyball">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="10" />
+        {[0, 120, 240].map((turn) => (
+          <g transform={`rotate(${turn} 12 12)`}>
+            <path d="M12 12c-1.2-3.4-.7-7 1.4-9.9M8.300 14.100c-1.500-3.900-1.300-8 .3-11.500" />
+          </g>
+        ))}
+      </svg>
+    </a>
+  </section>
 </Layout>
+
+<style>
+  .more { margin-top: 5rem; }
+  .more h2 { margin-bottom: 0.9rem; color: var(--quiet); font-size: 0.9375rem; font-weight: 400; }
+  .more a {
+    display: inline-grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border: 1px solid var(--rule);
+    border-radius: 50%;
+    color: var(--quiet);
+    transition: color 0.2s, border-color 0.2s;
+  }
+  .more a:hover, .more a:focus-visible { color: var(--ink); border-color: var(--ink); }
+  .more svg { transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .more a:hover svg, .more a:focus-visible svg { transform: rotate(60deg); }
+  @media (prefers-reduced-motion: reduce) { .more svg { transition: none; } }
+</style>
