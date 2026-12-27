@@ -428,9 +428,9 @@ function startToy(): (() => void) | null {
     mode = fainted ? 'faint' : 'done';
     const lv = level();
     if (fainted) {
-      trainer.faint = 1;
       setNote(`Fainted to Lv. ${lv}. Route 1 spent the whole curve.`);
       if (reduceMotion) {
+        trainer.faint = 1;
         gray = 1;
         mode = 'done';
       }
@@ -661,6 +661,7 @@ function startToy(): (() => void) | null {
   function needsLoop() {
     if (!alive || reduceMotion || document.hidden || !onScreen) return false;
     if (mode === 'walk' || mode === 'fight' || mode === 'bang' || mode === 'faint') return true;
+    if (trainer.faint > 0 && trainer.faint < 1) return true;
     if (rustle > 0 || (pop && pop.t > 0) || leaves.some((leaf) => leaf.t > 0)) return true;
     if (hitStop > 0 || flash > 0) return true;
     return false;
