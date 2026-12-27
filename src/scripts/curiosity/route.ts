@@ -1,13 +1,12 @@
 /* The thread is a difficulty curve, and a tiny trainer has to walk it. */
 import {
-  INK, QUIET, Spring, clamp, handle, head, label, lerp, stroke,
+  INK, PAPER, QUIET, Spring, clamp, handle, head, label, lerp, stroke,
   type Pt, type Scene,
 } from './core';
 
-const palette: Record<string, string> = {
-  R: '#d8433b', K: '#1c1c1c', S: '#f3c69a', B: '#3a64b8', W: '#ffffff', Y: '#e9b93a',
-  P: '#7a5bb5', L: '#d9c8f0', G: '#3f9b46', g: '#7cc65a', T: '#d9b77a', t: '#efdcb4', D: '#4a5060',
-};
+/* Six tones and the paper. */
+const RED = '#d8433b', TAN = '#e6bd8a', BLUE = '#3a64b8', GREEN = '#4aa351', PLUM = '#7a5bb5';
+const palette: Record<string, string> = { K: INK, R: RED, S: TAN, B: BLUE, G: GREEN, P: PLUM, W: PAPER };
 
 function sprite(rows: string[]) {
   const c = document.createElement('canvas');
@@ -27,14 +26,14 @@ const trainer = [
   '..KKSSSKS...',
   '..KSSSSSS...',
   '...SSSSS....',
-  '.YYRRWRR....',
-  '.YYRRWRRR...',
-  '.YYRRWRRS...',
-  '...DDDDD....',
+  '.BBRRWRR....',
+  '.BBRRWRRR...',
+  '.BBRRWRRS...',
+  '...KKKKK....',
 ];
 const legs = [
-  ['..DD...DD...', '..DD....DD..', '.KK.....KKK.'],
-  ['...DDDD.....', '...DDDD.....', '...KKKKK....'],
+  ['..KK...KK...', '..KK....KK..', '.KK.....KKK.'],
+  ['...KKKK.....', '...KKKK.....', '...KKKKK....'],
 ];
 const critterRows = [
   '..P......P..',
@@ -44,19 +43,22 @@ const critterRows = [
   '.PKPPPPPPKP.',
   '.PKPPKKPPKP.',
   'PPPPPPPPPPPP',
-  'PPLLLLLLLLPP',
-  '.PLLLLLLLLP.',
+  'PPSSSSSSSSPP',
+  '.PSSSSSSSSP.',
   '..PP....PP..',
 ];
-const tuftRows = ['g..G..g', 'gG.G.Gg', '.GgGgG.', '.GGGGG.'];
+const tuftRows = ['G..G..G', 'GG.G.GG', '.GGGGG.', '.GGGGG.'];
 /* Ordered dithering, so the soil dissolves into the paper. */
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 const DEEP = 15;
 
 const FAIR = [4, 11, 19, 28, 38, 50];
 const START_LEVEL = 5;
+const TUFTS = [-9, -2, 5];
+/* With nobody around, the trainer finishes the lap and waits at the start. */
+const PATIENCE = 20;
 
-type Mode = 'walk' | 'meet' | 'fly' | 'cheer';
+type Mode = 'walk' | 'meet' | 'hit' | 'fly' | 'cheer';
 interface Bit { x: number; y: number; vx: number; vy: number; life: number; c: string }
 
 export function route(): Scene {
@@ -67,7 +69,9 @@ export function route(): Scene {
   const levels = [...FAIR];
   const shown = FAIR.map((l) => new Spring(l, 420, 26));
   const pops = FAIR.map(() => new Spring(0, 380, 15));
-  let grabbed = -1, touched = false;
+  /* One spring per tuft: walking through the grass knocks it. */
+  const kicks = FAIR.flatMap(() => TUFTS.map(() => new Spring(0, 300, 11)));
+  let grabbed = -1, chosen = 0, touched = false, resting = false;
 
   let x = 0, party = START_LEVEL, next = 0, clock = 0, hop = 1;
   let mode: Mode = 'walk', mood = '';
@@ -79,10 +83,10 @@ export function route(): Scene {
   const reach = (i: number) => size(levels[i]) * 6 + 7 * px;
 
   /* Monotone cubic through the levels, so hills never overshoot their number. */
-  function curve() {
+  function curve(at: number[]) {
     knots = [[x0, yOf(2)]];
-    nodes.forEach((nx, i) => knots.push([nx, yOf(shown[i].x)]));
-    knots.push([x1, yOf(clamp(shown[5].x + 3, 2, 100))]);
+    nodes.forEach((nx, i) => knots.push([nx, yOf(at[i])]));
+    knots.push([x1, yOf(clamp(at[5] + 3, 2, 100))]);
     const m = knots.slice(1).map((k, i) => (k[1] - knots[i][1]) / (k[0] - knots[i][0]));
     slopes = knots.map((_, i) => {
       const a = m[i - 1], b = m[i];
@@ -99,7 +103,7 @@ export function route(): Scene {
   }
 
   function restart() {
-    x = x0 + 6 * px; party = START_LEVEL; next = 0; clock = 0; hop = 1; mode = 'walk'; mood = '';
+    x = x0 + 6 * px; party = START_LEVEL; next = 0; clock = 0; hop = 1; mode = 'walk'; mood = ''; resting = false;
   }
   function verdict(i: number) {
     const gap = levels[i] - party;
@@ -128,24 +132,32 @@ export function route(): Scene {
     x = x1 - 16 * px; next = 6;
   }
 
+  /* A lap is over. Go again, unless nobody has been here for a while. */
+  function again(lull: number) { restart(); resting = lull > PATIENCE; }
+
   const scene: Scene = {
     question: 'Why not put a Lv.\u00a0100 on Route\u00a01?',
     hint: 'Drag the first hill up and find out.',
-    answer: 'One number breaks the whole curve. I learned that building about six Pokémon ROM hacks.',
+    answer: 'One number breaks the whole curve.',
     tint: INK, found: false, strum: true, line: [],
     control: {
-      label: 'Route 1 encounter level', min: 2, max: 100,
-      get: () => levels[0],
-      set: (v) => { levels[0] = v; touched = true; restart(); },
-      text: () => `Level ${Math.round(levels[0])}`,
+      get label() {
+        return `${chosen ? `Hill ${chosen + 1}` : 'Route 1'} encounter level. Enter picks the next hill`;
+      },
+      min: 2, max: 100,
+      get: () => levels[chosen],
+      set: (v) => { levels[chosen] = v; touched = true; restart(); },
+      text: () => `${chosen ? `Hill ${chosen + 1}` : 'Route 1'}, level ${Math.round(levels[chosen])}`,
     },
+    act() { chosen = (chosen + 1) % FAIR.length; touched = true; },
     enter(e) {
       art ??= {
         walk: legs.map((l) => sprite([...trainer, ...l])),
         critter: sprite(critterRows), tuft: sprite(tuftRows),
       };
       FAIR.forEach((l, i) => { levels[i] = l; shown[i].jump(l); pops[i].jump(0); });
-      bits = []; touched = false; grabbed = -1;
+      kicks.forEach((k) => k.jump(0));
+      bits = []; touched = false; grabbed = -1; chosen = 0;
       scene.layout(e);
       restart();
     },
@@ -159,25 +171,38 @@ export function route(): Scene {
       nodes = FAIR.map((_, i) => x0 + (x1 - x0) * (0.23 + i * 0.138));
       x = was * x1;
       const cols = Math.ceil(e.W / px);
-      strip = document.createElement('canvas');
+      strip ??= document.createElement('canvas');
       strip.width = cols; strip.height = DEEP;
       const g = strip.getContext('2d')!;
       for (let c = 0; c < cols; c++) for (let y = 0; y < DEEP; y++) {
         const noise = BAYER[(y % 4) * 4 + (c % 4)] / 16;
         let color = '';
-        if (y < 2) color = palette.g;
-        else if (y === 2) color = palette.G;
-        else if (y === 3) color = c % 4 < 2 ? palette.G : palette.T;
-        else if (noise > (y - 4) / (DEEP - 4)) color = noise > 0.7 ? palette.t : palette.T;
+        if (y < 3) color = GREEN;
+        else if (y === 3) color = c % 4 < 2 ? GREEN : TAN;
+        else if (noise > (y - 4) / (DEEP - 4)) color = TAN;
         if (color) { g.fillStyle = color; g.fillRect(c, y, 1, 1); }
       }
-      curve();
+      curve(levels);
     },
-    zone: (e) => ({ x: 0, y: 0, w: e.W, h: e.B }),
+    /* Only a band along the curve, so the rest of the picture still scrolls the page. */
+    zone(e) {
+      curve(levels);
+      const line: Pt[] = Array.from({ length: 25 }, (_, i) => {
+        const gx = (e.W * i) / 24;
+        return [gx, ground(clamp(gx, x0, x1))];
+      });
+      curve(shown.map((l) => l.x));
+      const y = Math.min(...line.map((q) => q[1])) - 34, h = base + 24 - y;
+      const edge = [
+        ...line.map(([gx, gy]) => `${gx.toFixed(1)}px ${(gy - 34 - y).toFixed(1)}px`),
+        ...line.reverse().map(([gx, gy]) => `${gx.toFixed(1)}px ${(gy + 24 - y).toFixed(1)}px`),
+      ];
+      return { x: 0, y, w: e.W, h, clip: `polygon(${edge.join(',')})` };
+    },
     press(e, mx, my) {
       grabbed = 0;
       nodes.forEach((nx, i) => { if (Math.abs(nx - mx) < Math.abs(nodes[grabbed] - mx)) grabbed = i; });
-      touched = true;
+      touched = true; chosen = grabbed;
       scene.drag!(e, mx, my);
     },
     drag(_e, _mx, my) {
@@ -189,51 +214,66 @@ export function route(): Scene {
     anchor: () => [x1, ground(x1)],
     step(e, dt) {
       shown.forEach((s, i) => { s.to = levels[i]; if (e.still) s.jump(levels[i]); else s.step(dt); });
-      curve();
+      curve(shown.map((l) => l.x));
       if (e.still) { settle(); return; }
+      if (resting && e.lull < PATIENCE) resting = false;
 
       pops.forEach((p, i) => {
-        const near = i === next && (mode === 'meet' || mode === 'fly' || nodes[i] - x < reach(i) + 14 * px);
+        const near = i === next && (mode === 'meet' || mode === 'hit' || mode === 'fly' || nodes[i] - x < reach(i) + 14 * px);
         p.to = i === grabbed || near ? 1 : 0;
         p.step(dt);
       });
       bits = bits.filter((b) => (b.life -= dt) > 0);
       for (const b of bits) { b.vy += 520 * dt; b.x += b.vx * dt; b.y += b.vy * dt; }
+      kicks.forEach((k) => k.step(dt));
+      if (resting) return;
       hop = Math.min(1, hop + dt * 2.6);
       clock += dt;
 
       if (mode === 'walk') {
         const steep = (ground(x + 4) - ground(x)) / 4;
+        const was = x;
         x += ((mood === 'z' ? 0.55 : 1) * 36 * px * dt) / Math.sqrt(1 + steep * steep * 0.7);
+        /* About 3px of push at the peak. */
+        nodes.forEach((nx, i) => TUFTS.forEach((off, j) => {
+          const tx = nx + off * px;
+          if (was < tx && x >= tx) kicks[i * TUFTS.length + j].v += 95;
+        }));
         if (next < 6 && x > nodes[next] - reach(next)) { mode = 'meet'; clock = 0; mood = '!'; }
         else if (x > x1 - 14 * px) {
           mode = 'cheer'; clock = 0; mood = ''; hop = 0;
-          burst(x, ground(x) - 14 * px, ['#e9b93a', '#d8433b', '#3a64b8'], 18);
+          burst(x, ground(x) - 14 * px, [RED, BLUE, TAN], 18);
         }
       } else if (mode === 'meet' && clock > 0.5) {
         const v = verdict(next), gx = nodes[next];
         if (v === 'lose') {
-          mode = 'fly'; clock = 0; from = [x, ground(x)];
-          burst(x, ground(x) - 8 * px, ['#e9b93a', '#1c1c1c'], 12);
+          mode = 'hit'; clock = 0; pops[next].jump(1.15);
         } else {
           if (v === 'win') {
             levelUp(next); hop = 0;
-            burst(gx, ground(gx) - 5 * px, [palette.P, palette.L], 9);
+            burst(gx, ground(gx) - 5 * px, [PLUM, TAN], 9);
           }
           mood = v === 'bored' ? 'z' : ''; mode = 'walk'; next++;
         }
+      } else if (mode === 'hit' && clock > 0.08) {
+        /* Eighty milliseconds of nothing, then the launch. */
+        mode = 'fly'; clock = 0; from = [x, ground(x)];
+        burst(x, ground(x) - 8 * px, [RED, INK], 12);
       } else if (mode === 'fly' && clock > 1.5) {
         scene.found = true;
-        restart();
+        again(e.lull);
       } else if (mode === 'cheer') {
         if (hop >= 1 && clock < 1.2) hop = 0;
-        if (clock > 1.8) restart();
+        if (clock > 1.8) again(e.lull);
       }
     },
+    settled: (e) => resting && e.lull >= PATIENCE && !bits.length
+      && [...shown, ...pops, ...kicks].every((k) => k.calm),
     draw(e, r) {
       const { ctx } = e;
       if (!art || !strip) return;
       const { critter, tuft, walk } = art;
+      ctx.save();
       ctx.imageSmoothingEnabled = false;
 
       const pts: Pt[] = [];
@@ -260,20 +300,23 @@ export function route(): Scene {
           ctx.drawImage(critter, Math.round(nx - w / 2), Math.round(gy - up), w, h);
           ctx.restore();
         }
-        for (const off of [-9, -2, 5]) {
-          const tx = nx + off * px, sway = e.still ? 0 : Math.round(Math.sin(e.t * 2 + tx) * 0.6);
-          ctx.drawImage(tuft, Math.round(tx - 2 * px) + sway, Math.round(lift(tx) - 3 * px), 7 * px, 4 * px);
-        }
-        if (i === 0 || i === grabbed || pop > 0.4) {
-          label(ctx, `Lv. ${Math.round(shown[i].x)}`, nx, gy - Math.max(up, 4 * px) - 9, i === grabbed ? INK : QUIET);
+        TUFTS.forEach((off, j) => {
+          const tx = nx + off * px, kick = kicks[i * TUFTS.length + j].x;
+          const sway = e.still ? 0 : Math.sin(e.t * 2 + tx) * 0.6 + kick;
+          ctx.drawImage(tuft, Math.round(tx - 2 * px + sway), Math.round(lift(tx) - 3 * px - Math.abs(kick) / 2), 7 * px, 4 * px);
+        });
+        const picked = i === grabbed || (e.focused && i === chosen);
+        if (i === 0 || picked || pop > 0.4) {
+          label(ctx, `Lv. ${Math.round(shown[i].x)}`, nx, gy - Math.max(up, 4 * px) - 9, picked ? INK : QUIET);
         }
       });
 
       stroke(ctx, shownLine, INK, 2);
       nodes.forEach((nx, i) => {
         if (nx < cut) return;
-        if (i === 0 || i === grabbed) {
-          handle(i === 0 ? e : { ...e, focused: false }, nx, lift(nx), !touched, i === grabbed);
+        const focused = e.focused && i === chosen;
+        if (i === 0 || i === grabbed || focused) {
+          handle(e, nx, lift(nx), !touched, i === grabbed, 7, focused);
         } else {
           ctx.beginPath(); ctx.arc(nx, lift(nx), 3, 0, 7); ctx.fillStyle = INK; ctx.fill();
         }
@@ -288,7 +331,7 @@ export function route(): Scene {
           spin = k < 1 ? -(Math.floor(k * 9) % 4) : -1;
         }
         const jump = Math.sin(hop * Math.PI) * 7 * px, w = 12 * px, h = 13 * px;
-        const frame = mode === 'walk' && !e.still ? Math.floor(e.t * 7) % 2 : 1;
+        const frame = mode === 'walk' && !e.still && !resting ? Math.floor(e.t * 7) % 2 : 1;
         ctx.save();
         ctx.translate(Math.round(tx), Math.round(ty - jump - h / 2));
         ctx.rotate((spin * Math.PI) / 2);
@@ -296,7 +339,7 @@ export function route(): Scene {
         ctx.restore();
         if (mode !== 'fly') {
           const says = mood === 'z' ? 'z z' : mood === 'x' ? '!?' : mood;
-          label(ctx, says || `Lv. ${party}`, tx, ty - jump - h - 7, says ? INK : QUIET, 'center', says ? 15 : 11);
+          label(ctx, says || `Lv. ${party}`, tx, ty - jump - h - 7, says ? INK : QUIET, 'center', says ? 15 : 12);
         }
       }
       for (const b of bits) {
@@ -304,7 +347,7 @@ export function route(): Scene {
         ctx.fillStyle = b.c;
         ctx.fillRect(Math.round(b.x / px) * px, Math.round(b.y / px) * px, px, px);
       }
-      ctx.globalAlpha = 1;
+      ctx.restore();
     },
   };
   return scene;

@@ -1,5 +1,5 @@
 /* The loose thread, lying on the page as a question mark. */
-import { INK, cubic, head, stroke, type Env, type Pt, type Scene } from './core';
+import { INK, asleep, cubic, head, stroke, type Env, type Pt, type Scene } from './core';
 
 /* Drawn in a 100 by 150 box, from the curled end down to the tail. */
 const shape: Pt[] = [
@@ -29,7 +29,8 @@ export function mark(question: string, hint: string): Scene {
     enter() { sway = 0; },
     layout() {},
     zone: () => null,
-    step(e) { sway = e.still ? 0 : Math.sin(e.t * 1.1) * 2.4 + Math.sin(e.t * 0.63) * 1.2; },
+    step(e) { sway = e.still ? 0 : (Math.sin(e.t * 1.1) * 2.4 + Math.sin(e.t * 0.63) * 1.2) * e.air; },
+    settled: asleep,
     anchor(e) { const p = place(e); return p[p.length - 1]; },
     draw(e, r) {
       scene.line = e.wobble.bend(place(e).reverse());

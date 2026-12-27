@@ -11,9 +11,9 @@ const stops = ['Route 1', '3D printing', 'Light', 'Poker', 'Orbit'];
 >
   <div class="why" data-why>
     <h1 class="meta">The Why? Engine</h1>
-    <div class="copy" aria-live="polite">
-      <h2 data-question>Every good thing I know started as a loose thread.</h2>
-      <p data-note>Pull it.</p>
+    <div class="copy">
+      <h2 data-question>One question leads to the next.</h2>
+      <p data-note aria-live="polite" aria-atomic="true">Pull the thread.</p>
     </div>
     <noscript><p class="meta">This one is a toy, so it needs JavaScript.</p></noscript>
     <div class="stage" data-stage>
@@ -21,9 +21,9 @@ const stops = ['Route 1', '3D printing', 'Light', 'Poker', 'Orbit'];
       <div class="grab" data-grab hidden></div>
       <button class="ring" type="button" data-ring aria-label="Why? Pull the thread">why?</button>
       <input class="slider" type="range" data-slider hidden />
-      <div class="knots">
-        {stops.map((name) => <button type="button" data-knot aria-label={name} title={name}></button>)}
-      </div>
+      <nav class="knots" aria-label="Questions">
+        {stops.map((name) => <button type="button" data-knot><span>{name}</span></button>)}
+      </nav>
     </div>
   </div>
 </Layout>
@@ -31,15 +31,24 @@ const stops = ['Route 1', '3D printing', 'Light', 'Poker', 'Orbit'];
 <script>
   import { mount } from '../../scripts/curiosity/engine';
 
-  const root = document.querySelector<HTMLElement>('[data-why]')!;
-  let stop: (() => void) | null = mount(root);
-  /* Tear down on the way out, and rebuild if the browser restores the page. */
-  addEventListener('pagehide', () => { stop?.(); stop = null; });
-  addEventListener('pageshow', () => { stop ??= mount(root); });
+  function start() {
+    const root = document.querySelector<HTMLElement>('[data-why]');
+    if (!root) return;
+    const life = new AbortController(), on = { signal: life.signal };
+    let stop: (() => void) | null = mount(root);
+    const halt = () => { stop?.(); stop = null; };
+    /* Tear down on the way out, and rebuild if the browser restores the page. */
+    addEventListener('pagehide', halt, on);
+    addEventListener('pageshow', () => { stop ??= mount(root); }, on);
+    document.addEventListener('astro:before-swap', () => { halt(); life.abort(); }, on);
+  }
+  start();
 </script>
 
 <style>
-  :global(main):has(.why) { padding-block: 0.5rem 1.5rem; }
+  :global(main):has(.why) { padding-block: 1.5rem; }
+  /* 100vw counts the scrollbar on Windows and Linux. Never let that scroll sideways. */
+  :global(body):has(.why) { overflow-x: clip; }
   h1.meta { margin-bottom: 0.35rem; line-height: 1.65; font-weight: 400; }
   .copy { min-height: 5.6rem; }
   h2 { margin-bottom: 0.3rem; font-size: 1.5rem; }
@@ -50,14 +59,14 @@ const stops = ['Route 1', '3D printing', 'Light', 'Poker', 'Orbit'];
     /* Room for two lines of each, so an answer never shoves the toy mid-drag. */
     .copy { min-height: 7.4rem; }
     h2 { font-size: 1.3rem; }
-    .stage { --above: 17rem; }
+    .stage { --above: 18rem; }
   }
 
   /* The stage is wider than the text column, but never wider than the page. */
   .stage {
     position: relative;
     width: min(100vw - 2.5rem, 60rem);
-    height: clamp(26rem, 100svh - var(--above, 15rem), 41rem);
+    height: clamp(26rem, 100svh - var(--above, 16.25rem), 41rem);
     left: 50%;
     transform: translateX(-50%);
     user-select: none;
@@ -68,15 +77,11 @@ const stops = ['Route 1', '3D printing', 'Light', 'Poker', 'Orbit'];
   .grab { position: absolute; touch-action: none; cursor: grab; }
   .grab:active { cursor: grabbing; }
 
-  /* Visually hidden, but it is how keyboards and screen readers play. */
-  .slider {
-    position: absolute; top: 0; left: 0;
-    width: 1px; height: 1px; margin: 0;
-    opacity: 0; pointer-events: none;
-  }
+  /* Unseen, but it is how keyboards and screen readers play. The engine lays it over .grab. */
+  .slider { position: absolute; margin: 0; opacity: 0; pointer-events: none; }
 
   .ring {
-    position: absolute; top: 0; left: 0;
+    position: absolute; top: -1.625rem; left: -1.625rem; /* centered on the engine's point */
     width: 3.25rem; height: 3.25rem;
     padding: 0;
     border: 2px solid var(--ink);
@@ -89,11 +94,11 @@ const stops = ['Route 1', '3D printing', 'Light', 'Poker', 'Orbit'];
     cursor: grab;
     touch-action: none;
     opacity: 0;
-    transition: background 0.15s, color 0.15s;
+    transition: background 0.15s, color 0.15s, scale 0.15s ease-out;
   }
   [data-ready] .ring { opacity: 1; }
   .ring:hover, .ring:active { background: var(--ink); color: var(--paper); }
-  .ring:active { cursor: grabbing; }
+  .ring:active { cursor: grabbing; scale: 0.96; }
   .ring:focus-visible, .knots button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 
   .knots {
@@ -102,9 +107,10 @@ const stops = ['Route 1', '3D printing', 'Light', 'Poker', 'Orbit'];
     transform: translateX(-50%);
   }
   .knots button {
+    position: relative;
     display: grid; place-items: center;
-    width: 1.75rem; height: 1.75rem;
-    padding: 0; border: 0; background: none; cursor: pointer;
+    width: 2.75rem; height: 2.75rem;
+    padding: 0; border: 0; background: none; font-family: inherit; cursor: pointer;
   }
   .knots button::before {
     content: '';
@@ -115,7 +121,20 @@ const stops = ['Route 1', '3D printing', 'Light', 'Poker', 'Orbit'];
   }
   .knots button:hover::before { background: var(--quiet); }
   .knots button[aria-current]::before { background: var(--ink); transform: scale(1.3); }
+  /* One name at a time: the one you are pointing at, or else where you are. */
+  .knots span {
+    position: absolute; bottom: 2px; left: 50%;
+    transform: translateX(-50%);
+    color: var(--quiet);
+    font-size: 0.75rem; line-height: 1;
+    white-space: nowrap;
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+  .knots button[aria-current] span { opacity: 1; }
+  .knots button:is(:hover, :focus-visible) span { opacity: 1; }
+  .knots:has(button:hover, button:focus-visible) button:not(:hover, :focus-visible) span { opacity: 0; }
   @media (prefers-reduced-motion: reduce) {
-    .ring, .knots button::before { transition: none; }
+    .ring, .knots button::before, .knots span { transition: none; }
   }
 </style>

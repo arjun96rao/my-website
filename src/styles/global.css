@@ -61,6 +61,7 @@ p { margin: 0 0 1.1rem; }
 .explore { margin-top: 5rem; }
 .explore h2 { margin-bottom: 0.75rem; color: var(--quiet); font-size: 0.875rem; font-weight: 400; }
 .glyph {
+  position: relative;
   display: inline-grid;
   place-items: center;
   width: 2.375rem;
@@ -68,9 +69,15 @@ p { margin: 0 0 1.1rem; }
   border: 1px solid var(--rule);
   border-radius: 50%;
   color: var(--quiet);
+  text-decoration: none;
   transition: color 0.15s, border-color 0.15s;
 }
 .glyph:hover, .glyph:focus-visible { color: var(--ink); border-color: var(--ink); }
+/* A 44px target for fingers around the same 38px circle. */
+@media (pointer: coarse) {
+  .glyph::after { content: ''; position: absolute; inset: -4px; border-radius: 50%; }
+}
+@media (prefers-reduced-motion: reduce) { .glyph { transition: none; } }
 
 article h2 { margin-top: 2.75rem; }
 

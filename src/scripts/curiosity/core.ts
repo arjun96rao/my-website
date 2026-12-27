@@ -18,11 +18,18 @@ export interface Env {
   held: boolean;
   /** True while the keyboard slider has visible focus. */
   focused: boolean;
+  /** Seconds since the visitor last did anything. */
+  lull: number;
+  /** Idle motion (sway, invitations) from 1 down to 0 once the visitor goes quiet. */
+  air: number;
   wobble: Wobble;
 }
 
+/** A grab area, with an optional CSS clip-path so it can hug a curve. */
+export interface Zone extends Rect { clip?: string }
+
 export interface Control {
-  label: string;
+  readonly label: string;
   min: number;
   max: number;
   get(): number;
@@ -45,21 +52,31 @@ export interface Scene {
   enter(e: Env): void;
   layout(e: Env): void;
   /** Where a finger can grab. Everything outside it still scrolls the page. */
-  zone(e: Env): Rect | null;
+  zone(e: Env): Zone | null;
   press?(e: Env, x: number, y: number): void;
   drag?(e: Env, x: number, y: number): void;
   release?(e: Env): void;
+  /** Enter or Space on the slider: the keyboard's version of a tap. */
+  act?(e: Env): void;
   step(e: Env, dt: number): void;
+  /** True when the next frame would look just like this one. */
+  settled(e: Env): boolean;
   /** Where the scene's thread ends and the loose tail begins. */
   anchor(e: Env): Pt;
   /** r runs from 0 (nothing knitted yet) to 1 (all of it). */
   draw(e: Env, r: number): void;
 }
 
+/* The same four tokens as global.css. */
+export const PAPER = '#ffffff';
 export const INK = '#111111';
 export const QUIET = '#6a6a6a';
 export const RULE = '#dddddd';
-const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+export const SANS = "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif";
+
+/** After this long without a visitor, idle motion fades out and the page can sleep. */
+export const LULL = 10;
+export const asleep = (e: Env) => e.air === 0 && e.lull >= LULL;
 
 export const clamp = (v: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
 export const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
@@ -71,7 +88,9 @@ export class Spring {
   step(dt: number) {
     this.v += ((this.to - this.x) * this.k - this.v * this.c) * dt;
     this.x += this.v * dt;
+    if (Math.abs(this.to - this.x) < 0.002 && Math.abs(this.v) < 0.05) this.jump(this.to);
   }
+  get calm() { return this.v === 0 && this.x === this.to; }
   jump(x: number) { this.x = this.to = x; this.v = 0; }
 }
 
@@ -80,15 +99,23 @@ export class Wobble {
   private n = 96;
   private d = new Float32Array(96);
   private v = new Float32Array(96);
+  private quiet = true;
 
-  calm() { this.d.fill(0); this.v.fill(0); }
+  calm() { this.d.fill(0); this.v.fill(0); this.quiet = true; }
+  isCalm() { return this.quiet; }
 
   step(dt: number) {
+    if (this.quiet) return;
     const { n, d, v } = this;
     for (let i = 1; i < n - 1; i++) {
       v[i] += ((d[i - 1] - 2 * d[i] + d[i + 1]) * 3200 - d[i] * 60 - v[i] * 3.2) * dt;
     }
-    for (let i = 1; i < n - 1; i++) d[i] = clamp(d[i] + v[i] * dt, -26, 26);
+    let moving = false;
+    for (let i = 1; i < n - 1; i++) {
+      d[i] = clamp(d[i] + v[i] * dt, -26, 26);
+      if (Math.abs(d[i]) > 0.04 || Math.abs(v[i]) > 1.5) moving = true;
+    }
+    if (!moving) this.calm();
   }
 
   /** Displacement at s, a fraction of the thread's length. */
@@ -100,11 +127,13 @@ export class Wobble {
 
   pluck(s: number, push: number) {
     const c = s * (this.n - 1);
+    this.quiet = false;
     for (let i = 1; i < this.n - 1; i++) this.v[i] += push * Math.exp(-((i - c) ** 2) / 10);
   }
 
+  /** A still string costs nothing: the same points come straight back. */
   bend(pts: Pt[]): Pt[] {
-    if (pts.length < 3) return pts;
+    if (this.quiet || pts.length < 3) return pts;
     const L = lengths(pts);
     const total = L[L.length - 1] || 1;
     return pts.map((p, i) => {
@@ -155,7 +184,9 @@ export function cubic(a: Pt, b: Pt, c: Pt, d: Pt, n = 26): Pt[] {
   });
 }
 
-export function stroke(ctx: CanvasRenderingContext2D, pts: Pt[], color: string, width = 2) {
+export function stroke(
+  ctx: CanvasRenderingContext2D, pts: Pt[], color: string | CanvasGradient, width = 2,
+) {
   if (pts.length < 2) return;
   ctx.strokeStyle = color;
   ctx.lineWidth = width;
@@ -169,14 +200,16 @@ export function label(
   ctx: CanvasRenderingContext2D, text: string, x: number, y: number,
   color = QUIET, align: CanvasTextAlign = 'center', size = 12,
 ) {
-  ctx.font = `500 ${size}px ${MONO}`;
+  ctx.font = `500 ${size}px ${SANS}`;
   ctx.textAlign = align;
   ctx.fillStyle = color;
   ctx.fillText(text, x, y);
 }
 
 /** The one handle used everywhere: a small open circle that breathes until touched. */
-export function handle(e: Env, x: number, y: number, invite: boolean, held = e.held, r = 7) {
+export function handle(
+  e: Env, x: number, y: number, invite: boolean, held = e.held, r = 7, focused = e.focused,
+) {
   const { ctx } = e;
   ctx.strokeStyle = INK;
   const ring = (radius: number, width: number) => {
@@ -185,18 +218,18 @@ export function handle(e: Env, x: number, y: number, invite: boolean, held = e.h
     ctx.lineWidth = width;
     ctx.stroke();
   };
-  if (invite && !e.still) {
+  if (invite && !e.still && e.air > 0) {
     const k = (e.t * 0.7) % 1, was = ctx.globalAlpha;
-    ctx.globalAlpha = was * 0.4 * (1 - k);
+    ctx.globalAlpha = was * 0.4 * (1 - k) * e.air;
     ring(r + k * 16, 1.5);
     ctx.globalAlpha = was;
   }
   ctx.beginPath();
   ctx.arc(x, y, held ? r + 2 : r, 0, 7);
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = PAPER;
   ctx.fill();
   ring(held ? r + 2 : r, 2);
-  if (e.focused) ring(r + 6, 2);
+  if (focused) ring(r + 6, 2);
 }
 
 /** Small seeded generator, so one run of luck can be replayed at a different price. */
